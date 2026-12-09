@@ -1,0 +1,176 @@
+package sched.engine
+
+import sched.parser.DayPart
+import sched.parser.When
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+/** What travels with every command. */
+data class Context(
+    val now: LocalDateTime,
+    val source: Source = Source.KEYBOARD,
+    /** The item on screen. */
+    val screen: Long? = null,
+    /** The item the last change touched: what "it" means. */
+    val last: Long? = null,
+    val clock24: Boolean = true,
+    /** Requirements the phone does not meet right now. */
+    val unmet: Set<Requirement> = emptySet(),
+) {
+    val moment: Moment get() = Moment.of(now)
+    val today: LocalDate get() = now.toLocalDate()
+}
+
+/** One of a series, or all of it. */
+enum class Scope { ONE, ALL }
+
+/** Which item a command is about: an id from a form or button, or words to match against titles. */
+sealed interface Target {
+    data class Id(val id: Long, val at: Moment? = null) : Target
+    data class Named(val words: String) : Target
+}
+
+/**
+ * Anything the person can do. Every command resolves the same way, so the engine never asks which command it holds.
+ * A command is immutable: an answer or an accepted question makes a new one.
+ */
+interface Command {
+    fun resolve(s: Snapshot, c: Context): Resolution
+    /** The same command with an answer filled in. The type of the value says which slot it answers. */
+    fun fill(value: Any): Command = this
+}
+
+sealed interface Resolution {
+    /** Ask the slot's question; the answer fills `command`. */
+    data class NeedInfo(val slot: Slot, val command: Command) : Resolution
+    /** Ask yes or no; yes runs `ifYes`. */
+    data class Propose(val question: String, val ifYes: Command) : Resolution
+    /** Write these changes as one transaction. No changes: only say the line. */
+    data class Apply(
+        val changes: List<Change>,
+        val line: String,
+        val day: LocalDate? = null,
+        val highlight: Long? = null,
+        /** Highest id the changes use, when they create one. */
+        val seq: Long = 0,
+        val undoable: Boolean = true,
+        /** The Undo entry this takes back. */
+        val pop: Long? = null,
+        /** It created [highlight], so a correction ("no, Thursday") may follow. */
+        val created: Boolean = false,
+    ) : Resolution
+    data class Show(val title: String, val entries: List<Occurrence>, val line: String) : Resolution
+    data class Fail(val failure: Failure, val detail: String = "") : Resolution
+}
+
+/** A new item as it was said or typed, before it has a place in time. */
+data class Draft(
+    val kind: Kind,
+    val title: String,
+    val at: When = When(),
+    val minutes: Int? = null,
+    val deadline: When? = null,
+    val repeat: Repeat? = null,
+    val part: DayPart? = null,
+)
+
+/** Runs the checks on a set of changes and turns the verdicts into a resolution. Shared by every command that places something. */
+internal fun settle(
+    s: Snapshot, c: Context, changes: List<Change>, accepted: Set<String>,
+    accept: (String) -> Command, apply: (notes: List<String>) -> Resolution,
+): Resolution {
+    val p = Proposal(s, c, changes)
+    val notes = ArrayList<String>()
+    for (check in CHECKS) when (val v = check.check(p)) {
+        Verdict.Pass -> {}
+        is Verdict.Note -> notes += v.text
+        is Verdict.Confirm -> if (v.code !in accepted) return Resolution.Propose(v.question, accept(v.code))
+        is Verdict.Block -> return Resolution.Fail(v.failure, v.detail)
+    }
+    return apply(notes)
+}
+
+/** Builds an item, turning a broken invariant into the one INVALID reply instead of a crash. */
+internal inline fun buildItem(make: () -> Item): Pair<Item?, Resolution.Fail?> =
+    try { make() to null } catch (e: IllegalArgumentException) { null to Resolution.Fail(Failure.INVALID, e.message ?: "") }
+
+// ---------------------------------------------------------------- finding the item a command is about
+
+internal sealed interface Found {
+    /** `dated`: the person named the day, so a repeating item means that one occurrence. */
+    data class One(val occ: Occurrence, val dated: Boolean) : Found
+    data class Many(val options: List<Occurrence>) : Found
+    data object Missing : Found
+    data class None(val words: String) : Found
+    data object Gone : Found
+}
+
+internal fun find(s: Snapshot, c: Context, t: Target?, date: LocalDate? = null): Found = when (t) {
+    null -> c.screen?.let { find(s, c, Target.Id(it), date) } ?: Found.Missing
+    is Target.Id -> s.items[t.id]?.let { item -> Found.One(occurrence(s, c, item, t.at, date), t.at != null || date != null) } ?: Found.Gone
+    is Target.Named -> {
+        val ref = parser.reference(t.words, c.now)
+        val day = date ?: ref.date
+        val all = words(ref.words)
+        val said = (all - FILLER).ifEmpty { all }
+        when {
+            said.isEmpty() -> if (day == null) Found.Missing else Found.None(t.words)
+            said.all { it in PRONOUNS } -> (c.last ?: c.screen)?.let { find(s, c, Target.Id(it), day) } ?: Found.Missing
+            else -> {
+                val matches = s.items.values.filter { item ->
+                    val title = words(item.title)
+                    said.all { w -> title.any { it.startsWith(w) || w.startsWith(it) } }
+                }.map { occurrence(s, c, it, null, day) }
+                when (matches.size) {
+                    0 -> Found.None(t.words)
+                    1 -> Found.One(matches[0], day != null)
+                    else -> Found.Many(matches.sortedWith(compareBy<Occurrence> { it.start == null }.thenBy { it.start }))
+                }
+            }
+        }
+    }
+}
+
+/** Which occurrence of an item: the one named, the one on the day named, today's open one, else the next open one. */
+internal fun occurrence(s: Snapshot, c: Context, item: Item, at: Moment?, date: LocalDate?): Occurrence {
+    if (item.repeat == null) return Occurrence(item, item.start, item.start, item.done != null, false)
+    if (at != null) {
+        val o = s.oneOff(item.id, at)
+        return Occurrence(item, at, o?.movedTo ?: at, o?.done != null, o?.skipped == true)
+    }
+    val window = if (date != null) Span.day(date) else Span.days(c.today, 62)
+    val occs = s.occurrences(window).filter { it.id == item.id }
+    return occs.firstOrNull { it.open && it.start!!.date == c.today }
+        ?: occs.firstOrNull { it.open && it.start!! >= c.moment }
+        ?: occs.firstOrNull()
+        ?: Occurrence(item, item.start, item.start, false, false)
+}
+
+/** Finds the target, asking which one when it is missing or several match, then continues with the one found. */
+internal inline fun Command.withTarget(
+    s: Snapshot, c: Context, t: Target?, date: LocalDate? = null, then: (Occurrence, Boolean) -> Resolution,
+): Resolution = when (val f = find(s, c, t, date)) {
+    Found.Missing -> Resolution.NeedInfo(TargetSlot(), this)
+    is Found.Many -> Resolution.NeedInfo(ChoiceSlot.which(f.options, c), this)
+    is Found.None -> Resolution.Fail(Failure.NOT_FOUND, f.words)
+    Found.Gone -> Resolution.Fail(Failure.GONE)
+    is Found.One -> then(f.occ, f.dated)
+}
+
+// ---------------------------------------------------------------- placing flexible tasks
+
+/**
+ * Where a task with no time goes on `day`: the first free stretch long enough, inside the part of the day if one was said,
+ * always inside the waking day and after now. Placed once; it stays there.
+ */
+internal fun place(s: Snapshot, c: Context, day: LocalDate, part: DayPart?, minutes: Int): Moment? {
+    val st = s.settings
+    val from = maxOf(Moment.of(day, maxOf(part?.from ?: st.dayStart, st.dayStart)), roundUp(c.moment))
+    val to = Moment.of(day, minOf(part?.to ?: st.dayEnd, st.dayEnd))
+    if (from >= to) return null
+    val window = Span(from, to)
+    val busy = s.occurrences(Span(from - Moment.DAY, to)).filter { it.open && it.item.kind.blocksTime }.mapNotNull { it.span }
+    return window.gaps(busy).firstOrNull { it.minutes >= minutes }?.start
+}
+
+private fun roundUp(m: Moment) = Moment((m.minutes + 4) / 5 * 5)

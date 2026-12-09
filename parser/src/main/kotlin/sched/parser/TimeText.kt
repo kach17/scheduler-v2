@@ -300,12 +300,6 @@ internal fun findDuration(s: String): Match<Duration>? {
     return pick(c)
 }
 
-/** A bare number as an answer to "How long?": 10+ = minutes, below 10 = hours. */
-internal fun bareDuration(s: String): Duration? {
-    val v = s.trim().toIntOrNull() ?: return null
-    return if (v >= 10) Duration.ofMinutes(v.toLong()) else Duration.ofHours(v.toLong())
-}
-
 // ---------------------------------------------------------------- recurrence
 
 internal fun findRecurrence(s: String): Match<Recurrence>? {

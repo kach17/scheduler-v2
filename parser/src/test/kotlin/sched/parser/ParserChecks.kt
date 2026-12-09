@@ -40,11 +40,11 @@ fun main() {
     // ------------------------------------------------------------------ parser
     check("parse: Add an appointment tomorrow at 10") {
         val c = parser.parse("Add an appointment tomorrow at 10.", NOW) as Command.CreateAppointment
-        eq(c.title, "Appointment"); eq(c.at.date, D(8)); eq(c.at.time, T(10)); eq(c.missing(), emptyList())
+        eq(c.title, "Appointment"); eq(c.at.date, D(8)); eq(c.at.time, T(10))
     }
-    check("parse: Remind me to buy groceries (asks for when)") {
+    check("parse: Remind me to buy groceries (no moment: the engine asks when)") {
         val c = parser.parse("Remind me to buy groceries.", NOW) as Command.AddReminder
-        eq(c.title, "Buy groceries"); eq(c.missing(), listOf(Slot.WHEN))
+        eq(c.title, "Buy groceries"); eq(c.at.isEmpty, true)
     }
     check("parse: Move my dentist appointment to Friday") {
         val c = parser.parse("Move my dentist appointment to Friday.", NOW) as Command.Reschedule
@@ -59,11 +59,11 @@ fun main() {
     }
     check("parse: Clean the kitchen (no length said: nothing is missing, length stays unset)") {
         val c = parser.parse("Clean the kitchen.", NOW) as Command.CreateTask
-        eq(c.title, "Clean the kitchen"); eq(c.missing(), emptyList()); eq(c.duration, null); eq(c.at.isEmpty, true)
+        eq(c.title, "Clean the kitchen"); eq(c.duration, null); eq(c.at.isEmpty, true)
     }
     check("parse: duration in the same sentence") {
         val c = parser.parse("Clean the kitchen for 30 minutes", NOW) as Command.CreateTask
-        eq(c.duration, mins(30)); eq(c.title, "Clean the kitchen"); eq(c.missing(), emptyList())
+        eq(c.duration, mins(30)); eq(c.title, "Clean the kitchen")
     }
     check("parse: deadline with date, time and word-number duration") {
         val c = parser.parse("Finish the report by Friday at 5 pm, about two hours", NOW) as Command.CreateTask
@@ -128,13 +128,18 @@ fun main() {
         eq((parser.parse("Meeting with Anna tomorrow at 3 for an hour", NOW) as Command.CreateAppointment).title, "Meeting with Anna")
         val c = parser.parse("clean the bathroom it takes about forty five minutes", NOW) as Command.CreateTask
         eq(c.title, "Clean the bathroom"); eq(c.duration, mins(45))
-        eq(parser.parse("cancel", NOW).let { (it as Command.Cancel).missing() }, listOf(Slot.TARGET))
+        eq(parser.parse("cancel", NOW), Command.Cancel(""))
         eq(parser.parse("Add a dentist appointment for tomorrow at 2:30 p.m.", NOW).let { (it as Command.CreateAppointment).at }, When(D(8), T(14, 30)))
     }
-    check("parse: answers to clarification questions") {
-        val r = parser.parse("remind me to buy groceries", NOW)
-        val filled = parser.answer(r, Slot.WHEN, "tomorrow at 5 pm", NOW) as Command.AddReminder
-        eq(filled.missing(), emptyList()); eq(filled.at, When(D(8), T(17)))
+    check("readers: short answers read as a moment, a title or a reference") {
+        eq(parser.moment("tomorrow at 5 pm", NOW), When(D(8), T(17)))
+        eq(parser.moment("5", NOW), When(null, T(17), true))
+        eq(parser.moment("banana", NOW).isEmpty, true)
+        eq(parser.title("buy milk for John"), "Buy milk for John")
+        eq(parser.title("to"), "")
+        eq(parser.reference("today's judo", NOW), Reference("judo", D(7)))
+        eq(parser.reference("judo on wednesday", NOW), Reference("judo", D(9)))
+        eq(parser.reference("the dentist", NOW), Reference("the dentist", null))
     }
 
     // ------------------------------------------------------------------ recurrence

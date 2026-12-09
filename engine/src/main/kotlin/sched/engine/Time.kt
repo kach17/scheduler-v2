@@ -1,0 +1,54 @@
+package sched.engine
+
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+
+/**
+ * A local wall-clock minute, counted from 1970-01-01 00:00. 9:00 stays 9:00 when the zone changes, and moments sort as one int.
+ * It becomes an instant only at the Android edge, when an alarm is set.
+ */
+@JvmInline
+value class Moment(val minutes: Int) : Comparable<Moment> {
+    override fun compareTo(other: Moment) = minutes.compareTo(other.minutes)
+    operator fun plus(m: Int) = Moment(minutes + m)
+    operator fun minus(m: Int) = Moment(minutes - m)
+    operator fun minus(o: Moment): Int = minutes - o.minutes
+
+    val date: LocalDate get() = LocalDate.ofEpochDay(Math.floorDiv(minutes, DAY).toLong())
+    val time: LocalTime get() = LocalTime.of(Math.floorMod(minutes, DAY) / 60, Math.floorMod(minutes, DAY) % 60)
+    override fun toString() = "$date $time"
+
+    companion object {
+        const val DAY = 1440
+        fun of(d: LocalDate, t: LocalTime) = Moment((d.toEpochDay() * DAY).toInt() + t.hour * 60 + t.minute)
+        fun of(dt: LocalDateTime) = of(dt.toLocalDate(), dt.toLocalTime())
+        fun startOf(d: LocalDate) = of(d, LocalTime.MIDNIGHT)
+    }
+}
+
+/** A stretch of time, end exclusive. Used for clashes, free slots, repeat windows, queries and quiet hours. */
+data class Span(val start: Moment, val end: Moment) {
+    init { require(end >= start) { "a span cannot end before it starts" } }
+
+    val minutes: Int get() = end - start
+    fun overlaps(o: Span) = start < o.end && o.start < end
+    operator fun contains(m: Moment) = m >= start && m < end
+
+    /** The free stretches of this span that none of `busy` covers, in order. */
+    fun gaps(busy: List<Span>): List<Span> {
+        val out = ArrayList<Span>()
+        var from = start
+        for (b in busy.filter { it.overlaps(this) }.sortedBy { it.start }) {
+            if (b.start > from) out += Span(from, b.start)
+            if (b.end > from) from = b.end
+        }
+        if (from < end) out += Span(from, end)
+        return out
+    }
+
+    companion object {
+        fun day(d: LocalDate) = Span(Moment.startOf(d), Moment.startOf(d.plusDays(1)))
+        fun days(from: LocalDate, count: Int) = Span(Moment.startOf(from), Moment.startOf(from.plusDays(count.toLong())))
+    }
+}

@@ -23,16 +23,3 @@ fun upcoming(today: LocalDate, dow: DayOfWeek, next: Boolean): LocalDate {
     if (next && sameWeek(today, d)) d = d.plusDays(7)
     return d
 }
-
-/** First moment a repeating item happens, at or after today. */
-internal fun firstAnchor(rec: Recurrence, at: When, now: LocalDateTime): LocalDateTime {
-    val time = at.time!!
-    var d = at.date ?: now.toLocalDate()
-    repeat(400) {
-        val dayOk = rec.weekdays.isEmpty() || d.dayOfWeek in rec.weekdays
-        if (dayOk && d.atTime(time).isAfter(now)) return d.atTime(time)
-        d = d.plusDays(1)
-    }
-    error("no occurrence found")
-}
-

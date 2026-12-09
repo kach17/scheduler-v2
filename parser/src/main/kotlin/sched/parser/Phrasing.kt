@@ -67,7 +67,7 @@ internal object Phrasing {
         return s.replaceFirstChar { it.uppercase() } to kind
     }
 
-    val NOISE = setOf("yes", "no", "yeah", "yep", "nope", "ok", "okay", "undo", "thanks", "thank you", "stop", "never mind", "nevermind", "hello", "hi", "hey")
+    val NOISE = setOf("yes", "no", "yeah", "yep", "nope", "ok", "okay", "thanks", "thank you", "stop", "never mind", "nevermind", "hello", "hi", "hey")
     val POLITE = Regex("""^(?:(?:hey|ok|okay|so|um|uh|well|please|can you|could you|would you|will you|would you mind|i need you to|i want you to|i'd like you to|go ahead and) ?)+""")
     val POLITE_END = Regex("""\s+(?:please|thanks|thank you)$""")
     val WILL = Regex("""^i(?:'ll| will) """)

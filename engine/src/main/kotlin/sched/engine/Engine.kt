@@ -1,14 +1,186 @@
 package sched.engine
 
-import sched.parser.Parser
+import sched.parser.Correction
+import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
+
+/** What is true now, for every surface to draw. A new state is published after each change and each new minute. */
+data class State(val snapshot: Snapshot, val now: Moment, val attention: Attention)
+
+/** What just happened, once: kept apart from [State] so a redraw never repeats a spoken answer or a pulse. */
+sealed interface Event {
+    data class Speak(val line: String) : Event
+    data class Pulse(val item: Long) : Event
+}
 
 /**
- * Phase 0 placeholder. It proves the chain app -> engine -> parser and that the app cannot reach the parser directly.
- * Phase 1 replaces it with the real engine: handle(input), attention(now), reconcile(now).
+ * The one writer. Every input goes through [handle], which resolves it to one reply and at most one transaction.
+ * It holds what must outlive a single input: the open question, the item "it" refers to, and the ids already handled.
+ * Reads are pure and served from [Derived] views, so asking twice costs nothing.
  */
-object Engine {
-    private val parser = Parser()
+class Engine(private val store: Store, private val clock: Clock, private val permissions: Permissions = Permissions { true }) {
+    var snapshot: Snapshot = store.load()
+        private set
 
-    fun describe(text: String, now: LocalDateTime): String = parser.parse(text, now).toString()
+    private var minute: Moment = Moment.of(clock.now())
+    private val stateListeners = LinkedHashSet<(State) -> Unit>()
+    private val eventListeners = LinkedHashSet<(Event) -> Unit>()
+
+    /** The open question: what it asked, and what an answer turns into. */
+    private class Pending(val slot: Slot, val then: (Any) -> Command?, val askedAt: LocalDateTime, val tries: Int = 0)
+
+    private var pending: Pending? = null
+    private var last: Long? = null
+    private var created: Pair<Long, LocalDateTime>? = null
+    private val handled = LinkedHashMap<String, Reply>()
+
+    @Synchronized
+    fun handle(input: Input): Reply {
+        handled[input.id]?.let { return it }
+        val now = clock.now()
+        val before = snapshot
+        val c = context(now, input.source, input.screen)
+        pending?.let { if (Duration.between(it.askedAt, now) > QUESTION_LIFETIME) pending = null }
+        val reply = when (input) {
+            is Input.Fault -> failed(input.failure, "", c)
+            is Input.Run -> { pending = null; run(input.command, c) }
+            is Input.Pick -> pending?.let { p -> p.slot.read(Answer.Picked(input.index), now)?.let { answer(p, it, c) } } ?: Reply(null, null, null)
+            is Input.Text -> text(input.text, c)
+        }
+        handled[input.id] = reply
+        if (handled.size > HANDLED_KEPT) handled.remove(handled.keys.first())
+        minute = c.moment
+        if (snapshot !== before) publish(c)
+        reply.spoken?.let { emit(Event.Speak(it)) }
+        if (snapshot !== before) reply.highlight?.let { emit(Event.Pulse(it)) }
+        return reply
+    }
+
+    // ---------------------------------------------------------------- observe
+
+    /** Calls `listener` now and after every change or new minute. Close the result to stop. */
+    @Synchronized
+    fun observe(listener: (State) -> Unit): AutoCloseable {
+        stateListeners += listener
+        listener(state(context(clock.now())))
+        return AutoCloseable { synchronized(this) { stateListeners -= listener } }
+    }
+
+    /** Calls `listener` for each one-time event from now on. */
+    @Synchronized
+    fun events(listener: (Event) -> Unit): AutoCloseable {
+        eventListeners += listener
+        return AutoCloseable { synchronized(this) { eventListeners -= listener } }
+    }
+
+    /** The clock moved. Only views that use the clock recompute; the items are not touched. Call it once a minute. */
+    @Synchronized
+    fun tick() {
+        val c = context(clock.now())
+        if (c.moment == minute) return
+        minute = c.moment
+        publish(c)
+    }
+
+    private fun publish(c: Context) { val s = state(c); stateListeners.toList().forEach { it(s) } }
+    private fun emit(e: Event) = eventListeners.toList().forEach { it(e) }
+    private fun state(c: Context) = State(snapshot, c.moment, attentionView.get(snapshot, c, Unit))
+
+    // ---------------------------------------------------------------- reads, all pure
+
+    fun day(date: LocalDate): List<Occurrence> = dayView.get(snapshot, now(), date)
+    fun range(from: LocalDate, to: LocalDate): List<Occurrence> = Views.range(snapshot, from, to)
+    fun month(ym: YearMonth): Map<LocalDate, Int> = monthView.get(snapshot, now(), ym)
+    fun item(id: Long): Item? = snapshot.items[id]
+    fun attention(): Attention = attentionView.get(snapshot, now(), Unit)
+    fun next(): Occurrence? = Views.next(snapshot, now())
+    fun freeSlots(date: LocalDate, minutes: Int): List<Span> = Views.freeSlots(snapshot, now(), date, minutes)
+    fun search(text: String): List<Item> = Views.search(snapshot, text)
+    fun settings(): Settings = snapshot.settings
+    fun requirements(): List<RequirementStatus> = Requirement.entries.map { RequirementStatus(it, permissions.has(it)) }
+
+    /** What the phone should hold now. `since`: when it last ran, so what was missed in between can be listed once. */
+    fun reconcile(since: LocalDateTime? = null): Plan = planView.get(snapshot, now(), since?.let { Moment.of(it) })
+
+    private val dayView = Derived<LocalDate, List<Occurrence>>(usesClock = false) { s, _, d -> Views.day(s, d) }
+    private val monthView = Derived<YearMonth, Map<LocalDate, Int>>(usesClock = false) { s, _, ym -> Views.month(s, ym) }
+    private val attentionView = Derived<Unit, Attention>(usesClock = true) { s, c, _ -> Attention.of(Look(s, c.moment, c)) }
+    private val planView = Derived<Moment?, Plan>(usesClock = true) { s, c, since -> Plan.of(s, c, since) }
+
+    private fun now() = context(clock.now())
+    private fun context(now: LocalDateTime, source: Source = Source.KEYBOARD, screen: Long? = null) = Context(
+        now, source, screen, last, snapshot.settings.clock24,
+        Requirement.entries.filterTo(HashSet()) { !permissions.has(it) },
+    )
+
+    private fun text(t: String, c: Context): Reply {
+        val p = pending
+        if (p != null) {
+            p.slot.read(Answer.Said(t), c.now)?.let { return answer(p, it, c) }
+            if (words(t).joinToString(" ") in DISMISS) { pending = null; return said(Words.NOTHING_CHANGED, c) }
+            val parsed = parser.parse(t, c.now)
+            if (parsed.isAboutExisting()) { pending = null; return run(parsed.toCommand(), c) }
+            return unclear(p, c)
+        }
+        val fresh = created?.takeIf { Duration.between(it.second, c.now) <= CORRECTION_WINDOW }
+        if (fresh != null) Correction.moment(t, c.now)?.let { return run(Move(Target.Id(fresh.first), Motion.To(it), correction = true), c) }
+        return run(parser.parse(t, c.now).toCommand(), c)
+    }
+
+    private fun answer(p: Pending, value: Any, c: Context): Reply {
+        pending = null
+        val next = p.then(value) ?: return said(Words.NOTHING_CHANGED, c)
+        return run(next, c)
+    }
+
+    /** Asked twice and still unclear: keep the question and offer the keyboard. */
+    private fun unclear(p: Pending, c: Context): Reply {
+        val again = Pending(p.slot, p.then, p.askedAt, p.tries + 1)
+        pending = again
+        val notice = if (again.tries >= 2) Notice(Words.NOT_CAUGHT, Button.TypeIt) else null
+        return Reply(Focus.Asking(p.slot.question, p.slot.options), notice, speak(p.slot.question, c))
+    }
+
+    private fun run(command: Command, c: Context): Reply = when (val r = command.resolve(snapshot, c)) {
+        is Resolution.NeedInfo -> ask(r.slot, { r.command.fill(it) }, c)
+        is Resolution.Propose -> ask(ChoiceSlot.yesNo(r.question), { if (it == true) r.ifYes else null }, c)
+        is Resolution.Show -> Reply(Focus.Reading(r.title, r.entries), null, speak(r.line, c))
+        is Resolution.Fail -> failed(r.failure, r.detail, c)
+        is Resolution.Apply -> commit(r, c)
+    }
+
+    private fun ask(slot: Slot, then: (Any) -> Command?, c: Context): Reply {
+        pending = Pending(slot, then, c.now)
+        return Reply(Focus.Asking(slot.question, slot.options), null, speak(slot.question, c))
+    }
+
+    /** Writes one transaction. If the store refuses, nothing changes and the one failure reply says so. */
+    private fun commit(r: Resolution.Apply, c: Context): Reply {
+        if (r.changes.isEmpty()) return Reply(r.day?.let { Focus.Day(it) }, Notice(r.line), speak(r.line, c), r.highlight)
+        val seq = maxOf(snapshot.seq, r.seq)
+        val push = if (r.undoable) UndoEntry(seq + 1, r.line, r.changes) else null
+        val commit = Commit(r.changes, push, r.pop, push?.token ?: seq)
+        val next = try { snapshot.apply(commit) } catch (e: IllegalStateException) { return failed(Failure.GONE, "", c) }
+        try { store.commit(commit) } catch (e: Exception) { return failed(Failure.STORAGE_FAILED, "", c) }
+        snapshot = next
+        r.highlight?.let { last = it }
+        created = if (r.created && r.highlight != null) r.highlight to c.now else null
+        return Reply(r.day?.let { Focus.Day(it) }, Notice(r.line, push?.let { Button.Undo(it.token) }), speak(r.line, c), r.highlight)
+    }
+
+    private fun failed(f: Failure, detail: String, c: Context): Reply {
+        val line = Words.failure(f, detail)
+        return Reply(null, Notice(line, f.button(c.source, detail)), speak(line, c))
+    }
+
+    private fun said(line: String, c: Context) = Reply(null, Notice(line), speak(line, c))
+    private fun speak(line: String, c: Context) = line.takeIf { c.source == Source.VOICE }
+
+    private companion object {
+        val QUESTION_LIFETIME: Duration = Duration.ofMinutes(2)
+        val CORRECTION_WINDOW: Duration = Duration.ofMinutes(10)
+        const val HANDLED_KEPT = 64
+    }
 }

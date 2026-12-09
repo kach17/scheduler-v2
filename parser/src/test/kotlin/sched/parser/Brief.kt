@@ -18,5 +18,6 @@ internal fun brief(c: Command): String {
         is Command.Shift -> "shift|${c.target}|${c.minutes}"
         is Command.Query -> "query|${c.scope.name.lowercase()}"
         is Command.Unknown -> "unknown"
+        Command.Undo -> "undo"
     }
 }

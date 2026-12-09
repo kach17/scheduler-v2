@@ -1,5 +1,6 @@
 package sched.parser
 
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** Deterministic text -> [Command]. Pure: pass `now` in. Each thing a person can mean lives in its own *Intent.kt file. */
@@ -7,7 +8,7 @@ class Parser {
 
     /** The order is the order of precedence: put a new intent where it must win. `create` is last and takes everything left over. */
     private val intents: List<Intent> = listOf(
-        NextIntent, QueryIntent, QuestionIntent, CompleteIntent, ShiftIntent, SkipIntent, CancelIntent, RescheduleIntent, UnsupportedIntent, OrphanCorrectionIntent, CreateIntent,
+        UndoIntent, NextIntent, QueryIntent, QuestionIntent, CompleteIntent, ShiftIntent, SkipIntent, CancelIntent, RescheduleIntent, UnsupportedIntent, OrphanCorrectionIntent, CreateIntent,
     )
 
     fun parse(text: String, now: LocalDateTime): Command {
@@ -25,29 +26,21 @@ class Parser {
         return intents.filter { it !== CreateIntent && it.claims(u) }.map { it.name }
     }
 
-    internal fun cleanTitle(rest: String) = Phrasing.cleanTitle(rest)
+    /** A short answer read as a moment: "5", "tomorrow", "at 6 tonight". Empty when it names none. */
+    fun moment(text: String, now: LocalDateTime): When = Extractor.reply(normalize(text), now).at
 
-    /** Applies the user's reply to a clarification question. Unfilled slots stay missing. */
-    fun answer(cmd: Command, slot: Slot, reply: String, now: LocalDateTime): Command {
-        val t = normalize(reply)
-        val ex = Extractor.reply(t, now)
-        val at = ex.at
-        val dur = ex.duration ?: bareDuration(t)
-        val text = cleanTitle(t).first.ifBlank { t }
+    /** A short answer read as a title: "buy milk" becomes "Buy milk", the speaker's capitals kept. Blank when nothing is left. */
+    fun title(text: String): String = Phrasing.restoreCase(Phrasing.cleanTitle(normalize(text)).first, text).trim()
 
-        return when (cmd) {
-            is Command.CreateAppointment -> cmd.copy(at = cmd.at.merge(at), duration = cmd.duration ?: dur)
-            is Command.CreateTask -> cmd.copy(
-                title = if (slot == Slot.TITLE) text else cmd.title,
-                at = cmd.at.merge(at).takeIf { slot == Slot.TIME || slot == Slot.WHEN } ?: cmd.at,
-            )
-            is Command.AddReminder -> cmd.copy(
-                title = if (slot == Slot.TITLE) text else cmd.title, at = cmd.at.merge(at),
-            )
-            is Command.Reschedule -> cmd.copy(
-                target = if (slot == Slot.TARGET) t else cmd.target, at = cmd.at.merge(at),
-            )
-            else -> if (slot == Slot.TARGET) cmd.withTarget(t) else cmd
-        }
+    /** The words that name an existing item, with the day they mention taken out: "today's judo", "judo on wednesday". */
+    fun reference(text: String, now: LocalDateTime): Reference {
+        val t = normalize(text)
+        val d = findDate(t, now.toLocalDate())
+        val rest = (if (d == null) t else t.removeRange(d.range)).replace(POSSESSIVE, " ").squeeze()
+        return Reference(rest, d?.value)
     }
 }
+
+data class Reference(val words: String, val date: LocalDate?)
+
+private val POSSESSIVE = Regex("""^'s\b|(?<=\s)'s\b""")
