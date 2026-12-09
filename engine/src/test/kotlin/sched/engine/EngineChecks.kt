@@ -241,15 +241,16 @@ fun main() {
     check("plan: what to set and cancel follows from the previous plan; keys are stable") {
         val s = Session()
         s.say("remind me to call mom at 5pm")
+        fun held(p: Plan) = p.alarms.associate { it.key to it.at }
         val first = s.engine.reconcile()
-        eq(first.since(null).set.size, 4); eq(first.since(first), AlarmChanges(emptyList(), emptyList()))
+        eq(first.against(emptyMap()).set.size, 4); eq(first.against(held(first)), AlarmChanges(emptyList(), emptyList()))
         s.say("move call mom to 6pm")
         val second = s.engine.reconcile()
-        val changes = second.since(first)
+        val changes = second.against(held(first))
         eq(changes.set.map { it.at.time }, listOf(LocalTime.of(18, 0), LocalTime.of(18, 10), LocalTime.of(18, 20), LocalTime.of(18, 30)))
         eq(changes.cancel.size, 0, "same occurrence, same keys: moved alarms are replaced, not cancelled")
         s.say("cancel call mom")
-        eq(s.engine.reconcile().since(second).cancel.size, 4)
+        eq(s.engine.reconcile().against(held(second)).cancel.size, 4)
     }
 
     check("plan: what was missed while the phone was off is listed once; the widget shows today") {
@@ -340,6 +341,73 @@ fun main() {
         eq(s.engine.freeSlots(LocalDate.of(2026, 12, 20), 60).map { "${it.start.time}-${it.end.time}" }, listOf("07:00-09:00", "09:30-15:00", "16:00-22:00"))
         eq(s.engine.freeSlots(START.toLocalDate(), 60).first().start.time, LocalTime.of(8, 0))
         eq(s.engine.search("den").map { it.title }, listOf("Dentist appointment")); eq(s.engine.search("").size, 0)
+    }
+
+    // ------------------------------------------------------------------ phase 3: storage
+
+    check("storage: after many commands, opening the tables again gives back the same snapshot") {
+        val tables = MemoryTables()
+        var now = START
+        val engine = Engine(TableStore(tables), { now })
+        val steps = listOf("dentist appointment tomorrow at 3pm", "gym every day at 9am", "judo every tuesday at 7pm", "skip gym tomorrow",
+            "move judo to 9pm tomorrow only", "done with gym", "the form is due saturday", "call mom tomorrow morning", "cancel the dentist")
+        steps.forEachIndexed { i, t ->
+            var r = engine.handle(Input.Text("s$i", t))
+            if (r.focus is Focus.Asking) r = engine.handle(Input.Text("s$i-a", "all"))
+        }
+        engine.handle(Input.Run("cfg", Configure(Setting.SNOOZE, 15)))
+        engine.handle(Input.Run("undo", Undo()))
+        engine.handle(Input.Run("cfg2", Configure(Setting.NAGS, 1)))
+        val reopened = TableStore(tables).load()
+        val s = engine.snapshot
+        eq(reopened.items, s.items); eq(reopened.oneOffs, s.oneOffs); eq(reopened.settingRows, s.settingRows)
+        eq(reopened.undo, s.undo); eq(reopened.seq, s.seq)
+        // And a second engine on the reopened tables carries on where the first stopped: Undo still works.
+        val again = Engine(TableStore(tables), { now })
+        eq(brief(again.handle(Input.Run("u", Undo()))), "- | Undone")
+        eq(again.settings()[Setting.NAGS], 3)
+    }
+
+    check("storage: a write that fails halfway leaves the tables and the snapshot as they were") {
+        val tables = MemoryTables()
+        val engine = Engine(TableStore(tables), { START })
+        engine.handle(Input.Text("a", "call mom at 5pm"))
+        val before = TableStore(tables).load()
+        tables.failAfter = 1
+        eq(brief(engine.handle(Input.Text("b", "gym every day at 9am"))), "- | Couldn't save. Nothing changed")
+        tables.failAfter = null
+        eq(TableStore(tables).load().items, before.items); eq(engine.snapshot.items, before.items)
+        eq(brief(engine.handle(Input.Text("c", "gym every day at 9am"))), "day 12-07 | Added, Gym, Today 09:00 [Undo]")
+    }
+
+    check("storage: a damaged row is left out and counted; the rest opens") {
+        val tables = MemoryTables()
+        val engine = Engine(TableStore(tables), { START })
+        engine.handle(Input.Text("a", "call mom at 5pm")); engine.handle(Input.Text("b", "call dad at 6pm"))
+        tables.corrupt("items", "kind", "zzz")
+        val store = TableStore(tables)
+        eq(store.load().items.size, 1); eq(store.unreadable, 1)
+    }
+
+    check("storage: every kind of row survives the Undo table's text form, odd titles included") {
+        val rows = listOf<Row>(
+            Item(7, Kind.APPOINTMENT, "Tom's \"big\" day | x = y", Moment(29_000_000), 90, Moment(29_000_100), DayPart.EVENING,
+                Repeat.parse("w2:MO,WE>2027-01-31"), 15, Moment(29_000_050)),
+            Item(8, Kind.TASK, "Buy milk"),
+            OneOff(7, Moment(29_000_000), Moment(29_000_010), true, Moment(29_000_500)),
+            OneOff(7, Moment(29_001_440), skipped = true),
+            SettingRow("quiet.from", "23:30"),
+        )
+        for (r in rows) eq(Rows.decode(Rows.encode(r)), r, r.key)
+        eq(Rows.decode(Rows.encode(Item(9, Kind.TASK, "tab\there"))), Item(9, Kind.TASK, "tab here"), "control characters become spaces")
+        eq(Rows.encode(null), null)
+    }
+
+    check("storage: the schema has a key for every table, and only stored columns are written") {
+        for (t in Schema.ALL) { eq(t.keys.isNotEmpty(), true, t.name); eq(t.createSql().startsWith("CREATE TABLE IF NOT EXISTS ${t.name} ("), true) }
+        val item = Item(1, Kind.TASK, "X")
+        eq(Rows.columns(item).keys, Schema.ITEMS.columns.map { it.name }.toSet())
+        eq(Rows.columns(OneOff(1, Moment(0), skipped = true)).keys, Schema.ONE_OFFS.columns.map { it.name }.toSet())
     }
 
     println("\n${total - failures}/$total checks passed")

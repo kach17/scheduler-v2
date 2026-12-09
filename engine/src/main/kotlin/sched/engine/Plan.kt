@@ -15,12 +15,13 @@ data class Widget(val title: String, val next: List<Occurrence>, val attention: 
  */
 data class Plan(val alarms: List<Alarm>, val widget: Widget, val missed: List<Occurrence>) {
 
-    /** What to set and what to cancel, given the plan the phone holds now. */
-    fun since(previous: Plan?): AlarmChanges {
-        val old = previous?.alarms?.associateBy { it.key } ?: emptyMap()
-        val new = alarms.associateBy { it.key }
-        return AlarmChanges(set = alarms.filter { old[it.key] != it }, cancel = old.keys.filter { it !in new })
-    }
+    /**
+     * What to set and what to cancel, given what the phone holds now (key to time, as the app saved it after the last run).
+     * Pass `held` empty after a time or zone change: every alarm must then be set again, because the same wall-clock time is
+     * a different instant.
+     */
+    fun against(held: Map<String, Moment>): AlarmChanges =
+        AlarmChanges(set = alarms.filter { held[it.key] != it.at }, cancel = held.keys.filter { k -> alarms.none { it.key == k } })
 
     companion object {
         /** How far ahead alarms are set, and how many at most: the phone limits how many an app may hold. */
@@ -65,5 +66,8 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val missed: List<Oc
         }
     }
 }
+
+/** What a ringing reminder shows: its title and when, with Done and Snooze acting on `item` at `at`. */
+data class Ring(val item: Long, val at: Moment?, val title: String, val time: String, val glyph: String)
 
 data class AlarmChanges(val set: List<Alarm>, val cancel: List<String>)

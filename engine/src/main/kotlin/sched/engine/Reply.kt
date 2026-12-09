@@ -18,8 +18,11 @@ sealed interface Input {
     data class Run(override val id: String, val command: Command, override val source: Source = Source.FORM, override val screen: Long? = null) : Input
     /** A tapped option of the open question. */
     data class Pick(override val id: String, val index: Int, override val source: Source = Source.KEYBOARD, override val screen: Long? = null) : Input
-    /** Speech could not produce text. */
-    data class Fault(override val id: String, val failure: Failure, override val source: Source = Source.VOICE, override val screen: Long? = null) : Input
+    /** Speech could not produce text. `missing`: the requirement that stopped it, if one did. */
+    data class Fault(
+        override val id: String, val failure: Failure, val missing: Requirement? = null,
+        override val source: Source = Source.VOICE, override val screen: Long? = null,
+    ) : Input
 }
 
 /** What the app is doing as a result. Listening and choosing a day are the UI's own; the engine never sets them. */
@@ -53,7 +56,7 @@ enum class Failure {
     fun button(source: Source, detail: String): Button? = when (this) {
         NOTHING_HEARD, VOICE_FAILED -> Button.TypeIt
         NOT_UNDERSTOOD -> if (source == Source.VOICE) Button.TypeIt else null
-        PERMISSION_MISSING -> Button.SetUp(detail)
+        PERMISSION_MISSING -> Requirement.entries.firstOrNull { it.label == detail }?.fix
         else -> null
     }
 }

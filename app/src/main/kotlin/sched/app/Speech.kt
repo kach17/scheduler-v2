@@ -1,0 +1,97 @@
+package sched.app
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import sched.engine.Failure
+import sched.engine.Input
+import sched.engine.Requirement
+import sched.engine.Source
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * On-device speech to text. It hands over the words as they are heard, for the listening bar, and one [Input] at the end:
+ * the text, or the failure. It never decides what the words mean. Create and use it on the main thread.
+ */
+class Voice(private val context: Context, private val listener: Listener) {
+    interface Listener {
+        fun hearing(words: String)
+        fun heard(input: Input)
+    }
+
+    private var recognizer: SpeechRecognizer? = null
+
+    fun start() {
+        cancel()
+        val r = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        recognizer = r
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {
+                first(partialResults)?.let { listener.hearing(it) }
+            }
+            override fun onResults(results: Bundle?) {
+                val text = first(results)
+                finish(if (text.isNullOrBlank()) fault(Failure.NOTHING_HEARD) else Input.Text(UUID.randomUUID().toString(), text, Source.VOICE))
+            }
+            override fun onError(error: Int) {
+                finish(when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> fault(Failure.NOTHING_HEARD)
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> fault(Failure.PERMISSION_MISSING, Requirement.MICROPHONE)
+                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                        fault(Failure.PERMISSION_MISSING, Requirement.SPEECH_PACK)
+                    else -> fault(Failure.VOICE_FAILED)
+                })
+            }
+        })
+        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
+    }
+
+    /** Stop listening and use what was heard. */
+    fun stop() { recognizer?.stopListening() }
+
+    /** Stop and drop it: slid away, nothing is said. */
+    fun cancel() {
+        recognizer?.cancel()
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    private fun finish(input: Input) {
+        cancel()
+        listener.heard(input)
+    }
+
+    private fun first(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+    private fun fault(f: Failure, missing: Requirement? = null) = Input.Fault(UUID.randomUUID().toString(), f, missing)
+}
+
+/** Speaks the engine's spoken lines. Only answers to spoken input are ever spoken. */
+class Speaker(context: Context) {
+    private var ready = false
+    private lateinit var tts: TextToSpeech
+
+    init {
+        tts = TextToSpeech(context.applicationContext) { status ->
+            ready = status == TextToSpeech.SUCCESS
+            if (ready) tts.language = Locale.US
+        }
+    }
+
+    fun say(line: String) {
+        if (ready) tts.speak(line, TextToSpeech.QUEUE_FLUSH, null, "sched")
+    }
+}

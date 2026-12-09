@@ -1,0 +1,33 @@
+package sched.app
+
+import android.app.Application
+import android.content.Context
+import sched.engine.Clock
+import sched.engine.Engine
+import sched.engine.Event
+import sched.engine.TableStore
+import java.time.LocalDateTime
+
+/** Creates the engine once for the whole process. Receivers and screens get it from here; nothing else makes one. */
+class App : Application() {
+    lateinit var engine: Engine
+        private set
+    lateinit var phone: Phone
+        private set
+    private lateinit var speaker: Speaker
+
+    override fun onCreate() {
+        super.onCreate()
+        Notifications.channels(this)
+        engine = Engine(TableStore(Db(this)), Clock { LocalDateTime.now() }, AndroidPermissions(this))
+        phone = Phone(this, engine)
+        speaker = Speaker(this)
+        // After every change and every new minute: bring the alarms in line with the plan.
+        engine.observe { phone.reconcile() }
+        engine.events { if (it is Event.Speak) speaker.say(it.line) }
+    }
+
+    companion object {
+        fun of(context: Context): App = context.applicationContext as App
+    }
+}

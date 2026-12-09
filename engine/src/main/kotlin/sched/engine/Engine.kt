@@ -44,7 +44,7 @@ class Engine(private val store: Store, private val clock: Clock, private val per
         val c = context(now, input.source, input.screen)
         pending?.let { if (Duration.between(it.askedAt, now) > QUESTION_LIFETIME) pending = null }
         val reply = when (input) {
-            is Input.Fault -> failed(input.failure, "", c)
+            is Input.Fault -> failed(input.failure, input.missing?.label ?: "", c)
             is Input.Run -> { pending = null; run(input.command, c) }
             is Input.Pick -> pending?.let { p -> p.slot.read(Answer.Picked(input.index), now)?.let { answer(p, it, c) } } ?: Reply(null, null, null)
             is Input.Text -> text(input.text, c)
@@ -100,6 +100,22 @@ class Engine(private val store: Store, private val clock: Clock, private val per
     fun search(text: String): List<Item> = Views.search(snapshot, text)
     fun settings(): Settings = snapshot.settings
     fun requirements(): List<RequirementStatus> = Requirement.entries.map { RequirementStatus(it, permissions.has(it)) }
+
+    /** What a ringing alarm shows, or null if there is nothing to ring for any more (deleted, done, skipped). */
+    fun ring(item: Long, at: Moment?): Ring? {
+        val i = snapshot.items[item] ?: return null
+        val c = now()
+        val o = occurrence(snapshot, c, i, if (i.repeat == null) null else at, null)
+        if (!o.open || o.start == null) return null
+        return Ring(i.id, o.at, i.title, Words.at(o.start, c), i.kind.glyph)
+    }
+
+    /** "Today 15:00": how a time reads, with the phone's clock setting, for surfaces outside the engine's replies. */
+    fun label(m: Moment): String = Words.at(m, now())
+    /** "Today", "Thu", "Thu 17 Dec". */
+    fun label(d: LocalDate): String = Words.day(d, now())
+    /** "15:00" or "3:00 PM". */
+    fun clock(m: Moment): String = Words.time(m.time, now())
 
     /** What the phone should hold now. `since`: when it last ran, so what was missed in between can be listed once. */
     fun reconcile(since: LocalDateTime? = null): Plan = planView.get(snapshot, now(), since?.let { Moment.of(it) })
@@ -170,9 +186,11 @@ class Engine(private val store: Store, private val clock: Clock, private val per
         return Reply(r.day?.let { Focus.Day(it) }, Notice(r.line, push?.let { Button.Undo(it.token) }), speak(r.line, c), r.highlight)
     }
 
+    /** A failure while a question is open keeps the question showing: it is still waiting for an answer. */
     private fun failed(f: Failure, detail: String, c: Context): Reply {
         val line = Words.failure(f, detail)
-        return Reply(null, Notice(line, f.button(c.source, detail)), speak(line, c))
+        val asking = pending?.let { Focus.Asking(it.slot.question, it.slot.options) }
+        return Reply(asking, Notice(line, f.button(c.source, detail)), speak(line, c))
     }
 
     private fun said(line: String, c: Context) = Reply(null, Notice(line), speak(line, c))
