@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Colour roles for surfaces outside Compose (the widget), with the same names and the same Material roles as the app's Ink:
+  surface, on surface, on surface variant and primary of the wallpaper's dynamic scheme. Dark values are in values-night.
+-->
+<resources>
+    <color name="ink_background">@android:color/system_neutral1_10</color>
+    <color name="ink_main">@android:color/system_neutral1_900</color>
+    <color name="ink_muted">@android:color/system_neutral2_700</color>
+    <color name="ink_accent">@android:color/system_accent1_600</color>
+    <color name="launcher_background">@android:color/system_accent1_100</color>
+</resources>

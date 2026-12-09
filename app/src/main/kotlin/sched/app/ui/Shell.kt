@@ -3,12 +3,11 @@
 package sched.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,111 +25,114 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
 import sched.app.kit.ActionButton
-import sched.app.kit.Card
-import sched.app.kit.ChevronGlyph
-import sched.app.kit.CloseGlyph
+import sched.app.kit.Empty
 import sched.app.kit.FloatingBar
 import sched.app.kit.FloatingChip
+import sched.app.kit.Glyph
 import sched.app.kit.GlyphButton
-import sched.app.kit.Ink
+import sched.app.kit.Header
 import sched.app.kit.InputField
-import sched.app.kit.KeyboardGlyph
+import sched.app.kit.Ink
+import sched.app.kit.ItemLabel
 import sched.app.kit.Measure
 import sched.app.kit.MicButton
 import sched.app.kit.NoticePill
 import sched.app.kit.Role
-import sched.app.kit.SendGlyph
+import sched.app.kit.Sheet
 import sched.app.kit.Space
 import sched.app.kit.Tone
-import sched.app.kit.TuneGlyph
 import sched.app.kit.Txt
+import sched.engine.Bottom
+import sched.engine.Focus
+import sched.engine.Layer
 import sched.engine.Words
 
 /**
- * The app's one screen, in the UX spec's zones: title bar, timeline, and at the bottom, stacked upwards, the dock (or the
- * sheet that takes its place), the notice slot and the chip. Nothing floats on its own; what appears moves the rest.
+ * The app's one screen, in the UX spec's zones: title bar, timeline, and at the bottom, stacked upwards, the dock (or the sheet
+ * that takes its place), the notice slot and the chip. What each zone shows comes from one table, [sched.engine.Zones].
  */
 @Composable
 fun Shell(screen: Screen) {
+    val z = screen.zones
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-        when (screen.layer) {
+        when (z.layer) {
             Layer.MONTH -> Month(screen)
             Layer.SETTINGS -> SettingsScreen(screen)
             Layer.FIRST_RUN -> FirstRun(screen)
-            Layer.NONE -> Column(Modifier.fillMaxSize()) {
+            null -> Column(Modifier.fillMaxSize().alpha(if (z.dimmed) 0.38f else 1f)) {
                 TitleBar(screen)
-                Days(screen, Modifier.weight(1f).alpha(if (screen.listening.active) 0.38f else 1f))
+                NeedsYou(screen)
+                Days(screen, Modifier.weight(1f))
             }
         }
-        // Settings has its own controls, so it keeps only the notice slot; first run has neither.
-        if (screen.layer != Layer.FIRST_RUN) BottomStack(screen, Modifier.align(Alignment.BottomCenter).padding(Space.L), dock = screen.layer != Layer.SETTINGS)
+        if (z.layer != Layer.FIRST_RUN) BottomStack(screen, Modifier.align(Alignment.BottomCenter))
     }
-    FormSheet(screen)
 }
 
-/** Where am I in time: the day in view, and the chevron that says the month opens from here. Never carries messages. */
+/** Where am I in time: the day in view (it opens the month), and settings. Never carries messages. */
 @Composable
-private fun TitleBar(screen: Screen) {
-    screen.version // read again after any change, so "Today" turns into "Yesterday" at midnight
-    Row(Modifier.fillMaxWidth().padding(end = Space.S), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.weight(1f).clickable(onClickLabel = Words.OPEN_MONTH) { screen.open(Layer.MONTH) }.padding(horizontal = Space.L, vertical = Space.M),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Txt(screen.engine.label(screen.day), Role.Title)
-            ChevronGlyph(Ink.muted)
+private fun TitleBar(screen: Screen) =
+    Header(screen.label(screen.day), Role.Title, Modifier.padding(start = Space.L, end = Space.S), onTitle = screen::openMonth,
+        titleLabel = Words.OPEN_MONTH, chevron = true) {
+        GlyphButton(Words.SETTINGS, Glyph.TUNE, screen::openSettings)
+    }
+
+/**
+ * What needs the person, in one row (the UX audit's fix for "the same need in three places"): missed, overdue, happening
+ * now, overlapping. Tapping one opens its form, where Done is the first button.
+ */
+@Composable
+private fun NeedsYou(screen: Screen) {
+    val a = screen.attention()
+    if (a.entries.isEmpty()) return
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = Space.L), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+        a.entries.take(3).forEach { e ->
+            ActionButton("${e.reason}: ${e.occurrence.item.title}", { screen.openItem(e.occurrence) }, Tone.Quiet)
         }
-        GlyphButton(Words.SETTINGS, { screen.open(Layer.SETTINGS) }) { TuneGlyph() }
+        if (a.total > 3) Txt("+${a.total - 3}", Role.Small, Modifier.padding(Space.S), Ink.muted)
     }
 }
 
-/** Bottom to top: dock or sheet, notice slot, chip. What is not needed steps aside instead of being covered. */
+/** Bottom to top: dock or the sheet in its place, the notice slot, the chip. What is not needed steps aside. */
 @Composable
-private fun BottomStack(screen: Screen, modifier: Modifier, dock: Boolean) {
-    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        val quiet = screen.listening.active || screen.typing || screen.asking != null || !dock
-        AnimatedVisibility(screen.awayFromToday && !quiet && screen.layer == Layer.NONE) { FloatingChip(Words.TODAY, screen::today) }
-        if (dock) screen.reading?.let { ReadingCard(screen, it) }
-        NoticeSlot(screen, hidden = screen.listening.active)
-        if (dock) when {
-            screen.typing -> TypingBar(screen)
-            screen.asking != null -> QuestionSheet(screen)
-            else -> Dock(screen)
+private fun BottomStack(screen: Screen, modifier: Modifier) {
+    val z = screen.zones
+    val density = LocalDensity.current
+    Column(
+        modifier.fillMaxWidth().padding(Space.L).onSizeChanged { with(density) { screen.measuredStack(it.height.toDp()) } },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.S),
+    ) {
+        AnimatedVisibility(z.chip) { FloatingChip(Words.TODAY, screen::today) }
+        z.reading?.let { ReadingSheet(screen, it) }
+        NoticeSlot(screen, shown = z.notice)
+        when (z.bottom) {
+            Bottom.DOCK, Bottom.LISTENING_BAR -> Dock(screen)
+            Bottom.QUESTION -> QuestionSheet(screen, z.question!!)
+            Bottom.KEYBOARD -> TypingSheet(screen, z.question)
+            Bottom.FORM -> FormSheet(screen)
+            Bottom.NONE -> {}
         }
     }
 }
 
 /** One notice at a time, for 6 or 10 seconds. After it fades, its Undo stays as a small row until the next change. */
 @Composable
-private fun ColumnScope.NoticeSlot(screen: Screen, hidden: Boolean) {
+private fun ColumnScope.NoticeSlot(screen: Screen, shown: Boolean) {
     val n = screen.notice
     val count = screen.noticeCount
     LaunchedEffect(count) {
         if (n != null) { delay(n.seconds * 1000L); screen.noticeGone(count) }
     }
-    AnimatedVisibility(n != null && !hidden) {
+    AnimatedVisibility(n != null && shown) {
         if (n != null) NoticePill(n.text, n.button?.label, { n.button?.let(screen::press) })
     }
     val undo = screen.lastUndo
-    AnimatedVisibility(n == null && undo != null && !hidden) {
+    AnimatedVisibility(n == null && undo != null && shown) {
         if (undo != null) ActionButton(undo.label, { screen.press(undo) }, Tone.Plain)
-    }
-}
-
-/** Adding starts here: the keyboard and the mic in one floating bar. While listening it shows the words as they come. */
-@Composable
-private fun Dock(screen: Screen) {
-    FloatingBar(fab = { Mic(screen) }) {
-        val heard = screen.listening.heard
-        when {
-            heard != null -> Txt(heard.ifEmpty { Words.LISTENING }, Role.Body, Modifier.padding(horizontal = Space.M).width(Measure.Heard), lines = 2)
-            else -> {
-                GlyphButton(Words.TYPE, screen::startTyping) { KeyboardGlyph() }
-                if (!screen.learned) Txt(Words.HOLD_TO_TALK, Role.Small, Modifier.padding(end = Space.S))
-            }
-        }
     }
 }
 
@@ -138,55 +140,57 @@ private fun Dock(screen: Screen) {
 @Composable
 private fun Mic(screen: Screen) {
     val l = screen.listening
-    MicButton(Words.TALK, l.active, screen::micPressed, l::holdEnded, l::tapped, l::cancel)
+    MicButton(Words.TALK, l.active, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled)
 }
 
-/** A detail is missing: one question, its options, and the mic. Nothing else (UX: Asking). */
+/** Adding starts here: the keyboard and the mic in one floating bar. While listening it shows the words as they come. */
 @Composable
-private fun QuestionSheet(screen: Screen) {
-    val q = screen.asking ?: return
-    Card {
-        Txt(q.question, Role.Heading)
-        if (q.options.isNotEmpty()) FlowRow(Modifier.padding(top = Space.M), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            q.options.forEachIndexed { i, label -> ActionButton(label, { screen.pick(i) }, if (i == 0) Tone.Main else Tone.Quiet) }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = Space.M), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            screen.listening.heard?.let { Txt(it.ifEmpty { Words.LISTENING }, Role.Small, Modifier.weight(1f), Ink.muted, lines = 2) }
-            GlyphButton(Words.TYPE, screen::startTyping) { KeyboardGlyph() }
-            Mic(screen)
+private fun Dock(screen: Screen) {
+    FloatingBar(fab = { Mic(screen) }) {
+        val heard = screen.listening.heard
+        if (heard != null) Txt(heard.ifEmpty { Words.LISTENING }, Role.Body, Modifier.padding(horizontal = Space.M).width(Measure.Heard), lines = 2)
+        else {
+            GlyphButton(Words.TYPE, Glyph.KEYBOARD, screen::startTyping)
+            if (!screen.learned) Txt(Words.HOLD_TO_TALK, Role.Small, Modifier.padding(end = Space.S))
         }
     }
 }
 
-/** The keyboard: replaces the dock (UX: Editing). Answers an open question too. */
+/** A detail is missing: one question, its options, and the mic. Nothing else (UX: Asking). */
 @Composable
-private fun TypingBar(screen: Screen) {
+private fun QuestionSheet(screen: Screen, q: Focus.Asking) =
+    Sheet(q.question, onClose = null) {
+        if (q.options.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+            q.options.forEachIndexed { i, label -> ActionButton(label, { screen.pick(i) }, if (i == 0) Tone.Main else Tone.Quiet) }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = Space.M), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            screen.listening.heard?.let { Txt(it.ifEmpty { Words.LISTENING }, Role.Small, Modifier.weight(1f), Ink.muted, lines = 2) }
+            GlyphButton(Words.TYPE, Glyph.KEYBOARD, screen::startTyping)
+            Mic(screen)
+        }
+    }
+
+/** The keyboard, in the dock's place (UX: Editing). It answers an open question too. */
+@Composable
+private fun TypingSheet(screen: Screen, q: Focus.Asking?) {
     var text by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     fun send() { val t = text; text = ""; screen.send(t) }
-    Card {
-        screen.asking?.let { Txt(it.question, Role.Heading, Modifier.padding(bottom = Space.S)) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            InputField(text, { text = it }, Words.TYPE_HINT, ::send, focus, Modifier.weight(1f)) {
-                GlyphButton(Words.SEND, ::send) { SendGlyph() }
-            }
-            GlyphButton(Words.CLOSE, screen::stopTyping) { CloseGlyph() }
-        }
+    Sheet(q?.question, onClose = screen::close) {
+        InputField(text, { text = it }, Words.TYPE_HINT, ::send, focus, Modifier.fillMaxWidth())
     }
 }
 
 /** A list to read: the answer to "what's on tomorrow?". */
 @Composable
-private fun ReadingCard(screen: Screen, r: sched.engine.Focus.Reading) {
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Txt(r.title, Role.Heading, Modifier.weight(1f))
-            GlyphButton(Words.CLOSE, screen::closeReading) { CloseGlyph() }
-        }
-        if (r.entries.isEmpty()) Txt(Words.NOTHING_PLANNED, color = Ink.muted)
-        r.entries.take(8).forEach { o ->
-            Txt(listOfNotNull(o.start?.let { screen.engine.label(it) }, o.item.title).joinToString("  "), Role.Body, lines = 1)
-        }
+private fun ReadingSheet(screen: Screen, r: Focus.Reading) =
+    Sheet(r.title, onClose = screen::close) {
+        if (r.entries.isEmpty()) Empty(Words.NOTHING_PLANNED)
+        r.entries.take(8).forEach { o -> ItemLine(screen, o, withDay = true, modifier = Modifier.padding(vertical = Space.Xs)) }
     }
-}
+
+/** One occurrence, wherever it is drawn: the kit's item label, filled from the engine's words. Done shows a tick. */
+@Composable
+fun ItemLine(screen: Screen, o: sched.engine.Occurrence, withDay: Boolean = false, faded: Boolean = o.done || o.skipped, modifier: Modifier = Modifier) =
+    ItemLabel(if (o.done) Glyph.CHECK else Glyph.ofKind(o.item.kind.glyph), screen.engine.timeOf(o, withDay), o.item.title, faded, modifier)

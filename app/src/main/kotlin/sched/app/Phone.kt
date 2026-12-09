@@ -5,9 +5,7 @@ import android.app.AlarmManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.text.format.DateFormat
 import sched.engine.Alarm
 import sched.engine.Engine
@@ -41,7 +39,8 @@ class Phone(private val context: Context, private val engine: Engine) {
         val changes = plan.against(held)
         changes.cancel.forEach { alarms.cancel(ring(it, null)) }
         changes.set.forEach { set(it) }
-        if (booted && plan.missed.isNotEmpty()) Notifications.missed(context, plan.missed.map { "${it.item.title}, ${engine.label(it.start!!)}" })
+        Widgets.refresh(context, plan.widget, force = fresh)
+        if (booted && plan.missed.isNotEmpty()) Notifications.missed(context, plan.missed.map { engine.line(it, withDay = true) })
         prefs.edit()
             .putStringSet(HELD, plan.alarms.map { "${it.key}=${it.at.minutes}" }.toSet())
             .putString(RAN, LocalDateTime.now().toString())
@@ -61,13 +60,11 @@ class Phone(private val context: Context, private val engine: Engine) {
     }
 
     /** The same key always gives the same PendingIntent, so it can be cancelled later without the alarm itself. */
-    private fun ring(key: String, a: Alarm?): PendingIntent {
-        val intent = Intent(context, AlarmReceiver::class.java).setData(Uri.parse("sched://ring/$key"))
+    private fun ring(key: String, a: Alarm?): PendingIntent = Open.broadcast(context, AlarmReceiver::class.java, "sched://ring/$key") {
         if (a != null) {
-            intent.putExtra(AlarmReceiver.ITEM, a.item)
-            a.occurrence?.let { intent.putExtra(AlarmReceiver.AT, it.minutes) }
+            putExtra(AlarmReceiver.ITEM, a.item)
+            a.occurrence?.let { putExtra(AlarmReceiver.AT, it.minutes) }
         }
-        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
     private companion object {

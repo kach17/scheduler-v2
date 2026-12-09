@@ -19,6 +19,8 @@ class AlarmReceiver : BroadcastReceiver() {
         val item = intent.getLongExtra(ITEM, -1)
         val at = if (intent.hasExtra(AT)) Moment(intent.getIntExtra(AT, 0)) else null
         App.of(context).engine.ring(item, at)?.let { Notifications.ring(context, it) }
+        // A ring is a moment when "what is next" and "needs you" move on: bring the widget along.
+        App.of(context).phone.reconcile()
     }
 
     companion object {

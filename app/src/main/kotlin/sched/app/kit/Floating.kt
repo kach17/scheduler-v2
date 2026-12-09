@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.ui.semantics.contentDescription
@@ -34,10 +34,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 
-/**
- * What floats at the bottom: the dock (a floating toolbar with the mic), the chip above it, and the notice pill.
- * They share the toolbar's colours so they read as one family.
- */
+/** The dock: a floating toolbar with the mic. The chip and the notice pill above it share its family of colours. */
 @Composable
 fun FloatingBar(modifier: Modifier = Modifier, fab: @Composable () -> Unit, content: @Composable RowScope.() -> Unit) =
     HorizontalFloatingToolbar(
@@ -63,15 +60,15 @@ fun MicButton(
     val holdEnd by rememberUpdatedState(onHoldEnd)
     val tap by rememberUpdatedState(onTap)
     val slide by rememberUpdatedState(onSlideAway)
-    val cs = MaterialTheme.colorScheme
+    val size = Measure.Mic
+    val slideAway = with(LocalDensity.current) { size.toPx() * 1.5f }
     Box(
         modifier
-            .size(Measure.Mic)
+            .size(size)
             .clip(CircleShape)
-            .background(if (listening) cs.tertiary else cs.primary)
+            .background(if (listening) Ink.listening else Ink.accent)
             .semantics { contentDescription = label; role = SemanticsRole.Button; onClick(null) { tap(); true } }
             .pointerInput(Unit) {
-                val slideAway = Measure.Mic.toPx() * 1.5f
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val startedAt = System.currentTimeMillis()
@@ -91,27 +88,21 @@ fun MicButton(
                 }
             },
         contentAlignment = Alignment.Center,
-    ) { MicGlyph(if (listening) cs.onTertiary else cs.onPrimary) }
+    ) { GlyphIcon(Glyph.MIC, if (listening) Ink.onListening else Ink.onAccent) }
 }
 
 /** A small floating pill with a label, above the dock: the way back to now. */
 @Composable
-fun FloatingChip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    SmallExtendedFloatingActionButton(onClick = onClick, modifier = modifier, containerColor = cs.primaryContainer, contentColor = cs.onPrimaryContainer) {
-        Text(label)
-    }
-}
+fun FloatingChip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) =
+    SmallExtendedFloatingActionButton(onClick = onClick, modifier = modifier, containerColor = Ink.chip, contentColor = Ink.onChip) { Text(label) }
 
 /** The one notice: a line and at most one button (the engine's type cannot hold two). */
 @Composable
-fun NoticePill(text: String, button: String?, onButton: () -> Unit, modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    Surface(modifier, shape = CircleShape, color = cs.inverseSurface, contentColor = cs.inverseOnSurface) {
+fun NoticePill(text: String, button: String?, onButton: () -> Unit, modifier: Modifier = Modifier) =
+    Surface(modifier, shape = CircleShape, color = Ink.notice, contentColor = Ink.onNotice) {
         Row(Modifier.padding(start = Space.L, end = Space.Xs), verticalAlignment = Alignment.CenterVertically) {
-            Txt(text, Role.Small, Modifier.padding(vertical = Space.M).weight(1f, fill = false), color = cs.inverseOnSurface, lines = 2)
-            if (button != null) TextButton(onButton) { Text(button, color = cs.inversePrimary) }
+            Txt(text, Role.Small, Modifier.padding(vertical = Space.M).weight(1f, fill = false), color = Ink.onNotice, lines = 2)
+            if (button != null) TextButton(onButton) { Text(button, color = Ink.noticeAction) }
             else Box(Modifier.padding(end = Space.M))
         }
     }
-}

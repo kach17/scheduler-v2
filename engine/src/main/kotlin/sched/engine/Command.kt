@@ -60,6 +60,8 @@ sealed interface Resolution {
         val created: Boolean = false,
     ) : Resolution
     data class Show(val title: String, val entries: List<Occurrence>, val line: String) : Resolution
+    /** Nothing to change; only this to say ("Gym is already done"). */
+    data class Say(val line: String) : Resolution
     data class Fail(val failure: Failure, val detail: String = "") : Resolution
 }
 

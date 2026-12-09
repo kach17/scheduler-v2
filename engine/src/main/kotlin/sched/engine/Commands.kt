@@ -168,7 +168,7 @@ data class Complete(val target: Target?) : Command {
         val item = occ.item
         // Said twice, "done with gym" must not tick off tomorrow's: today's done one counts.
         val doneToday = occ.start?.date != c.today && s.occurrences(Span.day(c.today)).any { it.id == item.id && it.done }
-        if (occ.done || doneToday) return@withTarget Resolution.Apply(emptyList(), Words.alreadyDone(item.title))
+        if (occ.done || doneToday) return@withTarget Resolution.Say(Words.alreadyDone(item.title))
         val change = if (item.repeat == null) Change(item, item.copy(done = c.moment)) else s.mark(occ) { it.copy(done = c.moment, skipped = false) }
         Resolution.Apply(listOf(change), Words.done(item.title), occ.start?.date, item.id)
     }
@@ -181,7 +181,7 @@ data class Skip(val target: Target?, val date: LocalDate? = null) : Command {
     override fun resolve(s: Snapshot, c: Context): Resolution = withTarget(s, c, target, date) { occ, _ ->
         val item = occ.item
         if (item.repeat == null) return@withTarget Resolution.Fail(Failure.NOT_REPEATING, item.title)
-        if (occ.skipped) return@withTarget Resolution.Apply(emptyList(), Words.alreadySkipped(item.title))
+        if (occ.skipped) return@withTarget Resolution.Say(Words.alreadySkipped(item.title))
         Resolution.Apply(listOf(s.mark(occ) { it.copy(skipped = true) }), Words.skipped(item.title, occ.start, c), occ.start?.date, item.id)
     }
 }

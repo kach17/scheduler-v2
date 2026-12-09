@@ -1,6 +1,5 @@
 package sched.app.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,11 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import sched.app.kit.ActionButton
-import sched.app.kit.ChevronGlyph
+import sched.app.kit.Glyph
 import sched.app.kit.GlyphButton
 import sched.app.kit.Ink
 import sched.app.kit.Measure
-import sched.app.kit.Overlay
+import sched.app.kit.Layer
 import sched.app.kit.Role
 import sched.app.kit.Space
 import sched.app.kit.Tone
@@ -38,22 +37,18 @@ import java.time.YearMonth
 
 /**
  * Choosing a day. Opens on the month of the day in view, that day selected. A day closes it and turns to that day; Today in the
- * header closes it and shows today at the now-line (decision 11); Back closes it and nothing moves.
+ * header closes it and shows today at the now-line (decision 11); Back or close leaves it and nothing moves.
  */
 @Composable
 fun Month(screen: Screen) {
     var ym by remember { mutableStateOf(YearMonth.from(screen.day)) }
-    BackHandler(onBack = screen::close)
-    screen.version
-    val counts = screen.engine.month(ym)
+    val counts = screen.month(ym)
     val today = LocalDate.now()
-    Overlay {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Txt(Words.month(ym), Role.Title, Modifier.weight(1f))
-            GlyphButton(Words.PREVIOUS, { ym = ym.minusMonths(1) }) { ChevronGlyph(back = true) }
-            GlyphButton(Words.NEXT_MONTH, { ym = ym.plusMonths(1) }) { ChevronGlyph() }
-            if (screen.day != today) ActionButton(Words.TODAY, screen::monthToday, Tone.Plain)
-        }
+    Layer(Words.month(ym), onClose = screen::close, actions = {
+        GlyphButton(Words.PREVIOUS, Glyph.CHEVRON_BACK, { ym = ym.minusMonths(1) })
+        GlyphButton(Words.NEXT_MONTH, Glyph.CHEVRON, { ym = ym.plusMonths(1) })
+        if (screen.day != today) ActionButton(Words.TODAY, screen::monthToday, Tone.Plain)
+    }) {
         Row(Modifier.fillMaxWidth().padding(top = Space.L)) {
             DayOfWeek.entries.forEach { d -> Txt(Words.weekdayLetter(d), Role.Small, Modifier.weight(1f).padding(start = Space.S), Ink.muted) }
         }
@@ -83,12 +78,12 @@ private fun DayCell(d: LocalDate, inMonth: Boolean, selected: Boolean, isToday: 
         Box(cell, contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Txt(d.dayOfMonth.toString(), Role.Body, color = when {
-                    selected -> Ink.background
+                    selected -> Ink.onAccent
                     inMonth -> Ink.main
                     else -> Ink.muted
                 })
                 // Days with something open carry a dot; colour is not the only sign (the dot is there or not).
-                Box(Modifier.size(Space.Xs).clip(CircleShape).background(if (marks > 0) (if (selected) Ink.background else Ink.accent) else Ink.background.copy(alpha = 0f)))
+                Box(Modifier.size(Space.Xs).clip(CircleShape).background(if (marks > 0) (if (selected) Ink.onAccent else Ink.accent) else Ink.accent.copy(alpha = 0f)))
             }
         }
     }

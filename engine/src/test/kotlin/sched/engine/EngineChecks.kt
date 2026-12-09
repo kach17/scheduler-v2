@@ -208,6 +208,46 @@ fun main() {
         eq(monthly.dates(LocalDate.of(2027, 1, 31), LocalDate.of(2027, 2, 1), LocalDate.of(2027, 2, 28)), listOf(LocalDate.of(2027, 2, 28)))
     }
 
+    check("vocabulary: every repeat the form offers by name is understood when said") {
+        val s = Session()
+        val named = Repeat.Preset.entries.filter { it != Repeat.Preset.NEVER && it != Repeat.Preset.AS_IT_IS }
+        for (p in named) {
+            s.say("${p.label.lowercase()} stretch ${p.name.lowercase()} at 9pm")
+            val item = s.engine.snapshot.items.values.last()
+            eq(Repeat.Preset.of(item.repeat), p, p.label)
+        }
+    }
+
+    check("zones: the UX spec's focus table, one mode at a time") {
+        val q = Focus.Asking("What time?", emptyList())
+        val list = Focus.Reading("Today", emptyList())
+        fun row(m: Mode, away: Boolean = true) = Zones.of(m, away).let { z ->
+            "${z.bottom} notice=${z.notice} chip=${z.chip} dim=${z.dimmed} layer=${z.layer}" + (if (z.question != null) " q" else "") + (if (z.reading != null) " read" else "")
+        }
+        eq(row(Mode.Day), "DOCK notice=true chip=true dim=false layer=null")
+        eq(row(Mode.Day, away = false), "DOCK notice=true chip=false dim=false layer=null", "no chip on today")
+        eq(row(Mode.Listening(Mode.Day)), "LISTENING_BAR notice=false chip=false dim=true layer=null", "listening: notice and chip step aside")
+        eq(row(Mode.Listening(Mode.Asking(q))), "QUESTION notice=false chip=false dim=true layer=null q", "answering by voice keeps the question")
+        eq(row(Mode.Asking(q)), "QUESTION notice=true chip=false dim=false layer=null q", "asking: the mic is how it is answered")
+        eq(row(Mode.Reading(list)), "DOCK notice=true chip=false dim=false layer=null read")
+        eq(row(Mode.Typing(null)), "KEYBOARD notice=true chip=false dim=false layer=null", "the keyboard takes the dock's place")
+        eq(row(Mode.Editing), "FORM notice=true chip=false dim=true layer=null", "the form takes the dock's place")
+        eq(row(Mode.Month), "NONE notice=true chip=false dim=false layer=MONTH", "the dock is hidden under the month")
+        eq(row(Mode.Settings), "NONE notice=true chip=false dim=false layer=SETTINGS")
+        eq(row(Mode.FirstRun), "NONE notice=false chip=false dim=false layer=FIRST_RUN")
+    }
+
+    check("zones: a reply moves the mode the same way from every surface") {
+        val q = Focus.Asking("What time?", emptyList())
+        fun r(f: Focus?) = Reply(f, null, null)
+        eq(Mode.Day.after(r(q)), Mode.Asking(q))
+        eq(Mode.Typing(null).after(r(q)), Mode.Typing(q), "typing an answer keeps the keyboard")
+        eq(Mode.Asking(q).after(r(null)), Mode.Day, "the question was answered or dropped")
+        eq(Mode.Asking(q).after(r(Focus.Day(LocalDate.of(2026, 12, 8)))), Mode.Day)
+        eq(Mode.Settings.after(r(Focus.Day(LocalDate.of(2026, 12, 8)))), Mode.Settings, "a change made in settings stays in settings")
+        eq(Mode.Month.after(r(null)), Mode.Month)
+    }
+
     check("model: illegal items cannot be built") {
         fun fails(block: () -> Unit) = try { block(); false } catch (e: IllegalArgumentException) { true }
         eq(fails { Item(1, Kind.REMINDER, "Pills") }, true, "reminder without time")
@@ -320,7 +360,7 @@ fun main() {
         eq(s.engine.requirements().filter { !it.met }.map { it.requirement }, listOf(Requirement.NOTIFICATIONS))
         eq(brief(s.say("remind me to call mom at 5pm")), "day 12-07 | Added, Call mom, Today 17:00, won't ring: notifications off [Undo]")
         eq(brief(s.say("I need to buy milk")), "day 12-07 | Added, Buy milk [Undo]")
-        eq(Requirement.MICROPHONE.fix, Button.SetUp("MICROPHONE"))
+        eq(Requirement.MICROPHONE.fix, Button.SetUp(Requirement.MICROPHONE))
     }
 
     check("state: published after a change and a new minute, not otherwise; events fire once") {

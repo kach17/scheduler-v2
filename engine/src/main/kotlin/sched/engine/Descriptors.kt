@@ -66,7 +66,7 @@ data class Configure<T : Any>(val setting: Setting<T>, val value: T) : Command {
         if (!setting.allows(value)) return Resolution.Fail(Failure.INVALID, Words.notAllowed(setting.label))
         val before = s.settingRows[setting.key]
         val after = SettingRow(setting.key, setting.write(value))
-        if (before == after || (before == null && value == setting.default)) return Resolution.Apply(emptyList(), Words.unchanged(setting.label))
+        if (before == after || (before == null && value == setting.default)) return Resolution.Say(Words.unchanged(setting.label))
         return Resolution.Apply(listOf(Change(before, after)), Words.setTo(setting.label, setting.show(value, c)))
     }
 }
@@ -78,7 +78,7 @@ enum class Requirement(val label: String, val why: String) {
     NOTIFICATIONS(Words.REQ_NOTIFY, Words.WHY_NOTIFY),
     EXACT_ALARMS(Words.REQ_ALARMS, Words.WHY_ALARMS);
 
-    val fix: Button get() = Button.SetUp(name)
+    val fix: Button get() = Button.SetUp(this)
 }
 
 data class RequirementStatus(val requirement: Requirement, val met: Boolean)

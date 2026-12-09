@@ -48,9 +48,9 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val missed: List<Oc
             val attention = Attention.of(look)
             val widget = Widget(Words.day(c.today, c), today.take(3), attention.total, if (today.isEmpty()) Words.NOTHING_PLANNED else null)
 
+            // Missed by the attention rule, and only what became missed since the last run.
             val missed = if (since == null) emptyList() else look.around.filter { o ->
-                val at = o.item.kind.missedAt(o, settings)
-                o.open && at != null && at > since && at <= now
+                Missed.reason(o, look) != null && o.item.kind.missedAt(o, settings)!! > since
             }
             return Plan(alarms, widget, missed)
         }

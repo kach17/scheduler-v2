@@ -2,8 +2,6 @@
 
 package sched.app.ui
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,12 +16,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import sched.app.Pickers
 import sched.app.kit.ActionButton
+import sched.app.kit.Caption
 import sched.app.kit.Chip
-import sched.app.kit.DangerButton
+import sched.app.kit.ChoiceRow
 import sched.app.kit.Field
+import sched.app.kit.Glyph
 import sched.app.kit.Ink
-import sched.app.kit.KindGlyph
 import sched.app.kit.Role
 import sched.app.kit.Sheet
 import sched.app.kit.Space
@@ -107,54 +107,39 @@ class FormHolder {
 
 private val LENGTHS = listOf(15, 30, 60, 90)
 
-/** One form for adding and changing, titled with the day. Done comes first for an existing item. */
+/** One form for adding and changing, in the dock's place, titled with the day. Done comes first for an existing item. */
 @Composable
 fun FormSheet(screen: Screen) {
     val forms = screen.forms
     val f = forms.draft ?: return
     val ctx = LocalContext.current
     fun edit(change: (FormDraft) -> FormDraft) = forms.edit(change)
-    Sheet(onDismiss = screen::dismissForm) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Txt(screen.engine.label(f.date), Role.Heading, Modifier.weight(1f))
-            if (f.id != null && !f.done) ActionButton(Words.DONE, screen::doneForm, Tone.Main)
-        }
-        Field(f.title, { t -> edit { it.copy(title = t) } }, Words.ASK_TITLE,
-            if (forms.tried && f.title.isBlank()) Words.NEEDS_TITLE else null, Modifier.padding(top = Space.M))
+    Sheet(screen.label(f.date), onClose = screen::dismissForm, actions = {
+        if (f.id != null && !f.done) ActionButton(Words.DONE, screen::doneForm, Tone.Main)
+    }) {
+        Field(f.title, { t -> edit { it.copy(title = t) } }, Words.ASK_TITLE, if (forms.tried && f.title.isBlank()) Words.NEEDS_TITLE else null)
+        ChoiceRow(null, Kind.ALL, { it == f.kind }, Words::kind, { k -> edit { it.copy(kind = k) } }, { Glyph.ofKind(it.glyph) })
 
-        FlowRow(Modifier.padding(top = Space.S), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            Kind.ALL.forEach { k -> Chip(Words.kind(k), f.kind == k, { edit { it.copy(kind = k) } }) { KindGlyph(k.glyph) } }
-        }
-
-        FlowRow(Modifier.padding(top = Space.S), horizontalArrangement = Arrangement.spacedBy(Space.S), verticalArrangement = Arrangement.Center) {
-            ActionButton(screen.engine.label(f.date), {
-                DatePickerDialog(ctx, { _, y, m, d -> edit { it.copy(date = LocalDate.of(y, m + 1, d)) } }, f.date.year, f.date.monthValue - 1, f.date.dayOfMonth).show()
-            })
+        Caption(Words.WHEN)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+            ActionButton(screen.label(f.date), { Pickers.date(ctx, f.date) { d -> edit { it.copy(date = d) } } })
             val t = f.time
             ActionButton(t?.let { screen.engine.clock(Moment.of(f.date, it)) } ?: Words.NO_TIME, {
-                val start = t ?: LocalTime.of(9, 0)
-                TimePickerDialog(ctx, { _, h, m -> edit { it.copy(time = LocalTime.of(h, m)) } }, start.hour, start.minute, screen.engine.clock24).show()
+                Pickers.time(ctx, t ?: LocalTime.of(9, 0), screen.engine.clock24) { picked -> edit { it.copy(time = picked) } }
             })
             if (t != null && !f.kind.needsTime && f.repeat == null) Chip(Words.ANY_TIME, false, { edit { it.copy(time = null) } })
         }
         if (forms.tried && f.problem() == Words.NEEDS_TIME) Txt(Words.NEEDS_TIME, Role.Small, color = Ink.danger)
 
         if (f.time != null) {
-            Txt(Words.LENGTH, Role.Small, Modifier.padding(top = Space.M), Ink.muted)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                LENGTHS.forEach { m -> Chip(Words.minutes(m), f.minutes == m, { edit { it.copy(minutes = if (it.minutes == m) null else m) } }) }
-            }
-            Txt(Words.REPEATS, Role.Small, Modifier.padding(top = Space.M), Ink.muted)
+            ChoiceRow(Words.LENGTH, LENGTHS, { it == f.minutes }, Words::minutes, { m -> edit { it.copy(minutes = if (it.minutes == m) null else m) } })
             val current = Repeat.Preset.of(f.repeat)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                Repeat.Preset.entries.filter { it != Repeat.Preset.AS_IT_IS || current == Repeat.Preset.AS_IT_IS }.forEach { c ->
-                    Chip(c.label, current == c, { edit { it.copy(repeat = c.repeat(it.date, it.repeat)) } })
-                }
-            }
+            ChoiceRow(Words.REPEATS, Repeat.Preset.entries.filter { it != Repeat.Preset.AS_IT_IS || current == Repeat.Preset.AS_IT_IS },
+                { it == current }, { it.label }, { p -> edit { it.copy(repeat = p.repeat(it.date, it.repeat)) } })
         }
 
         Row(Modifier.fillMaxWidth().padding(top = Space.Xl), verticalAlignment = Alignment.CenterVertically) {
-            if (f.id != null) DangerButton(Words.DELETE, screen::deleteForm)
+            if (f.id != null) ActionButton(Words.DELETE, screen::deleteForm, Tone.Danger)
             Spacer(Modifier.weight(1f))
             ActionButton(Words.SAVE, screen::saveForm, if (f.id == null || f.done) Tone.Main else Tone.Quiet)
         }

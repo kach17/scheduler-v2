@@ -29,7 +29,15 @@ if [ -n "$ANDROID_JAR" ]; then
     # Compose and AndroidX are not on the platform jar: those files are left to CI (and to tools/apicheck.py).
     plain=$(grep -rL "import androidx\." app/src/main/kotlin --include=*.kt)
     # The activity uses Compose; a stand-in with its name lets the adapters that open it be checked.
-    mkdir -p /tmp/check-stub && echo "package sched.app; class MainActivity : android.app.Activity() { companion object { const val ITEM = \"item\"; const val AT = \"at\" } }" > /tmp/check-stub/MainActivity.kt
-    kotlinc $plain /tmp/check-stub/MainActivity.kt -cp "$ANDROID_JAR:/tmp/check-engine" -jvm-target 17 -d /tmp/check-app
+    mkdir -p /tmp/check-stub && echo "package sched.app; class MainActivity : android.app.Activity()" > /tmp/check-stub/MainActivity.kt
+    # The app's R class comes from the build; a stand-in with every id and layout in res/ lets the widget code be checked.
+    { echo "package sched.app"; echo "object R {"
+      echo "  object id {"; grep -rhoE '@\+id/[a-z_0-9]+' app/src/main/res | sed 's#@+id/##' | sort -u | sed 's/.*/    const val & = 0/'; echo "  }"
+      echo "  object layout {"; ls app/src/main/res/layout | sed 's/\.xml$//' | sed 's/.*/    const val & = 0/'; echo "  }"
+      echo "  object drawable {"; ls app/src/main/res/drawable | sed 's/\.xml$//' | sed 's/.*/    const val & = 0/'; echo "  }"
+      echo "  object dimen {"; grep -ohE '<dimen name="[a-z_0-9]+"' app/src/main/res/values/dimens.xml | sed 's/<dimen name="//; s/"//' | sed 's/.*/    const val & = 0/'; echo "  }"
+      echo "}"; } > /tmp/check-stub/R.kt
+    kotlinc $plain /tmp/check-stub/MainActivity.kt /tmp/check-stub/R.kt -cp "$ANDROID_JAR:/tmp/check-engine" -jvm-target 17 -d /tmp/check-app
+    python3 tools/rescheck.py app/src/main "$ANDROID_JAR"
     echo "ok    app adapters type-check against $(basename "$(dirname "$ANDROID_JAR")") ($(echo $plain | wc -w) files without AndroidX)"
 fi

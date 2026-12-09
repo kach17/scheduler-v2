@@ -18,6 +18,11 @@ sealed interface Input {
     data class Run(override val id: String, val command: Command, override val source: Source = Source.FORM, override val screen: Long? = null) : Input
     /** A tapped option of the open question. */
     data class Pick(override val id: String, val index: Int, override val source: Source = Source.KEYBOARD, override val screen: Long? = null) : Input
+    companion object {
+        /** A fresh id for an input that happens once (a tap, a sentence). */
+        fun id(): String = java.util.UUID.randomUUID().toString()
+    }
+
     /** Speech could not produce text. `missing`: the requirement that stopped it, if one did. */
     data class Fault(
         override val id: String, val failure: Failure, val missing: Requirement? = null,
@@ -37,7 +42,7 @@ sealed interface Button {
     val label: String
     data class Undo(val token: Long) : Button { override val label get() = Words.UNDO }
     data object TypeIt : Button { override val label get() = Words.TYPE_IT }
-    data class SetUp(val what: String) : Button { override val label get() = Words.SET_UP }
+    data class SetUp(val requirement: Requirement) : Button { override val label get() = Words.SET_UP }
     data object Restore : Button { override val label get() = Words.RESTORE }
 }
 

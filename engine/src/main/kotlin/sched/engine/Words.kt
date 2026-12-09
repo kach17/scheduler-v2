@@ -85,6 +85,7 @@ object Words {
     const val DAY_LABEL = "Day"
     const val TIME_LABEL = "Time"
     const val LENGTH = "Length"
+    const val WHEN = "When"
     const val REPEATS = "Repeats"
     const val NEVER = "Never"
     const val DAILY = "Daily"
@@ -133,6 +134,8 @@ object Words {
     fun month(ym: java.time.YearMonth) = ym.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + ym.year
     /** "M", "T", ... for the month grid's header. */
     fun weekdayLetter(d: java.time.DayOfWeek) = d.getDisplayName(TextStyle.NARROW, Locale.ENGLISH)
+    /** The widget's count of what needs the person; nothing when nothing does. */
+    fun needYou(n: Int) = when (n) { 0 -> ""; 1 -> "1 thing needs you"; else -> "$n things need you" }
     fun times(n: Int) = when (n) { 0 -> "Never"; 1 -> "Once"; 2 -> "Twice"; else -> "$n times" }
     fun imported(items: Int) = "Imported, $items ${if (items == 1) "item" else "items"}"
     fun minutes(m: Int) = when {
@@ -158,11 +161,16 @@ object Words {
         val days = ChronoUnit.DAYS.between(range.start.date, range.end.date)
         return if (days <= 1) day(range.start.date, c) else if (range.start.date == c.today) "This week" else "From ${day(range.start.date, c)}"
     }
+    /** When an occurrence is: "15:00", or with its day ("Thu 15:00") where the day is not already clear. Null with no time. */
+    fun timeOf(o: Occurrence, c: Context, withDay: Boolean = false): String? = o.start?.let { if (withDay) at(it, c) else time(it.time, c) }
+
+    /** One occurrence as a line: "15:00  Dentist", or "Thu 15:00  Dentist". Every list, widget and notification uses this. */
+    fun entry(o: Occurrence, c: Context, withDay: Boolean = false): String = listOfNotNull(timeOf(o, c, withDay), o.item.title).joinToString("  ")
+
     fun list(entries: List<Occurrence>, c: Context): String =
         if (entries.isEmpty()) NOTHING_PLANNED
-        else entries.take(5).joinToString(", ") { o -> listOfNotNull(o.start?.let { time(it.time, c) }, o.item.title).joinToString(" ") } +
-            if (entries.size > 5) ", and ${entries.size - 5} more" else ""
-    fun next(o: Occurrence?, c: Context) = o?.let { "$NEXT: ${it.item.title}, ${at(it.start!!, c)}" } ?: NOTHING_PLANNED
+        else entries.take(5).joinToString(", ") { entry(it, c) } + if (entries.size > 5) ", and ${entries.size - 5} more" else ""
+    fun next(o: Occurrence?, c: Context) = o?.let { "$NEXT: ${entry(it, c, withDay = true)}" } ?: NOTHING_PLANNED
 
     /** "Today 15:00", "Thu 15:00", "Thu 17 Dec 15:00". */
     fun at(m: Moment, c: Context) = "${day(m.date, c)} ${time(m.time, c)}"

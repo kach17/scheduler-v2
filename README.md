@@ -21,7 +21,7 @@ Extending is adding: a new intent, item kind, repeat rule, check, setting, requi
 ## Running the checks
 
     sh tools/check.sh                              # kotlinc and java only
-    ANDROID_JAR=path/to/android.jar sh tools/check.sh   # also type-checks the app's adapters
+    ANDROID_JAR=path/to/android.jar sh tools/check.sh   # also type-checks the app's adapters and checks every resource reference
     python3 tools/apicheck.py <androidx checkout> app/src/main/kotlin   # Compose calls against the real API listings
     ./gradlew :parser:checks :engine:checks        # the same through Gradle
 

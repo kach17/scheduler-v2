@@ -11,10 +11,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import sched.app.kit.ActionButton
 import sched.app.kit.Ink
-import sched.app.kit.Overlay
+import sched.app.kit.Layer
 import sched.app.kit.Role
 import sched.app.kit.Space
 import sched.app.kit.Tone
@@ -27,25 +28,23 @@ private val ORDER = listOf(Requirement.MICROPHONE, Requirement.NOTIFICATIONS, Re
 
 /**
  * Shown once: one question at a time, only for what the phone does not allow yet, each with its reason first. Declining is
- * fine: the app works without it, and settings (and the feature's own spot) offer the way back.
+ * fine: the app works without it, and settings (and the feature's own spot) offer the way back. Closing it skips the rest.
  */
 @Composable
 fun FirstRun(screen: Screen) {
-    val missing = remember { screen.engine.requirements().filter { !it.met }.map { it.requirement }.sortedBy { ORDER.indexOf(it) } }
+    val missing = remember { screen.requirements().filter { !it.met }.map { it.requirement }.sortedBy { ORDER.indexOf(it) } }
     var step by remember { mutableIntStateOf(0) }
     val r = missing.getOrNull(step)
     if (r == null) {
         LaunchedEffect(Unit) { screen.close() }
         return
     }
-    Overlay {
-        Spacer(Modifier.weight(1f))
-        Txt(r.label, Role.Title)
+    Layer(r.label, onClose = screen::close) {
         Txt(r.why, Role.Body, Modifier.padding(top = Space.S), Ink.muted)
-        Row(Modifier.fillMaxWidth().padding(top = Space.Xl), horizontalArrangement = Arrangement.spacedBy(Space.S, androidx.compose.ui.Alignment.End)) {
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(bottom = Space.Xl), horizontalArrangement = Arrangement.spacedBy(Space.S, Alignment.End)) {
             ActionButton(Words.NOT_NOW, { step++ }, Tone.Plain)
             ActionButton(Words.ALLOW, { screen.fix(r); step++ }, Tone.Main)
         }
-        Spacer(Modifier.weight(1f))
     }
 }

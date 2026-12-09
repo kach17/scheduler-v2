@@ -31,11 +31,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
 import sched.app.kit.Block
-import sched.app.kit.CheckGlyph
 import sched.app.kit.Chip
+import sched.app.kit.Empty
+import sched.app.kit.Glyph
 import sched.app.kit.Ink
-import sched.app.kit.KindGlyph
-import sched.app.kit.Lines
 import sched.app.kit.Measure
 import sched.app.kit.Role
 import sched.app.kit.Space
@@ -45,11 +44,14 @@ import sched.engine.Occurrence
 import sched.engine.Views
 import sched.engine.Words
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 private const val PAGES = 20_001
 private const val TODAY_PAGE = PAGES / 2
+private const val PULSE_MS = 2_000L
 
 /**
  * The days, side by side: swiping turns the day, and the day in view is always [Screen.day] (decision 10). A change of day from
@@ -63,7 +65,7 @@ fun Days(screen: Screen, modifier: Modifier = Modifier) {
     LaunchedEffect(screen.day) {
         val target = pageOf(screen.day)
         if (pager.currentPage == target) return@LaunchedEffect
-        if (kotlin.math.abs(pager.currentPage - target) > 3) pager.scrollToPage(target) else pager.animateScrollToPage(target)
+        if (abs(pager.currentPage - target) > 3) pager.scrollToPage(target) else pager.animateScrollToPage(target)
     }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { screen.showDay(base.plusDays((it - TODAY_PAGE).toLong())) }
@@ -74,14 +76,13 @@ fun Days(screen: Screen, modifier: Modifier = Modifier) {
 /** One day: what has no time at the top (today only), then the hours with their blocks and, today, the now-line. */
 @Composable
 private fun Day(screen: Screen, date: LocalDate) {
-    screen.version // read again after every change and every minute
     val today = LocalDate.now()
-    val occurrences = screen.engine.day(date)
+    val occurrences = screen.day(date)
     val lanes = Views.lanes(occurrences)
-    val anytime = if (date == today) screen.engine.anytime() else emptyList()
+    val anytime = if (date == today) screen.anytime() else emptyList()
     val scroll = rememberScrollState()
-    val density = LocalDensity.current
-    val hourPx = with(density) { Measure.Hour.toPx() }
+    val hour = Measure.Hour
+    val hourPx = with(LocalDensity.current) { hour.toPx() }
     val highlighted = lanes.firstOrNull { it.occurrence.id == screen.highlight }
 
     // Where the day opens: today at the now-line, another day at its first block, else the start of the waking day;
@@ -89,18 +90,18 @@ private fun Day(screen: Screen, date: LocalDate) {
     LaunchedEffect(date, highlighted?.occurrence?.start) {
         val at = highlighted?.occurrence?.start?.time
             ?: if (date == today) LocalTime.now().minusHours(1)
-            else lanes.firstOrNull()?.occurrence?.start?.time ?: screen.engine.settings().dayStart
+            else lanes.firstOrNull()?.occurrence?.start?.time ?: screen.settings().dayStart
         scroll.animateScrollTo(((at.hour * 60 + at.minute) * hourPx / 60).toInt())
     }
     LaunchedEffect(screen.highlight) { if (screen.highlight != null) { delay(PULSE_MS); screen.clearHighlight() } }
 
     Column(Modifier.fillMaxSize()) {
-        if (occurrences.isEmpty() && anytime.isEmpty()) Txt(Words.NOTHING_PLANNED, Role.Small, Modifier.padding(horizontal = Space.L), Ink.muted)
+        if (occurrences.isEmpty() && anytime.isEmpty()) Empty(Words.NOTHING_PLANNED)
         if (anytime.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.S), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            anytime.forEach { item -> Chip(item.title, false, { screen.openItem(Occurrence(item, null, null, false, false)) }) { KindGlyph(item.kind.glyph) } }
+            anytime.forEach { item -> Chip(item.title, false, { screen.openItem(Occurrence(item, null, null, false, false)) }, Glyph.ofKind(item.kind.glyph)) }
         }
         Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
-            BoxWithConstraints(Modifier.fillMaxWidth().height(Measure.Hour * 24 + Measure.BottomStack)
+            BoxWithConstraints(Modifier.fillMaxWidth().height(hour * 24 + screen.stackHeight)
                 .pointerInput(date) {
                     detectTapGestures { p ->
                         // Empty time was tapped: one form at that time, to the quarter hour.
@@ -108,35 +109,29 @@ private fun Day(screen: Screen, date: LocalDate) {
                         screen.openNew(date, LocalTime.of(minute / 60, minute % 60))
                     }
                 }) {
-                val laneArea = maxWidth - Measure.Gutter - Space.L
-                for (h in 0 until 24) Row(Modifier.offset(y = Measure.Hour * h).fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                    Txt(screen.engine.clock(Moment.of(date, LocalTime.of(h, 0))), Role.Small, Modifier.width(Measure.Gutter).padding(start = Space.S), Ink.muted)
-                    Box(Modifier.padding(top = Space.S).height(Measure.Hairline).fillMaxWidth().background(Lines.hour))
+                val gutter = Measure.Gutter
+                val laneArea = maxWidth - gutter - Space.L
+                for (h in 0 until 24) Row(Modifier.offset(y = hour * h).fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Txt(screen.engine.clock(Moment.of(date, LocalTime.of(h, 0))), Role.Small, Modifier.width(gutter).padding(start = Space.S), Ink.muted)
+                    Box(Modifier.padding(top = Space.S).height(Measure.Hairline).fillMaxWidth().background(Ink.line))
                 }
-                val now = Moment.of(java.time.LocalDateTime.now())
+                val now = Moment.of(LocalDateTime.now())
                 for (lane in lanes) {
                     val o = lane.occurrence
                     val start = o.start ?: continue
-                    val top = Measure.Hour * (start.time.hour * 60 + start.time.minute) / 60
-                    val tall = maxOf(Measure.Hour * minOf(o.item.length, 24 * 60) / 60, Measure.BlockMin)
+                    val top = hour * (start.time.hour * 60 + start.time.minute) / 60
+                    val tall = maxOf(hour * minOf(o.item.length, 24 * 60) / 60, Measure.BlockMin)
                     val width = laneArea / lane.of
-                    val past = o.span!!.end <= now
-                    Block(o.id == screen.highlight, o.done || o.skipped || past, { screen.openItem(o) },
-                        Modifier.offset(x = Measure.Gutter + width * lane.index, y = top).width(width - Space.Xs).height(tall)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Xs)) {
-                            if (o.done) CheckGlyph() else KindGlyph(o.item.kind.glyph)
-                            Txt(o.item.title, Role.Small, lines = 1)
-                        }
+                    Block(o.id == screen.highlight, { screen.openItem(o) },
+                        Modifier.offset(x = gutter + width * lane.index, y = top).width(width - Space.Xs).height(tall)) {
+                        ItemLine(screen, o, faded = o.done || o.skipped || o.span!!.end <= now)
                     }
                 }
                 if (date == today) {
                     val t = LocalTime.now()
-                    Box(Modifier.offset(x = Measure.Gutter, y = Measure.Hour * (t.hour * 60 + t.minute) / 60)
-                        .width(laneArea).height(Measure.NowLine).background(Lines.now))
+                    Box(Modifier.offset(x = gutter, y = hour * (t.hour * 60 + t.minute) / 60).width(laneArea).height(Measure.NowLine).background(Ink.now))
                 }
             }
         }
     }
 }
-
-private const val PULSE_MS = 2_000L

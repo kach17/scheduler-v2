@@ -122,6 +122,10 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
 
     /** "Today 15:00": how a time reads, with the phone's clock setting, for surfaces outside the engine's replies. */
     fun label(m: Moment): String = Words.at(m, now())
+    /** One occurrence as a line ("15:00  Dentist"; with its day: "Thu 15:00  Dentist"). */
+    fun line(o: Occurrence, withDay: Boolean = false): String = Words.entry(o, now(), withDay)
+    /** When an occurrence is ("15:00", or "Thu 15:00"), or null with no time. */
+    fun timeOf(o: Occurrence, withDay: Boolean = false): String? = Words.timeOf(o, now(), withDay)
     /** "Today", "Thu", "Thu 17 Dec". */
     fun label(d: LocalDate): String = Words.day(d, now())
     /** "15:00" or "3:00 PM". */
@@ -174,6 +178,7 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
         is Resolution.Propose -> ask(ChoiceSlot.yesNo(r.question), { if (it == true) r.ifYes else null }, c)
         is Resolution.Show -> Reply(Focus.Reading(r.title, r.entries), null, speak(r.line, c))
         is Resolution.Fail -> failed(r.failure, r.detail, c)
+        is Resolution.Say -> said(r.line, c)
         is Resolution.Apply -> commit(r, c)
     }
 
