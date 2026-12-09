@@ -1,0 +1,18 @@
+# Gradle and Android Studio
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local build output of the checks
+out/
+
+# Kotlin and AI Studio build environment artifacts
+.kotlin/
+.build-outputs/
+debug.keystore
+debug.keystore.base64
