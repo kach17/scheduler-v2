@@ -3,7 +3,10 @@ package sched.engine
 import sched.parser.When
 import java.time.LocalDate
 
-/** Add something new, from words or from the form. */
+/**
+ * Add from words. It fills in only what speech leaves out (it asks for a title or a time, and places a task that has a day
+ * but no time in the first free time), then adds it exactly as the form does.
+ */
 data class Create(val draft: Draft, val accepted: Set<String> = emptySet()) : Command {
     override fun fill(value: Any): Command = when (value) {
         is String -> copy(draft = draft.copy(title = value))
@@ -16,36 +19,48 @@ data class Create(val draft: Draft, val accepted: Set<String> = emptySet()) : Co
         if (d.title.isBlank()) return Resolution.NeedInfo(TitleSlot(), this)
         val time = d.at.time
         if (time == null && (d.kind.needsTime || d.repeat != null)) return Resolution.NeedInfo(WhenSlot(Words.askWhen(d.at.date, c)), this)
-
-        var placedIn = d.part
+        val length = d.minutes ?: d.kind.defaultMinutes
         val start: Moment? = when {
-            time != null -> {
-                placedIn = null
-                if (d.repeat != null) Moment.of(d.repeat.first(d.at.date ?: c.today, time, c.now), time)
-                else Moment.of(When(d.at.date, time).toDateTime(c.now)!!)
-            }
+            time != null && d.repeat != null -> Moment.of(d.repeat.first(d.at.date ?: c.today, time, c.now), time)
+            time != null -> Moment.of(When(d.at.date, time).toDateTime(c.now)!!)
             d.at.date != null || d.part != null -> {
-                var day = d.at.date ?: c.today
-                if (d.at.date == null && place(s, c, day, d.part, d.minutes ?: d.kind.defaultMinutes) == null) day = day.plusDays(1)
-                place(s, c, day, d.part, d.minutes ?: d.kind.defaultMinutes)
+                // "this afternoon" said in the evening means tomorrow's.
+                val day = d.at.date ?: c.today.let { if (place(s, c, it, d.part, length) == null) it.plusDays(1) else it }
+                place(s, c, day, d.part, length)
                     ?: return Resolution.NeedInfo(WhenSlot(Words.askFull(day, d.part, c)), copy(draft = d.copy(at = When(day), part = null)))
             }
             else -> null
         }
-        val id = s.seq + 1
-        val (item, invalid) = buildItem {
-            Item(id, d.kind, d.title, start, d.minutes, d.deadline?.toDeadline(c.now)?.let(Moment::of), placedIn, d.repeat,
-                remindBefore = if (d.kind == Kind.APPOINTMENT) s.settings[Setting.LEAD] else null)
-        }
-        if (item == null) return invalid!!
-        val changes = listOf(Change(null, item))
-        return settle(s, c, changes, accepted, { copy(accepted = accepted + it) }) { notes ->
-            Resolution.Apply(changes, Words.added(item, notes, c), start?.date ?: c.today, id, seq = id, created = true)
+        val deadline = d.deadline?.toDeadline(c.now)?.let(Moment::of)
+        return add(s, c, accepted, { copy(accepted = accepted + it) }) { id ->
+            Item(id, d.kind, d.title, start, d.minutes, deadline, if (time == null) d.part else null, d.repeat, leadFor(d.kind, null, s))
         }
     }
 }
 
-/** What the form holds for an existing item. */
+/** Add from the form: the fields are already typed, so nothing is asked except what the checks ask. */
+data class New(val fields: Fields, val accepted: Set<String> = emptySet()) : Command {
+    override fun resolve(s: Snapshot, c: Context): Resolution = add(s, c, accepted, { copy(accepted = accepted + it) }) { id ->
+        val f = fields
+        Item(id, f.kind, f.title.trim(), f.start, f.minutes, f.deadline, null, f.repeat, leadFor(f.kind, f.remindBefore, s))
+    }
+}
+
+/** The one way an item is added: built (a broken rule is the INVALID reply), checked, applied. */
+private fun add(s: Snapshot, c: Context, accepted: Set<String>, accept: (String) -> Command, make: (Long) -> Item): Resolution {
+    val id = s.seq + 1
+    val (item, invalid) = buildItem { make(id) }
+    if (item == null) return invalid!!
+    val changes = listOf(Change(null, item))
+    return settle(s, c, changes, accepted, accept) { notes ->
+        Resolution.Apply(changes, Words.added(item, notes, c), item.start?.date ?: c.today, id, seq = id, created = true)
+    }
+}
+
+/** Appointments ring the lead time ahead unless one was set; other kinds ring at their time. */
+private fun leadFor(kind: Kind, given: Int?, s: Snapshot) = given ?: if (kind == Kind.APPOINTMENT) s.settings[Setting.LEAD] else null
+
+/** What the form holds for an item. */
 data class Fields(
     val kind: Kind, val title: String, val start: Moment?, val minutes: Int?, val deadline: Moment?, val repeat: Repeat?, val remindBefore: Int?,
 )
@@ -60,29 +75,25 @@ data class Edit(val target: Target.Id, val fields: Fields, val scope: Scope? = n
     override fun resolve(s: Snapshot, c: Context): Resolution = withTarget(s, c, target) { occ, _ ->
         val item = occ.item
         val f = fields
-        val moved = f.start != occ.start
-        if (item.repeat != null && f.repeat != null && moved && scope == null) return@withTarget Resolution.NeedInfo(ChoiceSlot.scope(), this)
-        val one = item.repeat != null && f.repeat != null && moved && scope == Scope.ONE
-        val newStart = when {
-            one -> item.start // the series stays; the one-off below moves this occurrence
-            item.repeat != null && f.repeat != null && f.start != null && occ.start != null && item.start != null ->
-                item.start + (f.start - occ.start) // all: the whole series moves by what this occurrence moved
-            else -> f.start
+        val to = f.start
+        val moved = to != occ.start && to != null && occ.start != null && f.repeat != null && item.repeat != null
+        val sc = if (moved) scopeOf(item, scope, false) ?: return@withTarget Resolution.NeedInfo(ChoiceSlot.scope(), this) else Scope.ALL
+        val start = when {
+            !moved -> to
+            sc == Scope.ONE -> item.start
+            else -> seriesStart(occ, to!!)
         }
         val (edited, invalid) = buildItem {
-            item.copy(kind = f.kind, title = f.title, start = newStart, minutes = f.minutes, deadline = f.deadline, repeat = f.repeat,
-                remindBefore = f.remindBefore, part = if (newStart == item.start) item.part else null)
+            item.copy(kind = f.kind, title = f.title.trim(), start = start, minutes = f.minutes, deadline = f.deadline, repeat = f.repeat,
+                remindBefore = f.remindBefore, part = if (start == item.start) item.part else null)
         }
         if (edited == null) return@withTarget invalid!!
-        val changes = buildList {
-            if (edited != item) add(Change(item, edited))
-            if (one) {
-                val prev = s.oneOff(item.id, occ.at!!)
-                add(Change(prev, OneOff(item.id, occ.at, prev?.done, prev?.skipped ?: false, f.start)))
-            }
-        }
+        val changes = listOfNotNull(
+            Change(item, edited).takeIf { edited != item },
+            s.mark(occ) { it.copy(movedTo = to) }.takeIf { moved && sc == Scope.ONE },
+        )
         settle(s, c, changes, accepted, { copy(accepted = accepted + it) }) { notes ->
-            Resolution.Apply(changes, Words.saved(edited, notes, c), (f.start ?: newStart)?.date, item.id)
+            Resolution.Apply(changes, Words.saved(edited, notes, c), (to ?: start)?.date, item.id)
         }
     }
 }
@@ -110,7 +121,7 @@ data class Move(
         val old = occ.start
         val m = motion
         if (m is Motion.To && m.at.isEmpty) return@withTarget Resolution.NeedInfo(WhenSlot(Words.askMoveTo(item.title)), this)
-        val new: Moment = when (m) {
+        val to: Moment = when (m) {
             is Motion.By -> (old ?: return@withTarget Resolution.Fail(Failure.INVALID, Words.noTime(item.title))) + m.minutes
             is Motion.To -> {
                 val time = m.at.time ?: old?.time
@@ -123,20 +134,11 @@ data class Move(
                 }
             }
         }
-        val repeating = item.repeat != null
-        val dayNamed = dated || (m is Motion.To && m.at.date != null)
-        if (repeating && scope == null && !correction && !dayNamed) return@withTarget Resolution.NeedInfo(ChoiceSlot.scope(), this)
-        val one = repeating && !correction && (scope == Scope.ONE || (scope == null && dayNamed))
-        val changes = when {
-            !repeating -> listOf(Change(item, item.copy(start = new, part = null)))
-            one -> {
-                val prev = s.oneOff(item.id, occ.at!!)
-                listOf(Change(prev, OneOff(item.id, occ.at, prev?.done, prev?.skipped ?: false, new)))
-            }
-            else -> listOf(Change(item, item.copy(start = item.start!! + (new - old!!))))
-        }
-        settle(s, c, changes, accepted, { copy(accepted = accepted + it) }) { notes ->
-            Resolution.Apply(changes, Words.moved(item.title, new, notes, c), new.date, item.id)
+        val sc = if (correction) Scope.ALL
+            else scopeOf(item, scope, dated || (m is Motion.To && m.at.date != null)) ?: return@withTarget Resolution.NeedInfo(ChoiceSlot.scope(), this)
+        val change = if (sc == Scope.ONE || item.repeat == null || old == null) s.moveOne(occ, to) else Change(item, item.copy(start = seriesStart(occ, to)))
+        settle(s, c, listOf(change), accepted, { copy(accepted = accepted + it) }) { notes ->
+            Resolution.Apply(listOf(change), Words.moved(item.title, to, notes, c), to.date, item.id)
         }
     }
 }
@@ -151,12 +153,8 @@ data class Delete(val target: Target?, val scope: Scope? = null) : Command {
 
     override fun resolve(s: Snapshot, c: Context): Resolution = withTarget(s, c, target) { occ, dated ->
         val item = occ.item
-        if (item.repeat != null && scope == null && !dated) return@withTarget Resolution.NeedInfo(ChoiceSlot.scope(), this)
-        if (item.repeat != null && (scope == Scope.ONE || (scope == null && dated))) {
-            val prev = s.oneOff(item.id, occ.at!!)
-            val changes = listOf(Change(prev, OneOff(item.id, occ.at, prev?.done, true, prev?.movedTo)))
-            return@withTarget Resolution.Apply(changes, Words.deleted(item.title, occ.start, c), occ.start?.date)
-        }
+        val sc = scopeOf(item, scope, dated) ?: return@withTarget Resolution.NeedInfo(ChoiceSlot.scope(), this)
+        if (sc == Scope.ONE) return@withTarget Resolution.Apply(listOf(s.mark(occ) { it.copy(skipped = true) }), Words.deleted(item.title, occ.start, c), occ.start?.date)
         val changes = listOf(Change(item, null)) + s.oneOffs.values.filter { it.item == item.id }.map { Change(it, null) }
         Resolution.Apply(changes, Words.deleted(item.title, null, c), occ.start?.date)
     }
@@ -171,10 +169,7 @@ data class Complete(val target: Target?) : Command {
         // Said twice, "done with gym" must not tick off tomorrow's: today's done one counts.
         val doneToday = occ.start?.date != c.today && s.occurrences(Span.day(c.today)).any { it.id == item.id && it.done }
         if (occ.done || doneToday) return@withTarget Resolution.Apply(emptyList(), Words.alreadyDone(item.title))
-        val change = if (item.repeat == null) Change(item, item.copy(done = c.moment)) else {
-            val prev = s.oneOff(item.id, occ.at!!)
-            Change(prev, OneOff(item.id, occ.at, c.moment, false, prev?.movedTo))
-        }
+        val change = if (item.repeat == null) Change(item, item.copy(done = c.moment)) else s.mark(occ) { it.copy(done = c.moment, skipped = false) }
         Resolution.Apply(listOf(change), Words.done(item.title), occ.start?.date, item.id)
     }
 }
@@ -187,9 +182,7 @@ data class Skip(val target: Target?, val date: LocalDate? = null) : Command {
         val item = occ.item
         if (item.repeat == null) return@withTarget Resolution.Fail(Failure.NOT_REPEATING, item.title)
         if (occ.skipped) return@withTarget Resolution.Apply(emptyList(), Words.alreadySkipped(item.title))
-        val prev = s.oneOff(item.id, occ.at!!)
-        val changes = listOf(Change(prev, OneOff(item.id, occ.at, prev?.done, true, prev?.movedTo)))
-        Resolution.Apply(changes, Words.skipped(item.title, occ.start, c), occ.start?.date, item.id)
+        Resolution.Apply(listOf(s.mark(occ) { it.copy(skipped = true) }), Words.skipped(item.title, occ.start, c), occ.start?.date, item.id)
     }
 }
 
@@ -228,15 +221,23 @@ data class Undo(val token: Long? = null) : Command {
 data class Snooze(val target: Target.Id) : Command {
     override fun resolve(s: Snapshot, c: Context): Resolution = withTarget(s, c, target) { occ, _ ->
         val item = occ.item
-        val start = occ.start ?: return@withTarget Resolution.Fail(Failure.INVALID, Words.noTime(item.title))
+        if (occ.start == null) return@withTarget Resolution.Fail(Failure.INVALID, Words.noTime(item.title))
         val until = maxOf(c.moment, alertOf(occ)) + s.settings[Setting.SNOOZE]
-        val newStart = until + (item.remindBefore ?: 0)
-        val change = if (item.repeat == null) Change(item, item.copy(start = newStart, part = null)) else {
-            val prev = s.oneOff(item.id, occ.at!!)
-            Change(prev, OneOff(item.id, occ.at, prev?.done, prev?.skipped ?: false, newStart))
-        }
-        if (newStart == start) return@withTarget Resolution.Apply(emptyList(), Words.snoozed(item.title, until, c))
-        Resolution.Apply(listOf(change), Words.snoozed(item.title, until, c), newStart.date, item.id)
+        val to = until + (item.remindBefore ?: 0)
+        val changes = if (to == occ.start) emptyList() else listOf(s.moveOne(occ, to))
+        Resolution.Apply(changes, Words.snoozed(item.title, until, c), to.date, item.id)
+    }
+}
+
+/** Replace everything with a saved file, as one change: Undo puts back what was there. */
+data class Import(val text: String) : Command {
+    override fun resolve(s: Snapshot, c: Context): Resolution {
+        val incoming = (Backup.read(text) ?: return Resolution.Fail(Failure.INVALID, Words.NOT_A_BACKUP)).associateBy { it.key }
+        val current = (s.items.values + s.oneOffs.values + s.settingRows.values).associateBy { it.key }
+        val changes = current.filterKeys { it !in incoming }.values.map { Change(it, null) } +
+            incoming.values.filter { current[it.key] != it }.map { Change(current[it.key], it) }
+        val items = incoming.values.filterIsInstance<Item>()
+        return Resolution.Apply(changes, Words.imported(items.size), seq = items.maxOfOrNull { it.id } ?: 0)
     }
 }
 

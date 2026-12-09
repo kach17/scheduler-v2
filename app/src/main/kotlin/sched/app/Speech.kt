@@ -15,7 +15,7 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * On-device speech to text. It hands over the words as they are heard, for the listening bar, and one [Input] at the end:
+ * Speech to text, kept on the phone where it can be. It hands over the words as they are heard, for the listening bar, and one [Input] at the end:
  * the text, or the failure. It never decides what the words mean. Create and use it on the main thread.
  */
 class Voice(private val context: Context, private val listener: Listener) {
@@ -28,7 +28,14 @@ class Voice(private val context: Context, private val listener: Listener) {
 
     fun start() {
         cancel()
-        val r = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        if (!available(context)) { listener.heard(fault(Failure.PERMISSION_MISSING, Requirement.SPEECH_PACK)); return }
+        // Starting can still fail on some phones (a recognizer that will not bind, a service that throws): that is the one
+        // "voice failed" reply, never a crash.
+        try { begin() } catch (e: RuntimeException) { cancel(); listener.heard(fault(Failure.VOICE_FAILED)) }
+    }
+
+    private fun begin() {
+        val r = if (strict(context)) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
@@ -57,7 +64,8 @@ class Voice(private val context: Context, private val listener: Listener) {
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true))
     }
 
     /** Stop listening and use what was heard. */
@@ -73,6 +81,18 @@ class Voice(private val context: Context, private val listener: Listener) {
     private fun finish(input: Input) {
         cancel()
         listener.heard(input)
+    }
+
+    companion object {
+        /**
+         * The strict on-device recognizer. Asking for it where it does not exist throws, and many phones lack it even with the
+         * offline speech pack installed; there the phone's own recognizer is used instead, asked to stay offline. The app itself
+         * still has no internet permission either way.
+         */
+        fun strict(context: Context) = SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+
+        /** Some way to turn speech into text exists on this phone. */
+        fun available(context: Context) = strict(context) || SpeechRecognizer.isRecognitionAvailable(context)
     }
 
     private fun first(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()

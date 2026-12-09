@@ -104,6 +104,21 @@ object Rows {
     private const val NULL = "\u0000"
 }
 
+/** Everything stored, as one text file the person keeps: one row per line, in the Undo table's text form. */
+object Backup {
+    private const val HEADER = "scheduler-backup 1"
+
+    fun write(s: Snapshot): String =
+        (listOf(HEADER) + (s.items.values + s.oneOffs.values + s.settingRows.values).map { Rows.encode(it)!! }).joinToString("\n")
+
+    /** The rows of a saved file, or null when it is not one (or is damaged): then nothing is imported. */
+    fun read(text: String): List<Row>? {
+        val lines = text.lines().filter { it.isNotEmpty() }
+        if (lines.firstOrNull() != HEADER) return null
+        return try { lines.drop(1).map { Rows.decode(it)!! } } catch (e: RuntimeException) { null }
+    }
+}
+
 /**
  * The store over [Tables]. It keeps the snapshot it last wrote, so a commit writes only what changed: the changed rows,
  * the Undo entry pushed or popped, the entries pruned from the ring, and the sequence number.

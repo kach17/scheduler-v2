@@ -157,20 +157,42 @@ internal inline fun Command.withTarget(
     is Found.One -> then(f.occ, f.dated)
 }
 
+// ---------------------------------------------------------------- changing occurrences
+
+/** This one or all, for an item that repeats; null means ask. A day the person named means that one occurrence. */
+internal fun scopeOf(item: Item, scope: Scope?, dayNamed: Boolean): Scope? = when {
+    item.repeat == null -> Scope.ALL
+    scope != null -> scope
+    dayNamed -> Scope.ONE
+    else -> null
+}
+
+/** What one occurrence of a series has on top of the series, as an edit keeps it. */
+internal data class Marks(val done: Moment? = null, val skipped: Boolean = false, val movedTo: Moment? = null)
+
+/** Changes one occurrence of a series, keeping what was already true of it (done, skipped or moved). */
+internal fun Snapshot.mark(occ: Occurrence, edit: (Marks) -> Marks): Change {
+    val prev = oneOff(occ.id, occ.at!!)
+    val m = edit(prev?.let { Marks(it.done, it.skipped, it.movedTo) } ?: Marks())
+    return Change(prev, OneOff(occ.id, occ.at, m.done, m.skipped, m.movedTo))
+}
+
+/** Moves one occurrence: the item itself when it does not repeat, else only this date of the series. */
+internal fun Snapshot.moveOne(occ: Occurrence, to: Moment): Change =
+    if (occ.item.repeat == null) Change(occ.item, occ.item.copy(start = to, part = null)) else mark(occ) { it.copy(movedTo = to) }
+
+/** Where a series starts once one of its occurrences has moved to `to`: all of it moves by the same amount. */
+internal fun seriesStart(occ: Occurrence, to: Moment): Moment = occ.item.start!! + (to - occ.start!!)
+
+/** The first open occurrence in `among`, other than item `id`, that takes up time inside `span`. */
+internal fun firstOverlap(span: Span, id: Long, among: List<Occurrence>): Occurrence? =
+    among.firstOrNull { it.id != id && it.open && it.item.kind.blocksTime && it.span!!.overlaps(span) }
+
 // ---------------------------------------------------------------- placing flexible tasks
 
 /**
- * Where a task with no time goes on `day`: the first free stretch long enough, inside the part of the day if one was said,
- * always inside the waking day and after now. Placed once; it stays there.
+ * Where a task with no time goes on `day`: the first free stretch long enough, inside the part of the day if one was said.
+ * Placed once; it stays there.
  */
-internal fun place(s: Snapshot, c: Context, day: LocalDate, part: DayPart?, minutes: Int): Moment? {
-    val st = s.settings
-    val from = maxOf(Moment.of(day, maxOf(part?.from ?: st.dayStart, st.dayStart)), roundUp(c.moment))
-    val to = Moment.of(day, minOf(part?.to ?: st.dayEnd, st.dayEnd))
-    if (from >= to) return null
-    val window = Span(from, to)
-    val busy = s.occurrences(Span(from - Moment.DAY, to)).filter { it.open && it.item.kind.blocksTime }.mapNotNull { it.span }
-    return window.gaps(busy).firstOrNull { it.minutes >= minutes }?.start
-}
-
-private fun roundUp(m: Moment) = Moment((m.minutes + 4) / 5 * 5)
+internal fun place(s: Snapshot, c: Context, day: LocalDate, part: DayPart?, minutes: Int): Moment? =
+    Views.free(s, c, day, part?.from, part?.to).firstOrNull { it.minutes >= minutes }?.start

@@ -20,7 +20,7 @@ sealed interface Event {
  * It holds what must outlive a single input: the open question, the item "it" refers to, and the ids already handled.
  * Reads are pure and served from [Derived] views, so asking twice costs nothing.
  */
-class Engine(private val store: Store, private val clock: Clock, private val permissions: Permissions = Permissions { true }) {
+class Engine(private val store: Store, private val clock: Clock, private val device: Device = Device.Allowing) {
     var snapshot: Snapshot = store.load()
         private set
 
@@ -44,7 +44,7 @@ class Engine(private val store: Store, private val clock: Clock, private val per
         val c = context(now, input.source, input.screen)
         pending?.let { if (Duration.between(it.askedAt, now) > QUESTION_LIFETIME) pending = null }
         val reply = when (input) {
-            is Input.Fault -> failed(input.failure, input.missing?.label ?: "", c)
+            is Input.Fault -> failed(input.failure, input.missing?.label ?: "", c, input.missing)
             is Input.Run -> { pending = null; run(input.command, c) }
             is Input.Pick -> pending?.let { p -> p.slot.read(Answer.Picked(input.index), now)?.let { answer(p, it, c) } } ?: Reply(null, null, null)
             is Input.Text -> text(input.text, c)
@@ -94,20 +94,30 @@ class Engine(private val store: Store, private val clock: Clock, private val per
     fun range(from: LocalDate, to: LocalDate): List<Occurrence> = Views.range(snapshot, from, to)
     fun month(ym: YearMonth): Map<LocalDate, Int> = monthView.get(snapshot, now(), ym)
     fun item(id: Long): Item? = snapshot.items[id]
+    /** Tasks with no time that are not done: the "any time" list. */
+    fun anytime(): List<Item> = snapshot.openTasks()
     fun attention(): Attention = attentionView.get(snapshot, now(), Unit)
     fun next(): Occurrence? = Views.next(snapshot, now())
     fun freeSlots(date: LocalDate, minutes: Int): List<Span> = Views.freeSlots(snapshot, now(), date, minutes)
     fun search(text: String): List<Item> = Views.search(snapshot, text)
     fun settings(): Settings = snapshot.settings
-    fun requirements(): List<RequirementStatus> = Requirement.entries.map { RequirementStatus(it, permissions.has(it)) }
+    /** How a setting's value reads ("15 min", "Twice", "22:00"). */
+    fun <T : Any> show(setting: Setting<T>, value: T): String = setting.show(value, now())
+    /** Everything stored, as the text of one file to keep. [Import] reads it back. */
+    fun export(): String = Backup.write(snapshot)
+    /** The phone shows a 24-hour clock; pickers follow it too. */
+    val clock24: Boolean get() = device.clock24
+    fun requirements(): List<RequirementStatus> = Requirement.entries.map { RequirementStatus(it, device.has(it)) }
+
+    /** One occurrence: of a series, the one at `at`; of a single item, the item. Null if the item is gone. */
+    fun occurrence(item: Long, at: Moment?): Occurrence? = snapshot.items[item]?.let { i ->
+        occurrence(snapshot, now(), i, if (i.repeat == null) null else at, null)
+    }
 
     /** What a ringing alarm shows, or null if there is nothing to ring for any more (deleted, done, skipped). */
     fun ring(item: Long, at: Moment?): Ring? {
-        val i = snapshot.items[item] ?: return null
-        val c = now()
-        val o = occurrence(snapshot, c, i, if (i.repeat == null) null else at, null)
-        if (!o.open || o.start == null) return null
-        return Ring(i.id, o.at, i.title, Words.at(o.start, c), i.kind.glyph)
+        val o = occurrence(item, at)?.takeIf { it.open && it.start != null } ?: return null
+        return Ring(o.id, o.at, o.item.title, label(o.start!!), o.item.kind.glyph)
     }
 
     /** "Today 15:00": how a time reads, with the phone's clock setting, for surfaces outside the engine's replies. */
@@ -127,8 +137,8 @@ class Engine(private val store: Store, private val clock: Clock, private val per
 
     private fun now() = context(clock.now())
     private fun context(now: LocalDateTime, source: Source = Source.KEYBOARD, screen: Long? = null) = Context(
-        now, source, screen, last, snapshot.settings.clock24,
-        Requirement.entries.filterTo(HashSet()) { !permissions.has(it) },
+        now, source, screen, last, device.clock24,
+        Requirement.entries.filterTo(HashSet()) { !device.has(it) },
     )
 
     private fun text(t: String, c: Context): Reply {
@@ -187,10 +197,10 @@ class Engine(private val store: Store, private val clock: Clock, private val per
     }
 
     /** A failure while a question is open keeps the question showing: it is still waiting for an answer. */
-    private fun failed(f: Failure, detail: String, c: Context): Reply {
+    private fun failed(f: Failure, detail: String, c: Context, missing: Requirement? = null): Reply {
         val line = Words.failure(f, detail)
         val asking = pending?.let { Focus.Asking(it.slot.question, it.slot.options) }
-        return Reply(asking, Notice(line, f.button(c.source, detail)), speak(line, c))
+        return Reply(asking, Notice(line, f.button(c.source, missing)), speak(line, c))
     }
 
     private fun said(line: String, c: Context) = Reply(null, Notice(line), speak(line, c))

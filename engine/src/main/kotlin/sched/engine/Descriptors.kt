@@ -7,44 +7,38 @@ import java.time.format.DateTimeParseException
  * A typed setting: its stored key, its label, its default and what values are allowed. The settings screen is drawn from
  * [Setting.ALL], so a new setting is one more object here and nothing else.
  */
-sealed class Setting<T : Any>(val key: String, val label: String, val default: T) {
+sealed class Setting<T : Any>(val key: String, val label: String, val section: Section, val default: T) {
     abstract fun read(stored: String): T?
     open fun write(value: T): String = value.toString()
     open fun allows(value: T): Boolean = true
     abstract fun show(value: T, c: Context): String
 
-    class Time(key: String, label: String, default: LocalTime) : Setting<LocalTime>(key, label, default) {
+    /** Where a setting is shown, in this order. */
+    enum class Section(val label: String) { DAY(Words.SECTION_DAY), QUIET(Words.SECTION_QUIET), REMINDERS(Words.SECTION_REMINDERS) }
+
+    class Time(key: String, label: String, section: Section, default: LocalTime) : Setting<LocalTime>(key, label, section, default) {
         override fun read(stored: String) = try { LocalTime.parse(stored) } catch (e: DateTimeParseException) { null }
         override fun show(value: LocalTime, c: Context) = Words.time(value, c)
     }
 
-    class Minutes(key: String, label: String, default: Int, val range: IntRange) : Setting<Int>(key, label, default) {
+    /** A whole number, offered as a few `choices`; `minutes` says whether it reads as a length or a count. */
+    class Number(key: String, label: String, section: Section, default: Int, val choices: List<Int>, private val minutes: Boolean) :
+        Setting<Int>(key, label, section, default) {
+        private val range = choices.min()..choices.max()
         override fun read(stored: String) = stored.toIntOrNull()?.takeIf { it in range }
         override fun allows(value: Int) = value in range
-        override fun show(value: Int, c: Context) = Words.minutes(value)
-    }
-
-    class Count(key: String, label: String, default: Int, val range: IntRange) : Setting<Int>(key, label, default) {
-        override fun read(stored: String) = stored.toIntOrNull()?.takeIf { it in range }
-        override fun allows(value: Int) = value in range
-        override fun show(value: Int, c: Context) = value.toString()
-    }
-
-    class Switch(key: String, label: String, default: Boolean) : Setting<Boolean>(key, label, default) {
-        override fun read(stored: String) = stored.toBooleanStrictOrNull()
-        override fun show(value: Boolean, c: Context) = if (value) Words.ON else Words.OFF
+        override fun show(value: Int, c: Context) = if (minutes) Words.minutes(value) else Words.times(value)
     }
 
     companion object {
-        val DAY_START = Time("day.start", Words.SET_DAY_START, LocalTime.of(7, 0))
-        val DAY_END = Time("day.end", Words.SET_DAY_END, LocalTime.of(22, 0))
-        val QUIET_FROM = Time("quiet.from", Words.SET_QUIET_FROM, LocalTime.of(22, 0))
-        val QUIET_TO = Time("quiet.to", Words.SET_QUIET_TO, LocalTime.of(7, 0))
-        val LEAD = Minutes("lead", Words.SET_LEAD, 15, 0..Moment.DAY)
-        val SNOOZE = Minutes("snooze", Words.SET_SNOOZE, 10, 1..120)
-        val NAGS = Count("nags", Words.SET_NAGS, 3, 0..10)
-        val CLOCK_24 = Switch("clock24", Words.SET_CLOCK_24, true)
-        val ALL: List<Setting<*>> = listOf(DAY_START, DAY_END, QUIET_FROM, QUIET_TO, LEAD, SNOOZE, NAGS, CLOCK_24)
+        val DAY_START = Time("day.start", Words.SET_DAY_START, Section.DAY, LocalTime.of(7, 0))
+        val DAY_END = Time("day.end", Words.SET_DAY_END, Section.DAY, LocalTime.of(22, 0))
+        val QUIET_FROM = Time("quiet.from", Words.SET_QUIET_FROM, Section.QUIET, LocalTime.of(22, 0))
+        val QUIET_TO = Time("quiet.to", Words.SET_QUIET_TO, Section.QUIET, LocalTime.of(7, 0))
+        val LEAD = Number("lead", Words.SET_LEAD, Section.REMINDERS, 15, listOf(0, 5, 10, 15, 30, 60, 120), minutes = true)
+        val SNOOZE = Number("snooze", Words.SET_SNOOZE, Section.REMINDERS, 10, listOf(5, 10, 15, 30, 60), minutes = true)
+        val NAGS = Number("nags", Words.SET_NAGS, Section.REMINDERS, 3, listOf(0, 1, 2, 3, 5), minutes = false)
+        val ALL: List<Setting<*>> = listOf(DAY_START, DAY_END, QUIET_FROM, QUIET_TO, LEAD, SNOOZE, NAGS)
     }
 }
 
@@ -62,7 +56,6 @@ class Settings(private val stored: Map<String, String> = emptyMap()) {
     val dayEnd get() = this[Setting.DAY_END]
     val quietFrom get() = this[Setting.QUIET_FROM]
     val quietTo get() = this[Setting.QUIET_TO]
-    val clock24 get() = this[Setting.CLOCK_24]
 
     fun isQuiet(t: LocalTime) = if (quietFrom <= quietTo) t >= quietFrom && t < quietTo else t >= quietFrom || t < quietTo
 }
@@ -90,5 +83,14 @@ enum class Requirement(val label: String, val why: String) {
 
 data class RequirementStatus(val requirement: Requirement, val met: Boolean)
 
-/** Which requirements are met right now. Implemented by the app; the engine never asks Android itself. */
-fun interface Permissions { fun has(r: Requirement): Boolean }
+/**
+ * What the phone says about itself: which requirements are met, and whether it shows a 24-hour clock (every surface follows
+ * the phone's own choice). Implemented by the app; the engine never asks Android itself.
+ */
+interface Device {
+    fun has(r: Requirement): Boolean
+    val clock24: Boolean get() = true
+
+    /** Everything allowed, 24-hour clock: for checks and anywhere no phone is involved. */
+    object Allowing : Device { override fun has(r: Requirement) = true }
+}

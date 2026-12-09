@@ -29,7 +29,7 @@ if [ -n "$ANDROID_JAR" ]; then
     # Compose and AndroidX are not on the platform jar: those files are left to CI (and to tools/apicheck.py).
     plain=$(grep -rL "import androidx\." app/src/main/kotlin --include=*.kt)
     # The activity uses Compose; a stand-in with its name lets the adapters that open it be checked.
-    mkdir -p /tmp/check-stub && echo "package sched.app; class MainActivity : android.app.Activity()" > /tmp/check-stub/MainActivity.kt
+    mkdir -p /tmp/check-stub && echo "package sched.app; class MainActivity : android.app.Activity() { companion object { const val ITEM = \"item\"; const val AT = \"at\" } }" > /tmp/check-stub/MainActivity.kt
     kotlinc $plain /tmp/check-stub/MainActivity.kt -cp "$ANDROID_JAR:/tmp/check-engine" -jvm-target 17 -d /tmp/check-app
     echo "ok    app adapters type-check against $(basename "$(dirname "$ANDROID_JAR")") ($(echo $plain | wc -w) files without AndroidX)"
 fi

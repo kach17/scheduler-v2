@@ -3,22 +3,19 @@
 package sched.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,7 +29,7 @@ import androidx.compose.ui.focus.FocusRequester
 import kotlinx.coroutines.delay
 import sched.app.kit.ActionButton
 import sched.app.kit.Card
-import sched.app.kit.CheckGlyph
+import sched.app.kit.ChevronGlyph
 import sched.app.kit.CloseGlyph
 import sched.app.kit.FloatingBar
 import sched.app.kit.FloatingChip
@@ -40,7 +37,6 @@ import sched.app.kit.GlyphButton
 import sched.app.kit.Ink
 import sched.app.kit.InputField
 import sched.app.kit.KeyboardGlyph
-import sched.app.kit.KindGlyph
 import sched.app.kit.Measure
 import sched.app.kit.MicButton
 import sched.app.kit.NoticePill
@@ -48,8 +44,8 @@ import sched.app.kit.Role
 import sched.app.kit.SendGlyph
 import sched.app.kit.Space
 import sched.app.kit.Tone
+import sched.app.kit.TuneGlyph
 import sched.app.kit.Txt
-import sched.engine.Occurrence
 import sched.engine.Words
 
 /**
@@ -59,56 +55,46 @@ import sched.engine.Words
 @Composable
 fun Shell(screen: Screen) {
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Column(Modifier.fillMaxSize()) {
-            TitleBar(screen)
-            Timeline(screen, Modifier.weight(1f).alpha(if (screen.listening) 0.38f else 1f))
+        when (screen.layer) {
+            Layer.MONTH -> Month(screen)
+            Layer.SETTINGS -> SettingsScreen(screen)
+            Layer.FIRST_RUN -> FirstRun(screen)
+            Layer.NONE -> Column(Modifier.fillMaxSize()) {
+                TitleBar(screen)
+                Days(screen, Modifier.weight(1f).alpha(if (screen.listening.active) 0.38f else 1f))
+            }
         }
-        BottomStack(screen, Modifier.align(Alignment.BottomCenter).padding(Space.L))
+        // Settings has its own controls, so it keeps only the notice slot; first run has neither.
+        if (screen.layer != Layer.FIRST_RUN) BottomStack(screen, Modifier.align(Alignment.BottomCenter).padding(Space.L), dock = screen.layer != Layer.SETTINGS)
     }
+    FormSheet(screen)
 }
 
-/** Where am I in time. Never carries messages. Slice 2 adds the swipe and the month chevron; slice 5 the settings. */
+/** Where am I in time: the day in view, and the chevron that says the month opens from here. Never carries messages. */
 @Composable
 private fun TitleBar(screen: Screen) {
     screen.version // read again after any change, so "Today" turns into "Yesterday" at midnight
-    Txt(screen.engine.label(screen.day), Role.Title, Modifier.padding(horizontal = Space.L, vertical = Space.M))
-}
-
-/** What is planned on the day in view. A plain list until slice 2 draws the real timeline. */
-@Composable
-private fun Timeline(screen: Screen, modifier: Modifier) {
-    screen.version
-    val entries = screen.engine.day(screen.day)
-    if (entries.isEmpty()) {
-        Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Txt(Words.NOTHING_PLANNED, color = Ink.muted) }
-        return
-    }
-    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = Space.L, end = Space.L, bottom = Measure.BottomStack)) {
-        items(entries, key = { "${it.id}@${it.at?.minutes}" }) { o -> Entry(screen, o) }
-    }
-}
-
-@Composable
-private fun Entry(screen: Screen, o: Occurrence) {
-    val muted = o.done || o.skipped
-    Row(Modifier.fillMaxWidth().padding(vertical = Space.S), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(Measure.Icon), contentAlignment = Alignment.Center) {
-            if (o.done) CheckGlyph(Ink.muted) else KindGlyph(o.item.kind.glyph, if (o.id == screen.highlight) Ink.accent else Ink.muted)
+    Row(Modifier.fillMaxWidth().padding(end = Space.S), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).clickable(onClickLabel = Words.OPEN_MONTH) { screen.open(Layer.MONTH) }.padding(horizontal = Space.L, vertical = Space.M),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Txt(screen.engine.label(screen.day), Role.Title)
+            ChevronGlyph(Ink.muted)
         }
-        Txt(o.start?.let { screen.engine.clock(it) } ?: "", Role.Small, Modifier.width(Measure.Row).padding(start = Space.S), Ink.muted)
-        Txt(o.item.title, Role.Body, Modifier.weight(1f), color = if (muted) Ink.muted else Ink.main, lines = 2)
+        GlyphButton(Words.SETTINGS, { screen.open(Layer.SETTINGS) }) { TuneGlyph() }
     }
 }
 
 /** Bottom to top: dock or sheet, notice slot, chip. What is not needed steps aside instead of being covered. */
 @Composable
-private fun BottomStack(screen: Screen, modifier: Modifier) {
+private fun BottomStack(screen: Screen, modifier: Modifier, dock: Boolean) {
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        val quiet = screen.listening || screen.typing || screen.asking != null
-        AnimatedVisibility(screen.awayFromToday && !quiet) { FloatingChip(Words.TODAY, screen::today) }
-        screen.reading?.let { ReadingCard(screen, it) }
-        NoticeSlot(screen, hidden = screen.listening)
-        when {
+        val quiet = screen.listening.active || screen.typing || screen.asking != null || !dock
+        AnimatedVisibility(screen.awayFromToday && !quiet && screen.layer == Layer.NONE) { FloatingChip(Words.TODAY, screen::today) }
+        if (dock) screen.reading?.let { ReadingCard(screen, it) }
+        NoticeSlot(screen, hidden = screen.listening.active)
+        if (dock) when {
             screen.typing -> TypingBar(screen)
             screen.asking != null -> QuestionSheet(screen)
             else -> Dock(screen)
@@ -136,10 +122,8 @@ private fun ColumnScope.NoticeSlot(screen: Screen, hidden: Boolean) {
 /** Adding starts here: the keyboard and the mic in one floating bar. While listening it shows the words as they come. */
 @Composable
 private fun Dock(screen: Screen) {
-    FloatingBar(fab = {
-        MicButton(Words.TALK, screen.listening, screen::micPressed, screen::micReleased, screen::micTapped, screen::micCancelled)
-    }) {
-        val heard = screen.heard
+    FloatingBar(fab = { Mic(screen) }) {
+        val heard = screen.listening.heard
         when {
             heard != null -> Txt(heard.ifEmpty { Words.LISTENING }, Role.Body, Modifier.padding(horizontal = Space.M).width(Measure.Heard), lines = 2)
             else -> {
@@ -148,6 +132,13 @@ private fun Dock(screen: Screen) {
             }
         }
     }
+}
+
+/** The mic, wired once for wherever it appears: the dock and the question sheet. */
+@Composable
+private fun Mic(screen: Screen) {
+    val l = screen.listening
+    MicButton(Words.TALK, l.active, screen::micPressed, l::holdEnded, l::tapped, l::cancel)
 }
 
 /** A detail is missing: one question, its options, and the mic. Nothing else (UX: Asking). */
@@ -160,9 +151,9 @@ private fun QuestionSheet(screen: Screen) {
             q.options.forEachIndexed { i, label -> ActionButton(label, { screen.pick(i) }, if (i == 0) Tone.Main else Tone.Quiet) }
         }
         Row(Modifier.fillMaxWidth().padding(top = Space.M), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            screen.heard?.let { Txt(it.ifEmpty { Words.LISTENING }, Role.Small, Modifier.weight(1f), Ink.muted, lines = 2) }
+            screen.listening.heard?.let { Txt(it.ifEmpty { Words.LISTENING }, Role.Small, Modifier.weight(1f), Ink.muted, lines = 2) }
             GlyphButton(Words.TYPE, screen::startTyping) { KeyboardGlyph() }
-            MicButton(Words.TALK, screen.listening, screen::micPressed, screen::micReleased, screen::micTapped, screen::micCancelled)
+            Mic(screen)
         }
     }
 }

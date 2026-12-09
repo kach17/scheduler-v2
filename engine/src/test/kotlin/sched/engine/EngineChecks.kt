@@ -26,9 +26,13 @@ private val START: LocalDateTime = LocalDateTime.of(2026, 12, 7, 8, 0)
 
 private class Session {
     var now = START
-    val store = MemoryStore()
+    val tables = MemoryTables()
     var unmet = emptySet<Requirement>()
-    val engine = Engine(store, { now }, { it !in unmet })
+    var twentyFour = true
+    val engine = Engine(TableStore(tables), { now }, object : Device {
+        override fun has(r: Requirement) = r !in unmet
+        override val clock24 get() = twentyFour
+    })
     var seq = 0
     var lastReply: Reply? = null
 
@@ -67,7 +71,7 @@ private fun runExamples(): List<String> {
                 input == "@undo" -> (s.lastReply?.notice?.button as? Button.Undo)
                     ?.let { s.send(Input.Run("u${++s.seq}", Undo(it.token), Source.KEYBOARD)) } ?: s.send(Input.Run("u${++s.seq}", Undo(-1)))
                 input.startsWith("@pick ") -> s.send(Input.Pick("p${++s.seq}", input.removePrefix("@pick ").trim().toInt() - 1))
-                input == "@fail" -> { s.store.failNext = true; null }
+                input == "@fail" -> { s.tables.failAfter = 0; null }
                 input == "@nothing" -> s.send(Input.Fault("f${++s.seq}", Failure.NOTHING_HEARD))
                 input.startsWith("@unmet ") -> { s.unmet = input.removePrefix("@unmet ").split(' ').map { Requirement.valueOf(it) }.toSet(); null }
                 input.startsWith("@clock ") -> { s.now = START.toLocalDate().atTime(LocalTime.parse(input.removePrefix("@clock "))); null }
@@ -170,6 +174,17 @@ fun main() {
 
     check("form: a new item from the form goes through the same pipeline") {
         val s = Session()
+        s.say("lunch tomorrow 12 to 1pm")
+        val noon = Moment.of(LocalDate.of(2026, 12, 8), LocalTime.of(12, 30))
+        val f = Fields(Kind.APPOINTMENT, "Call", noon, 30, null, Repeat.of(Repeat.Every.WEEK, 1, setOf(DayOfWeek.TUESDAY)), null)
+        eq(brief(s.send(Input.Run("f1", New(f)))), "day 12-08 | Added, Call, Tomorrow 12:30, overlaps Lunch [Undo]")
+        eq(s.engine.snapshot.items.values.first { it.title == "Call" }.remindBefore, 15, "appointments get the lead time")
+        eq(brief(s.send(Input.Run("f2", New(f.copy(title = " "))))), "- | That doesn't work: it needs a title")
+        eq(brief(s.send(Input.Run("f3", New(Fields(Kind.REMINDER, "Pills", null, null, null, null, null))))), "- | That doesn't work: a reminder needs a time")
+        eq(Repeat.of(Repeat.Every.MONTH, 2).text, "m2"); eq(Repeat.parse("w1:TU").every, Repeat.Every.WEEK)
+        val tue = LocalDate.of(2026, 12, 8)
+        for (p in Repeat.Preset.entries.filter { it != Repeat.Preset.AS_IT_IS }) eq(Repeat.Preset.of(p.repeat(tue, null)), p, p.name)
+        eq(Repeat.Preset.of(Repeat.parse("d3")), Repeat.Preset.AS_IT_IS); eq(Repeat.Preset.AS_IT_IS.repeat(tue, Repeat.parse("d3")), Repeat.parse("d3"))
         val draft = Draft(Kind.REMINDER, "Water plants", sched.parser.When(LocalDate.of(2026, 12, 9), LocalTime.of(18, 0)))
         eq(brief(s.send(Input.Run("n1", Create(draft)))), "day 12-09 | Added, Water plants, Wed 18:00 [Undo]")
     }
@@ -289,11 +304,12 @@ fun main() {
         eq(brief(s.send(Input.Run("c1", Configure(Setting.QUIET_FROM, LocalTime.of(23, 30))))), "- | Quiet from: 23:30 [Undo]")
         eq(brief(s.say("remind me to lock the door at 11pm")), "day 12-07 | Added, Lock the door, Today 23:00 [Undo]")
         eq(brief(s.send(Input.Run("c2", Configure(Setting.SNOOZE, 500)))), "- | That doesn't work: Snooze for can't be set to that")
-        eq(brief(s.send(Input.Run("c3", Configure(Setting.CLOCK_24, false)))), "- | 24-hour clock: Off [Undo]")
-        eq(brief(s.say("call mom at 5pm")), "day 12-07 | Added, Call mom, Today 5:00 PM [Undo]")
-        s.send(Input.Run("c4", Undo())); s.send(Input.Run("c5", Undo()))
-        eq(s.engine.settings().clock24, true)
-        eq(brief(s.send(Input.Run("c6", Configure(Setting.CLOCK_24, true)))), "- | 24-hour clock is unchanged")
+        s.twentyFour = false
+        eq(brief(s.say("call mom at 5pm")), "day 12-07 | Added, Call mom, Today 5:00 PM [Undo]", "the clock follows the phone")
+        s.twentyFour = true
+        s.send(Input.Run("c4", Undo())); s.send(Input.Run("c5", Undo())); s.send(Input.Run("c5b", Undo()))
+        eq(s.engine.settings().quietFrom, LocalTime.of(22, 0), "a setting change is undone like any other")
+        eq(brief(s.send(Input.Run("c6", Configure(Setting.QUIET_FROM, LocalTime.of(22, 0))))), "- | Quiet from is unchanged")
         eq(Setting.ALL.size, Setting.ALL.map { it.key }.toSet().size, "setting keys are unique")
         eq(Settings(mapOf("snooze" to "banana"))[Setting.SNOOZE], 10, "a broken stored value falls back to the default")
     }
@@ -331,6 +347,13 @@ fun main() {
         eq(s.engine.day(today) === d1, true, "a new minute does not recompute the day")
         s.say("call dad at 6pm")
         eq(s.engine.day(today) === d1, false); eq(s.engine.day(today).size, 2)
+    }
+
+    check("reads: overlapping blocks share the width; separate ones take it all") {
+        val s = Session()
+        s.say("gym tomorrow from 9 to 11am"); s.say("call tomorrow 10am to 12pm"); s.say("walk tomorrow 11am to 1pm"); s.say("read tomorrow 2pm to 3pm")
+        val lanes = Views.lanes(s.engine.day(LocalDate.of(2026, 12, 8)))
+        eq(lanes.joinToString(" ") { "${it.occurrence.item.title}${it.index}/${it.of}" }, "Gym0/2 Call1/2 Walk0/2 Read0/1")
     }
 
     check("reads: month marks, free slots and search") {
@@ -401,6 +424,23 @@ fun main() {
         for (r in rows) eq(Rows.decode(Rows.encode(r)), r, r.key)
         eq(Rows.decode(Rows.encode(Item(9, Kind.TASK, "tab\there"))), Item(9, Kind.TASK, "tab here"), "control characters become spaces")
         eq(Rows.encode(null), null)
+    }
+
+    check("backup: export then import restores everything; Undo takes the import back; other files are refused") {
+        val s = Session()
+        s.say("dentist appointment tomorrow at 3pm"); s.say("gym every day at 9am"); s.say("skip gym tomorrow")
+        s.send(Input.Run("c", Configure(Setting.SNOOZE, 15)))
+        val saved = s.engine.export()
+        val before = s.engine.snapshot
+        s.say("cancel the dentist"); s.say("call mom at 5pm"); s.send(Input.Run("c2", Configure(Setting.SNOOZE, 30)))
+        eq(brief(s.send(Input.Run("i", Import(saved)))), "- | Imported, 2 items [Undo]")
+        eq(s.engine.snapshot.items, before.items); eq(s.engine.snapshot.oneOffs, before.oneOffs); eq(s.engine.snapshot.settingRows, before.settingRows)
+        s.say("water plants at 6pm")
+        eq(s.engine.snapshot.items.keys.size, 3, "new ids never reuse imported ones")
+        s.send(Input.Run("u", Undo())); s.send(Input.Run("u2", Undo()))
+        eq(s.engine.snapshot.items.values.map { it.title }.sorted(), listOf("Call mom", "Gym"))
+        eq(brief(s.send(Input.Run("bad", Import("hello")))), "- | That doesn't work: that is not a saved file from this app")
+        eq(brief(s.send(Input.Run("bad2", Import(saved + "\nbroken line")))), "- | That doesn't work: that is not a saved file from this app")
     }
 
     check("storage: the schema has a key for every table, and only stored columns are written") {

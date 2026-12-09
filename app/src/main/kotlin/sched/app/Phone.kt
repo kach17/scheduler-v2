@@ -8,11 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.speech.SpeechRecognizer
+import android.text.format.DateFormat
 import sched.engine.Alarm
 import sched.engine.Engine
 import sched.engine.Moment
-import sched.engine.Permissions
+import sched.engine.Device
 import sched.engine.Requirement
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -76,12 +76,14 @@ class Phone(private val context: Context, private val engine: Engine) {
     }
 }
 
-/** What the phone allows right now, as the engine's requirements. */
-class AndroidPermissions(private val context: Context) : Permissions {
+/** What the phone says about itself: which requirements are met, and its own 12 or 24 hour clock. */
+class AndroidDevice(private val context: Context) : Device {
     override fun has(r: Requirement): Boolean = when (r) {
         Requirement.MICROPHONE -> context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        Requirement.SPEECH_PACK -> SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        Requirement.SPEECH_PACK -> Voice.available(context)
         Requirement.NOTIFICATIONS -> context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
         Requirement.EXACT_ALARMS -> context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
     }
+
+    override val clock24: Boolean get() = DateFormat.is24HourFormat(context)
 }

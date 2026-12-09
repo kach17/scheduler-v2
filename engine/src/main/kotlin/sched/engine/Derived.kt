@@ -25,6 +25,9 @@ class Derived<A, V>(private val usesClock: Boolean, private val compute: (Snapsh
     private companion object { const val KEPT = 16 }
 }
 
+/** Where a block sits across the day's width: lane `index` of `of` lanes in its group of overlapping blocks. */
+data class Lane(val occurrence: Occurrence, val index: Int, val of: Int)
+
 /** The reads, as pure functions. The engine serves them through [Derived]; checks call them directly. */
 object Views {
     fun day(s: Snapshot, date: LocalDate): List<Occurrence> = s.occurrences(Span.day(date))
@@ -39,13 +42,43 @@ object Views {
     fun next(s: Snapshot, c: Context): Occurrence? = s.occurrences(Span(c.moment, c.moment + 7 * Moment.DAY)).firstOrNull { it.open }
 
     /** Free stretches of the waking day at least `minutes` long, from now on if the day is today. */
-    fun freeSlots(s: Snapshot, c: Context, date: LocalDate, minutes: Int): List<Span> {
+    fun freeSlots(s: Snapshot, c: Context, date: LocalDate, minutes: Int): List<Span> = free(s, c, date).filter { it.minutes >= minutes }
+
+    /** Free time on `date` inside the waking day (and inside [from, to) if given), after now, on five-minute marks. */
+    internal fun free(s: Snapshot, c: Context, date: LocalDate, from: java.time.LocalTime? = null, to: java.time.LocalTime? = null): List<Span> {
         val st = s.settings
-        val from = maxOf(Moment.of(date, st.dayStart), if (date == c.today) c.moment else Moment.startOf(date))
-        val to = Moment.of(date, st.dayEnd)
-        if (from >= to) return emptyList()
-        val busy = s.occurrences(Span(from - Moment.DAY, to)).filter { it.open && it.item.kind.blocksTime }.mapNotNull { it.span }
-        return Span(from, to).gaps(busy).filter { it.minutes >= minutes }
+        val start = maxOf(Moment.of(date, maxOf(from ?: st.dayStart, st.dayStart)), Moment((c.moment.minutes + 4) / 5 * 5))
+        val end = Moment.of(date, minOf(to ?: st.dayEnd, st.dayEnd))
+        if (start >= end) return emptyList()
+        val busy = s.occurrences(Span(start - Moment.DAY, end)).filter { it.open && it.item.kind.blocksTime }.mapNotNull { it.span }
+        return Span(start, end).gaps(busy)
+    }
+
+    /**
+     * Side by side where they overlap: each group of blocks that overlap one another, directly or through a third, shares the
+     * width; each block takes the first lane free at its start. Blocks without a time are left out.
+     */
+    fun lanes(occurrences: List<Occurrence>): List<Lane> {
+        val timed = occurrences.filter { it.span != null }.sortedWith(compareBy<Occurrence> { it.start }.thenByDescending { it.item.length })
+        val out = ArrayList<Lane>()
+        var group = ArrayList<Pair<Occurrence, Int>>()
+        var groupEnd: Moment? = null
+        val laneEnds = ArrayList<Moment>()
+        fun close() {
+            val of = (group.maxOfOrNull { it.second } ?: -1) + 1
+            group.forEach { (o, i) -> out += Lane(o, i, of) }
+            group = ArrayList(); laneEnds.clear()
+        }
+        for (o in timed) {
+            val span = o.span!!
+            if (groupEnd != null && span.start >= groupEnd) close()
+            val lane = laneEnds.indexOfFirst { it <= span.start }.let { if (it >= 0) it else { laneEnds += span.end; laneEnds.size - 1 } }
+            laneEnds[lane] = span.end
+            group += o to lane
+            groupEnd = if (groupEnd == null || span.end > groupEnd) span.end else groupEnd
+        }
+        close()
+        return out
     }
 
     /** Items whose title contains every word typed, as word starts. Upcoming first, then the rest. */

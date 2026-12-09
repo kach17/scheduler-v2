@@ -47,6 +47,23 @@ fun CloseGlyph(color: Color = LocalContentColor.current, size: Dp = Measure.Icon
 }
 
 @Composable
+fun ChevronGlyph(color: Color = LocalContentColor.current, size: Dp = Measure.Icon, back: Boolean = false) = Canvas(Modifier.size(size)) {
+    val w = this.size.width; val h = this.size.height; val sw = w * 0.09f
+    val (a, b) = if (back) 0.62f to 0.36f else 0.38f to 0.64f
+    drawLine(color, Offset(w * a, h * 0.2f), Offset(w * b, h * 0.5f), sw, StrokeCap.Round)
+    drawLine(color, Offset(w * b, h * 0.5f), Offset(w * a, h * 0.8f), sw, StrokeCap.Round)
+}
+
+@Composable
+fun TuneGlyph(color: Color = LocalContentColor.current, size: Dp = Measure.Icon) = Canvas(Modifier.size(size)) {
+    val w = this.size.width; val h = this.size.height; val sw = w * 0.08f
+    drawLine(color, Offset(w * 0.16f, h * 0.3f), Offset(w * 0.84f, h * 0.3f), sw, StrokeCap.Round)
+    drawLine(color, Offset(w * 0.16f, h * 0.7f), Offset(w * 0.84f, h * 0.7f), sw, StrokeCap.Round)
+    drawCircle(color, w * 0.11f, Offset(w * 0.62f, h * 0.3f))
+    drawCircle(color, w * 0.11f, Offset(w * 0.38f, h * 0.7f))
+}
+
+@Composable
 fun CheckGlyph(color: Color = LocalContentColor.current, size: Dp = Measure.IconSmall) = Canvas(Modifier.size(size)) {
     val w = this.size.width; val h = this.size.height; val sw = w * 0.14f
     drawLine(color, Offset(w * 0.18f, h * 0.52f), Offset(w * 0.42f, h * 0.76f), sw, StrokeCap.Round)

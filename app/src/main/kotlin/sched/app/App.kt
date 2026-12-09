@@ -19,7 +19,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Notifications.channels(this)
-        engine = Engine(TableStore(Db(this)), Clock { LocalDateTime.now() }, AndroidPermissions(this))
+        engine = Engine(TableStore(Db(this)), Clock { LocalDateTime.now() }, AndroidDevice(this))
         phone = Phone(this, engine)
         speaker = Speaker(this)
         // After every change and every new minute: bring the alarms in line with the plan.

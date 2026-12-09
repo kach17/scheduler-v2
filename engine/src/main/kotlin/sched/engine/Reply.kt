@@ -53,10 +53,10 @@ data class Reply(val focus: Focus?, val notice: Notice?, val spoken: String?, va
 enum class Failure {
     NOTHING_HEARD, VOICE_FAILED, NOT_UNDERSTOOD, INVALID, NOT_FOUND, NOT_REPEATING, GONE, UNDO_GONE, STORAGE_FAILED, PERMISSION_MISSING;
 
-    fun button(source: Source, detail: String): Button? = when (this) {
+    fun button(source: Source, missing: Requirement?): Button? = when (this) {
         NOTHING_HEARD, VOICE_FAILED -> Button.TypeIt
         NOT_UNDERSTOOD -> if (source == Source.VOICE) Button.TypeIt else null
-        PERMISSION_MISSING -> Requirement.entries.firstOrNull { it.label == detail }?.fix
+        PERMISSION_MISSING -> missing?.fix
         else -> null
     }
 }

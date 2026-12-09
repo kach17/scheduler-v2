@@ -1,6 +1,6 @@
 name: Build Debug APK
 
-# Manual only: Actions tab -> Build Debug APK -> Run workflow. A full Android build takes minutes, so it never runs on push.
+# Manual only: Actions tab -> Build Debug APK -> Run workflow. It runs the parser and engine checks first, then builds.
 on:
   workflow_dispatch:
 
@@ -30,10 +30,11 @@ jobs:
               -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build debug APK
+      # The checks run in the same Gradle run as the build: one wait, and an APK is never built from code that fails them.
+      - name: Checks, then the debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :parser:checks :engine:checks :app:assembleDebug --no-daemon
 
       # A release asset can be downloaded straight from the phone's browser; a workflow artifact cannot be opened in the GitHub app.
       - name: Publish APK to the "latest-debug" release

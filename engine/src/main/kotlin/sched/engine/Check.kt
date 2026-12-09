@@ -67,9 +67,7 @@ object Clash : Check {
         for (x in p.placed.filter { it.timeChanged && it.item.kind.blocksTime }) {
             val start = x.start ?: continue
             val span = Span(start, start + x.item.length)
-            val other = p.snapshot.occurrences(Span(start - Moment.DAY, span.end)).firstOrNull {
-                it.id != x.item.id && it.open && it.item.kind.blocksTime && it.span!!.overlaps(span)
-            }
+            val other = firstOverlap(span, x.item.id, p.snapshot.occurrences(Span(start - Moment.DAY, span.end)))
             if (other != null) return Verdict.Note(Words.overlaps(other.item.title))
         }
         return Verdict.Pass

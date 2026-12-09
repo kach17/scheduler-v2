@@ -40,7 +40,7 @@ object Notifications {
             .setContentTitle(r.title)
             .setContentText(r.time)
             .setCategory(Notification.CATEGORY_REMINDER)
-            .setContentIntent(open(context))
+            .setContentIntent(open(context, id) { putExtra(MainActivity.ITEM, r.item); r.at?.let { putExtra(MainActivity.AT, it.minutes) } })
             .setAutoCancel(true)
             .addAction(action(context, Words.DONE, ActionReceiver.DONE, id) { putExtra(ActionReceiver.ITEM, r.item); r.at?.let { putExtra(ActionReceiver.AT, it.minutes) } })
             .addAction(action(context, Words.SNOOZE, ActionReceiver.SNOOZE, id) { putExtra(ActionReceiver.ITEM, r.item); r.at?.let { putExtra(ActionReceiver.AT, it.minutes) } })
@@ -83,8 +83,9 @@ object Notifications {
         if (nm.areNotificationsEnabled()) nm.notify(id, n)
     }
 
-    private fun open(context: Context): PendingIntent = PendingIntent.getActivity(
-        context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+    /** Opens the app; with an item, on that item's day with its form open. `code` keeps each notification's extras its own. */
+    private inline fun open(context: Context, code: Int = 0, extras: Intent.() -> Unit = {}): PendingIntent = PendingIntent.getActivity(
+        context, code, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).apply(extras),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 

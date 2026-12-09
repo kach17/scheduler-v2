@@ -58,9 +58,7 @@ object Overlap : Need {
     override fun reason(o: Occurrence, look: Look): String? {
         val span = o.span ?: return null
         if (!o.open || !o.item.kind.blocksTime || span.end <= look.now) return null
-        val other = look.around.firstOrNull {
-            it !== o && it.id != o.id && it.open && it.item.kind.blocksTime && it.span!!.overlaps(span)
-        } ?: return null
+        val other = firstOverlap(span, o.id, look.around) ?: return null
         return Words.overlaps(other.item.title)
     }
 }

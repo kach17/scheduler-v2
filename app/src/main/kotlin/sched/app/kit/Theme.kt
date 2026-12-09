@@ -38,6 +38,7 @@ object Ink {
     val background: Color @Composable get() = MaterialTheme.colorScheme.surface
     val card: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerHigh
     val line: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
+    val danger: Color @Composable get() = MaterialTheme.colorScheme.error
 }
 
 /** The only place a spacing or size is a number, on a 4 dp grid. */
@@ -57,6 +58,14 @@ object Measure {
     val Mic = 56.dp
     /** The words heard so far, inside the dock while listening. */
     val Heard = 220.dp
+    /** One hour of the timeline. */
+    val Hour = 64.dp
+    /** The hour labels' column. */
+    val Gutter = 52.dp
+    /** The smallest a block is drawn, so a five-minute reminder stays tappable. */
+    val BlockMin = 32.dp
+    val NowLine = 2.dp
+    val Hairline = 1.dp
     /** Room left under the timeline so the last block is never hidden behind the bottom stack. */
     val BottomStack = 176.dp
 }

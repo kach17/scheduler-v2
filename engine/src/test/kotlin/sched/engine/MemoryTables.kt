@@ -3,7 +3,7 @@ package sched.engine
 /** [Tables] in memory, for the checks: it behaves as a database would, including a write that fails halfway. */
 class MemoryTables : Tables {
     private val data = HashMap<String, MutableList<Map<String, Any?>>>()
-    /** Fails the write after this many operations; null never fails. */
+    /** Fails the next write after this many operations (0: at once); null never fails. One failure, then it writes again. */
     var failAfter: Int? = null
 
     override fun rows(table: String): List<Map<String, Any?>> = data[table].orEmpty().toList()
@@ -12,7 +12,7 @@ class MemoryTables : Tables {
         val copy = data.mapValuesTo(HashMap()) { it.value.toMutableList() }
         var ops = 0
         val w = object : Tables.Writer {
-            fun step() { if (failAfter != null && ++ops > failAfter!!) throw IllegalStateException("write failed") }
+            fun step() { if (failAfter != null && ++ops > failAfter!!) { failAfter = null; throw IllegalStateException("write failed") } }
             override fun put(table: String, row: Map<String, Any?>) {
                 step()
                 val keys = Schema.ALL.first { it.name == table }.keys
