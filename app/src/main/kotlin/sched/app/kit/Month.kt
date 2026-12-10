@@ -21,7 +21,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -35,14 +34,15 @@ import sched.engine.Look
 data class Cell(val number: String, val spoken: String, val inMonth: Boolean, val selected: Boolean, val today: Boolean, val past: Boolean, val dots: Int, val onClick: () -> Unit)
 
 /**
- * The month, grown from the title inside the top bar ([TopBar]). Header: previous, the month, next, and Today when not on
- * today. Weekday letters sit on the same grid as the days. A sideways swipe turns the month, left is
- * later; a tap on the day below closes it (the screen's one rule).
+ * The month, grown from the title ([TopPanel]). Header: previous, the month, next, and Today (the same button as the top bar's)
+ * whenever the month or the day in view is not today's. Weekday letters sit on the same grid as the days. A sideways swipe
+ * turns the month, left is later, and the month slides the way it was turned ([Slide]): [month] orders it, [titleOf] and
+ * [cellsOf] draw any month, so the one leaving keeps its own days while it goes. A tap on the day below closes it.
  */
 @Composable
-fun MonthPanel(
-    title: String, previous: String, next: String, onTurn: (Int) -> Unit, today: String?, onToday: () -> Unit,
-    weekdays: List<String>, cells: List<Cell>,
+fun <M> MonthPanel(
+    month: M, order: (M) -> Long, titleOf: (M) -> String, cellsOf: (M) -> List<Cell>,
+    previous: String, next: String, onTurn: (Int) -> Unit, today: String?, onToday: () -> Unit, weekdays: List<String>,
 ) {
     val turn by rememberUpdatedState(onTurn)
     var dragged by remember { mutableFloatStateOf(0f) }
@@ -56,14 +56,18 @@ fun MonthPanel(
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlyphButton(previous, Glyph.CHEVRON_BACK, { turn(-1) })
-                Txt(title, Role.Heading, Modifier.weight(1f), align = TextAlign.Center, heading = true)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Slide(month, order) { m -> Txt(titleOf(m), Role.Heading, align = TextAlign.Center, heading = true) }
+                }
                 GlyphButton(next, Glyph.CHEVRON, { turn(1) })
-                if (today != null) ActionButton(today, onToday, Tone.Plain)
+                Appear(today != null, sideways = true) { if (today != null) ActionButton(today, onToday, Tone.Tonal) }
             }
             Row(Modifier.fillMaxWidth()) {
                 weekdays.forEach { Txt(it, Role.Small, Modifier.weight(1f), align = TextAlign.Center, lines = 1) }
             }
-            Column { cells.chunked(7).forEach { week -> Row(Modifier.fillMaxWidth()) { week.forEach { DayCell(it, Modifier.weight(1f)) } } } }
+            Slide(month, order) { m ->
+                Column { cellsOf(m).chunked(7).forEach { week -> Row(Modifier.fillMaxWidth()) { week.forEach { DayCell(it, Modifier.weight(1f)) } } } }
+            }
         }
     }
 }
@@ -76,7 +80,7 @@ fun MonthPanel(
 private fun DayCell(c: Cell, modifier: Modifier) {
     val look = if (c.selected) Look.SELECTED else if (!c.inMonth || c.past) Look.STEPPED_BACK else Look.REST
     Column(
-        modifier.heightIn(min = Measure.Touch).alpha(look.fade).semantics(mergeDescendants = true) { contentDescription = c.spoken; selected = c.selected },
+        modifier.heightIn(min = Measure.Touch).fade { look.fade }.semantics(mergeDescendants = true) { contentDescription = c.spoken; selected = c.selected },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         val ring = if (c.today && !c.selected) Modifier.border(Measure.NowLine, Ink.accent, CircleShape) else Modifier

@@ -15,6 +15,7 @@ import sched.app.kit.Emphasis
 import sched.app.kit.Glyph
 import sched.app.kit.Placed
 import sched.app.kit.TimelineSurface
+import sched.app.kit.rememberGlide
 import sched.app.kit.growIn
 import sched.engine.BlockModel
 import sched.engine.BlockState
@@ -40,12 +41,17 @@ fun Days(screen: Screen) {
     val base = remember { screen.today }
     fun pageOf(d: LocalDate) = (TODAY_PAGE + ChronoUnit.DAYS.between(base, d)).toInt().coerceIn(0, PAGES - 1)
     val pager = rememberPagerState(initialPage = pageOf(screen.day)) { PAGES }
+    val glide = rememberGlide()
+    // A day chosen elsewhere: the pager glides to it. A long way jumps to the day next to it first, then glides the last one.
     LaunchedEffect(screen.day) {
         val target = pageOf(screen.day)
-        if (pager.currentPage == target) return@LaunchedEffect
-        if (abs(pager.currentPage - target) > 3) pager.scrollToPage(target) else pager.animateScrollToPage(target)
+        if (pager.targetPage == target) return@LaunchedEffect
+        if (abs(pager.currentPage - target) > 1) pager.scrollToPage(if (target > pager.currentPage) target - 1 else target + 1)
+        pager.animateScrollToPage(target, animationSpec = glide)
     }
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { screen.showDay(base.plusDays((it - TODAY_PAGE).toLong())) } }
+    // The day in view is the one the pager is heading for: it changes as a swipe passes halfway, not after it settles, so the
+    // title changes with the finger.
+    LaunchedEffect(pager) { snapshotFlow { pager.targetPage }.collect { screen.showDay(base.plusDays((it - TODAY_PAGE).toLong())) } }
     HorizontalPager(pager, beyondViewportPageCount = 1) { page -> Day(screen, base.plusDays((page - TODAY_PAGE).toLong())) }
 }
 

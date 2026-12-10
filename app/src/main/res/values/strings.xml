@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only what Android reads outside the app: the shortcuts' labels, the same words as Words.TALK and Words.TODO. -->
+<resources>
+    <string name="talk">Talk</string>
+    <string name="todo">To do</string>
+</resources>

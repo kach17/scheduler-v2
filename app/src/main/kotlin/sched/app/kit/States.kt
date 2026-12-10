@@ -5,10 +5,21 @@ package sched.app.kit
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameMillis
+import kotlin.coroutines.cancellation.CancellationException
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -42,7 +53,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -52,7 +62,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.scaleIn
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.geometry.Offset
@@ -71,11 +87,24 @@ import sched.engine.Look
  * The motion vocabulary (DESIGN.md, Interactions): the theme's expressive spring scheme. Spatial springs move size, position
  * and shape; effect springs move colour and fade. Compose follows the phone's animation scale, so reduced motion settles at once.
  */
+/**
+ * Motion is read when drawing, never while composing (DESIGN.md, Motion): a value that changes every frame then only repaints,
+ * instead of rebuilding everything under it. Every moving fade, turn and changing shape goes through these; tools/scan.sh
+ * keeps Compose's own alpha, rotate and scale out.
+ */
+fun Modifier.fade(alpha: () -> Float): Modifier = graphicsLayer { this.alpha = alpha() }
+fun Modifier.turned(degrees: () -> Float): Modifier = graphicsLayer { rotationZ = degrees() }
+fun Modifier.clipTo(shape: () -> Shape): Modifier = graphicsLayer { this.shape = shape(); clip = true }
+
 object Motion {
     @Composable fun <T> spatial(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.defaultSpatialSpec()
     @Composable fun <T> fastSpatial(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.fastSpatialSpec()
     @Composable fun <T> effects(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.defaultEffectsSpec()
 }
+
+/** The one glide (DESIGN.md: glides settle, never rush): back to now, to a block, to a day. A spring that does not bounce. */
+@Composable
+fun rememberGlide(): AnimationSpec<Float> = remember { spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow) }
 
 /** The haptic vocabulary: four, and nothing else vibrates. */
 enum class Haptic(val type: HapticFeedbackType) {
@@ -151,14 +180,14 @@ fun Tap(
     val tap by rememberUpdatedState(onClick)
     LaunchedEffect(done) { if (done) { delay(DONE_SHOWN_MS); hold?.invoke(); done = false; fill.snapTo(0f) } }
 
-    val outer = modifier.marksOrigin().graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }.alpha(look.fade)
+    val outer = modifier.marksOrigin().graphicsLayer { scaleX = pulse.value; scaleY = pulse.value; alpha = look.fade }
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
     val inner: @Composable () -> Unit = {
         Box(Modifier.drawWithContent {
             drawContent()
             if (fill.value > 0f) drawRect(ink.copy(alpha = FILL), size = size.copy(width = size.width * fill.value))
         }) {
-            Box(Modifier.alpha(if (done) 0f else 1f)) { content() }
+            Box(Modifier.fade { if (done) 0f else 1f }) { content() }
             if (done) Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.CHECK) }
         }
     }
@@ -178,9 +207,9 @@ fun Tap(
                         holding = true
                         haptic(Haptic.Start)
                         var ticks = 0
-                        fill.animateTo(1f, tween(HOLD_MS, easing = LinearEasing)) {
-                            val step = (value * HOLD_TICKS).toInt()
-                            if (step > ticks && value < 1f) { ticks = step; haptic(Haptic.Tick) }
+                        fill.runFor(HOLD_MS, 1f) { v ->
+                            val step = (v * HOLD_TICKS).toInt()
+                            if (step > ticks && v < 1f) { ticks = step; haptic(Haptic.Tick) }
                         }
                         haptic(Haptic.Commit)
                         done = true
@@ -202,6 +231,59 @@ fun Tap(
         shape = if (held) Corners.pressed else shape, color = container, contentColor = ink, content = inner,
     )
 }
+
+/**
+ * Runs a fill to [to] over [millis] of real time, calling [step] each frame. A fill that means time (a hold, the time left to
+ * undo) keeps its pace with the phone's animations turned off, which would otherwise run it out at once.
+ */
+suspend fun Animatable<Float, AnimationVector1D>.runFor(millis: Int, to: Float, step: (Float) -> Unit = {}) {
+    val from = value
+    val start = withFrameMillis { it }
+    var part = 0f
+    while (part < 1f) {
+        part = if (millis <= 0) 1f else ((withFrameMillis { it } - start).toFloat() / millis).coerceAtMost(1f)
+        snapTo(from + (to - from) * part)
+        step(value)
+    }
+}
+
+/** How far Back has been dragged (0 to 1) while something can be closed. */
+private val LocalBack = staticCompositionLocalOf<FloatState> { mutableFloatStateOf(0f) }
+
+/**
+ * The one Back rule (DESIGN.md): while something is [open], Back closes it, and dragging Back from the edge shrinks it first
+ * ([shrinksWithBack]), so letting go is no surprise. With nothing open, Back is the phone's own: it leaves, showing where to.
+ * [what] is what is open: something new opening starts at full size.
+ */
+@Composable
+fun BackToClose(open: Boolean, what: Any?, onBack: () -> Unit, content: @Composable () -> Unit) {
+    val drag = remember { mutableFloatStateOf(0f) }
+    // Closed by Back, it folds away from where the drag left it; only what opens next starts again at full size.
+    LaunchedEffect(what) { if (open) drag.floatValue = 0f }
+    PredictiveBackHandler(open) { events ->
+        try {
+            events.collect { drag.floatValue = it.progress }
+            onBack()
+        } catch (e: CancellationException) {
+            drag.floatValue = 0f
+            throw e
+        }
+    }
+    CompositionLocalProvider(LocalBack provides drag, content = content)
+}
+
+/** What Back would close shrinks toward [origin] (its fixed edge) as Back is dragged. */
+@Composable
+fun Modifier.shrinksWithBack(origin: TransformOrigin): Modifier {
+    val drag = LocalBack.current
+    return graphicsLayer {
+        val s = 1f - BACK_SHRINK * drag.floatValue
+        scaleX = s; scaleY = s; transformOrigin = origin
+    }
+}
+
+/** How much smaller something is with Back dragged all the way. */
+private const val BACK_SHRINK = 0.1f
 
 /** A press shorter than this is a tap; longer, a hold begins. */
 private const val TAP_MS = 250L
@@ -247,17 +329,18 @@ private fun pivotOf(box: Rect?, fromTop: Boolean): TransformOrigin {
 
 /**
  * Everything that comes and goes does it this one way: it fades and unfolds, and leaves the way it came. With [grow], it also
- * scales out of where it was asked for ([Origin]) and back into it.
+ * scales out of where it was asked for ([Origin]) and back into it; [sideways] in a row.
  */
 @Composable
-fun Appear(visible: Boolean, fromTop: Boolean = false, grow: Boolean = false, content: @Composable () -> Unit) {
+fun Appear(visible: Boolean, fromTop: Boolean = false, grow: Boolean = false, sideways: Boolean = false, content: @Composable () -> Unit) {
     val edge = if (fromTop) Alignment.Top else Alignment.Bottom
     val box = remember { arrayOfNulls<Rect>(1) }
     val pivot = remember { arrayOf(TransformOrigin(0.5f, if (fromTop) 0f else 1f)) }
     if (grow && visible) pivot[0] = pivotOf(box[0], fromTop)
     val scaling = Motion.spatial<Float>()
-    val enter = fadeIn(Motion.effects()) + expandVertically(Motion.spatial(), expandFrom = edge)
-    val exit = fadeOut(Motion.effects()) + shrinkVertically(Motion.spatial(), shrinkTowards = edge)
+    // In a row, the neighbours make room sideways; anywhere else it unfolds from its edge.
+    val enter = fadeIn(Motion.effects()) + if (sideways) expandHorizontally(Motion.spatial()) else expandVertically(Motion.spatial(), expandFrom = edge)
+    val exit = fadeOut(Motion.effects()) + if (sideways) shrinkHorizontally(Motion.spatial()) else shrinkVertically(Motion.spatial(), shrinkTowards = edge)
     Box(if (grow) Modifier.fillMaxWidth().onGloballyPositioned { box[0] = it.boundsInWindow() } else Modifier) {
         AnimatedVisibility(
             visible,
@@ -302,6 +385,26 @@ fun <T> Swap(target: T, key: (T) -> Any? = { it }, grow: Boolean = false, conten
             }
         },
         label = "swap",
+    ) { content(it) }
+}
+
+/**
+ * One thing replaced by the next in an order (a day by the next day, a month by the next month): the new one slides in from
+ * the side it lies on, the old one out the other way, so change goes the way it was asked for. [order] places each; [key]
+ * says when it is a different thing at all, so a change within the same thing (a status line's minute) does not slide.
+ */
+@Composable
+fun <T> Slide(target: T, order: (T) -> Long, key: (T) -> Any? = order, content: @Composable (T) -> Unit) {
+    val move = Motion.spatial<IntOffset>()
+    val fade = Motion.effects<Float>()
+    AnimatedContent(
+        target, contentKey = key,
+        transitionSpec = {
+            val forward = order(targetState) > order(initialState)
+            (slideInHorizontally(move) { w -> if (forward) w else -w } + fadeIn(fade)) togetherWith
+                (slideOutHorizontally(move) { w -> if (forward) -w else w } + fadeOut(fade)) using SizeTransform(clip = true)
+        },
+        label = "slide",
     ) { content(it) }
 }
 
@@ -357,5 +460,9 @@ fun Empty(text: String, modifier: Modifier = Modifier) = Txt(text, Role.Quiet, m
 /** Which way the one chevron points: on to something, opens below, closes up. */
 enum class Chevron(val turn: Float) { Forward(0f), Down(90f), Up(270f) }
 
+/** The chevron turns to its new way rather than flipping: opening and closing are the same motion, both ways. */
 @Composable
-fun ChevronIcon(way: Chevron) = GlyphIcon(Glyph.CHEVRON, Ink.quiet, turn = way.turn)
+fun ChevronIcon(way: Chevron) {
+    val turn by animateFloatAsState(way.turn, Motion.fastSpatial(), label = "chevron")
+    GlyphIcon(Glyph.CHEVRON, Ink.quiet, turn = { turn })
+}

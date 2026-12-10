@@ -25,7 +25,8 @@ for s in src.values():
 bad = []
 for f, s in src.items():
     for m in re.finditer(r'\b([A-Z]\w*)\(', s):
-        if m.group(1) not in takes or any(takes[m.group(1)]) or s[max(0, m.start() - 4):m.start()] == 'fun ': continue
+        # A declaration ("fun Name(", "fun <T> Name(") is not a call.
+        if m.group(1) not in takes or any(takes[m.group(1)]) or re.search(r'fun (<[^>]+> )?$', s[max(0, m.start() - 40):m.start()]): continue
         if re.match(r'\s*\{', s[close(s, m.end()):]): bad.append(f"{f}:{s.count(chr(10), 0, m.start()) + 1} {m.group(1)}")
 if bad: print('\n'.join(bad))
 sys.exit(1 if bad else 0)

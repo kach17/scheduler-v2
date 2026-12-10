@@ -184,6 +184,12 @@ class Screen(val engine: Engine, private val platform: Platform, private val cap
     /** The capture screen opening: listen as a tap does, so it stops by itself at the end of the sentence. */
     fun listenNow() = micPressed()
 
+    /** The app icon's shortcuts: listen, or open the to-do list; not over first run or a form being filled in. */
+    fun shortcut(talk: Boolean) {
+        if (mode == Mode.FirstRun || mode == Mode.Editing) return
+        if (talk) listenNow() else openToDo()
+    }
+
     fun pause() { listening.cancel(); leaveListening(); away = true }
 
     private fun leaveListening() { (mode as? Mode.Listening)?.let { mode = it.over } }
@@ -201,13 +207,16 @@ class Screen(val engine: Engine, private val platform: Platform, private val cap
         highlight = ring.item
         local(ring.heading, Button.Done(Target.Id(ring.item, ring.at)).takeIf { ring.finishable })
     }
-    fun openMonth() { mode = Mode.Month }
+    /** The title: opens the month, or closes it when it is open. What opened it closes it. */
+    fun toggleMonth() { if (mode == Mode.Month) close() else mode = Mode.Month }
     fun openSettings() { mode = Mode.Settings }
     fun chooseDay(d: LocalDate) { day = d; mode = Mode.Day }
     fun monthToday() { mode = Mode.Day; backToToday() }
 
     /** The to-do button: the list grows from it. */
     fun openToDo() { mode = Mode.ToDo }
+    /** The to-do count: opens the list, or closes it when it is open. */
+    fun toggleToDo() { if (mode == Mode.ToDo) close() else openToDo() }
 
     /** An Earlier row's one step: it runs; the list folds and the day shows where it went, with Undo. */
     fun step(s: Step) = run(s.command)

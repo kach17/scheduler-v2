@@ -5,7 +5,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -35,8 +34,11 @@ enum class Glyph(val res: Int) {
 
 /**
  * One icon, in the colour of what it sits in unless given one. Decorative: the control around it carries the label.
- * `turn` rotates it in degrees: the one chevron points down for "opens below" and up for "closes".
+ * `turn` rotates it in degrees, read when drawing: the one chevron points down for "opens below" and up for "closes".
  */
 @Composable
-fun GlyphIcon(glyph: Glyph, tint: Color = LocalContentColor.current, size: Dp = Measure.Icon, turn: Float = 0f) =
-    Icon(painterResource(glyph.res), contentDescription = null, modifier = Modifier.size(size).rotate(turn), tint = tint)
+fun GlyphIcon(glyph: Glyph, tint: Color = LocalContentColor.current, size: Dp = Measure.Icon, turn: (() -> Float)? = null) =
+    Icon(
+        painterResource(glyph.res), contentDescription = null, tint = tint,
+        modifier = Modifier.size(size).then(if (turn != null) Modifier.turned(turn) else Modifier),
+    )

@@ -4,9 +4,6 @@ package sched.app.kit
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -41,7 +38,6 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,8 +54,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -91,6 +87,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.graphics.shapes.Morph
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import sched.engine.Look
 
 /*
@@ -162,9 +159,7 @@ fun TypingBar(value: String, onValue: (String) -> Unit, hint: String, sendLabel:
     Bar(end = {
         Swap(value.isBlank()) { empty ->
             if (empty) mic()
-            else FilledIconButton(onClick = onSend, modifier = Modifier.size(Measure.Mic).semantics { contentDescription = sendLabel }, shape = Corners.press) {
-                GlyphIcon(Glyph.SEND)
-            }
+            else GlyphButton(sendLabel, Glyph.SEND, onSend, filled = true)
         }
     }) {
         Box(Modifier.width(Measure.BarText).padding(horizontal = Space.M), contentAlignment = Alignment.CenterStart) {
@@ -208,8 +203,8 @@ private fun Bar(end: @Composable () -> Unit, content: @Composable RowScope.() ->
 @Composable
 fun TimedButton(label: String, millis: Int, key: Any, onClick: () -> Unit) {
     val left = remember { Animatable(1f) }
-    LaunchedEffect(key) { left.snapTo(1f); left.animateTo(0f, tween(millis, easing = LinearEasing)) }
-    ActionButton(label, onClick, Tone.Tonal, fill = left.value)
+    LaunchedEffect(key) { left.snapTo(1f); left.runFor(millis, 0f) }
+    ActionButton(label, onClick, Tone.Tonal, fill = { left.value })
 }
 
 /**
@@ -233,7 +228,7 @@ fun Sheet(
         onDragStopped = { if (drag > closeAt) onClose(); drag = 0f },
     )
     Surface(
-        modifier.fillMaxWidth().offset { IntOffset(0, drag.roundToInt()) }.semantics { paneTitle = spoken ?: ""; isTraversalGroup = true },
+        modifier.fillMaxWidth().shrinksWithBack(TransformOrigin(0.5f, 1f)).offset { IntOffset(0, drag.roundToInt()) }.semantics { paneTitle = spoken ?: ""; isTraversalGroup = true },
         shape = Corners.sheet, color = Ink.overlay, shadowElevation = Measure.Lift,
     ) {
         Column(Modifier.padding(start = Space.L, end = Space.L, bottom = Space.M)) {
@@ -262,7 +257,7 @@ private const val HOLD_MS = 350L
  */
 @Composable
 fun MicButton(
-    label: String, cancelLabel: String, state: MicState, level: Float, look: Look, refused: Int,
+    label: String, cancelLabel: String, state: MicState, level: () -> Float, look: Look, refused: Int,
     onPress: () -> Unit, onHoldEnd: () -> Unit, onTap: () -> Unit, onSlideAway: () -> Unit, large: Boolean = false,
 ) {
     val size = if (large) Measure.MicLarge else Measure.Mic
@@ -275,10 +270,14 @@ fun MicButton(
     var away by remember { mutableStateOf(false) }
     // Round at rest; while listening it moves toward the cookie shape with the voice, so you can see it hears you.
     val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
-    val amount by animateFloatAsState(
-        if (state == MicState.Listening && !away) LISTENING_SHAPE + (1f - LISTENING_SHAPE) * level.coerceIn(0f, 1f) else 0f,
-        Motion.fastSpatial(), label = "mic",
-    )
+    // The voice level changes many times a second: it is followed here and drawn, never composed.
+    val amount = remember { Animatable(0f) }
+    val follow = Motion.fastSpatial<Float>()
+    val listening = state == MicState.Listening && !away
+    LaunchedEffect(listening) {
+        if (listening) snapshotFlow { LISTENING_SHAPE + (1f - LISTENING_SHAPE) * level().coerceIn(0f, 1f) }.collectLatest { amount.animateTo(it, follow) }
+        else amount.animateTo(0f, follow)
+    }
     val container by animateColorAsState(
         when { away -> Ink.block; state == MicState.Idle -> Ink.accent; else -> Ink.accentSoft }, Motion.effects(), label = "micColor",
     )
@@ -287,7 +286,7 @@ fun MicButton(
     var slow by remember { mutableStateOf(false) }
     LaunchedEffect(state) { slow = false; if (state == MicState.Busy) { delay(BUSY_AFTER_MS); slow = true } }
     Box(
-        Modifier.marksOrigin().size(size).shake(refused).alpha(look.fade).clip(MorphShape(morph, amount)).background(container)
+        Modifier.marksOrigin().size(size).shake(refused).fade { look.fade }.clipTo { MorphShape(morph, amount.value) }.background(container)
             .semantics { contentDescription = if (away) cancelLabel else label; role = SemanticsRole.Button; onClick(null) { tap(); true } }
             .pointerInput(Unit) {
                 awaitEachGesture {

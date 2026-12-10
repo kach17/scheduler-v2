@@ -20,6 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,6 +35,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.max
+import kotlin.math.abs
 import sched.engine.Look
 
 /** Where one block sits: its start and length in minutes from midnight, and its lane of `lanes` beside what overlaps it. */
@@ -62,9 +66,17 @@ fun TimelineSurface(
     val topPx = with(density) { top.toPx() }
     fun y(minute: Int): Dp = top + hour * (minute - base) / 60f
     fun px(minute: Int) = ((minute - base) * hourPx / 60).toInt().coerceAtLeast(0)
-    LaunchedEffect(focus) { if (focus != null) scroll.animateScrollTo(px(focus - LEAD_MINUTES)) }
-    LaunchedEffect(home) { if (home > 0) scroll.animateScrollTo(0) }
-    val away = scroll.value > hourPx * AWAY_HOURS
+    val glide = rememberGlide()
+    // A glide settles, never rushes: a long way jumps to a screen away first, then glides the rest.
+    suspend fun glideTo(target: Int) {
+        val far = scroll.viewportSize
+        if (far > 0 && abs(scroll.value - target) > far * 2) scroll.scrollTo(if (target > scroll.value) target - far else target + far)
+        scroll.animateScrollTo(target, glide)
+    }
+    LaunchedEffect(focus) { if (focus != null) glideTo(px(focus - LEAD_MINUTES)) }
+    LaunchedEffect(home) { if (home > 0) glideTo(0) }
+    // Scrolling changes the position every frame; only crossing the line is news, so only that recomposes.
+    val away by remember(hourPx) { derivedStateOf { scroll.value > hourPx * AWAY_HOURS } }
     LaunchedEffect(away) { onAway(away) }
     Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
         BoxWithConstraints(
@@ -76,11 +88,12 @@ fun TimelineSurface(
         ) {
             // The hour column fits its widest label at the phone's text size: never cut off, never wider than needed.
             val style = Role.Small.style
-            val widest = (fromHour until toHour).maxOfOrNull { measurer.measure(hourLabel(it), style).size.width } ?: 0
+            val labels = (fromHour until toHour).map(hourLabel)
+            val widest = remember(labels, style, density) { labels.maxOfOrNull { measurer.measure(it, style).size.width } ?: 0 }
             val gutter = max(Measure.Gutter, Space.L + with(density) { widest.toDp() } + Space.S)
             val area = maxWidth - gutter - Space.L
             for (h in fromHour until toHour) {
-                Txt(hourLabel(h), Role.Small, Modifier.offset(y = y(h * 60)).width(gutter).padding(start = Space.L, end = Space.S), lines = 1)
+                Txt(labels[h - fromHour], Role.Small, Modifier.offset(y = y(h * 60)).width(gutter).padding(start = Space.L, end = Space.S), lines = 1)
             }
             // The now-line runs behind the blocks: it never strikes through a title, and a block happening now shows the time
             // by its own fill. Its dot sits in front, at the edge of the hour column, so now is always findable.

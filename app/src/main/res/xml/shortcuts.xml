@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon: the app opens listening, or with the to-do list open. The words are Words.TALK and Words.TODO. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="talk" android:icon="@drawable/shortcut_talk" android:shortcutShortLabel="@string/talk">
+        <intent android:action="sched.app.TALK" android:targetPackage="sched.app" android:targetClass="sched.app.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="todo" android:icon="@drawable/shortcut_todo" android:shortcutShortLabel="@string/todo">
+        <intent android:action="sched.app.TODO" android:targetPackage="sched.app" android:targetClass="sched.app.MainActivity" />
+    </shortcut>
+</shortcuts>

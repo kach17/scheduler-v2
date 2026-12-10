@@ -22,8 +22,9 @@ if grep -rnE 'MaterialTheme\.|Color\(|clickable|pointerInput|LocalDate\.now|Loca
 fi
 echo "ok    screens use only the kit"
 
-# One Back rule, in one place: only the shell handles Back (DESIGN.md, Behaviour).
-if grep -rln "BackHandler" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/ui/Shell.kt$"; then
+# One Back rule, in one place: the kit's BackToClose handles Back, and only the shell uses it (DESIGN.md, Behaviour).
+if grep -rln "BackHandler" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/States.kt$" \
+    || grep -rln "BackToClose(" app/src/main/kotlin | grep -vE "^app/src/main/kotlin/sched/app/(kit/States|ui/Shell)\.kt$"; then
     echo "FAIL  Back is handled outside the shell"; exit 1
 fi
 echo "ok    one Back rule"
@@ -58,3 +59,10 @@ if grep -rn "Snackbar\|ModalBottomSheet\|Popup(\|DropdownMenu\|FloatingActionBut
     echo "FAIL  something is drawn over the day outside the top bar and the dock"; exit 1
 fi
 echo "ok    only the two containers come over the day"
+
+# Motion is read when drawing (DESIGN.md, Motion): fades, turns and shapes go through the kit's fade, turned and clipTo, and a
+# moving value is handed on as a way to read it, not read while composing.
+if grep -rnE '\.(alpha|rotate|scale)\(|(fill|level|progress) = [A-Za-z]+\.value\b|val [A-Za-z]+ = [A-Za-z]+\.value [<>]' app/src/main/kotlin; then
+    echo "FAIL  motion is read while composing; read it when drawing"; exit 1
+fi
+echo "ok    motion is read when drawing"

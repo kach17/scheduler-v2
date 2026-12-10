@@ -40,6 +40,12 @@ jobs:
           chmod +x gradlew
           ./gradlew :parser:checks :engine:checks :app:assembleDebug --no-daemon
 
+      # What Compose compares by identity (so cannot skip when equal): each kit or screen parameter it calls unstable, with a
+      # count. Expected: only the screen model and the kit's own lambdas. Informational; it never fails the build.
+      - name: Parameters Compose compares by identity
+        continue-on-error: true
+        run: grep -ho "unstable [a-zA-Z]*: [A-Za-z.<>?, ]*" app/build/compose/*-composables.txt | sort | uniq -c | sort -rn || echo "none"
+
       # Every state in SCREENS.md in light, dark and the largest font. A failure here does not hold back the APK.
       - name: Screenshots
         continue-on-error: true

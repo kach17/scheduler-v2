@@ -1,6 +1,5 @@
 package sched.app.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -17,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import kotlinx.coroutines.delay
 import sched.app.kit.Answers
+import sched.app.kit.BackToClose
 import sched.app.kit.CaptureFrame
 import sched.app.kit.Dock
 import sched.app.kit.DockMessage
@@ -34,6 +34,7 @@ import sched.app.kit.Space
 import sched.app.kit.Swap
 import sched.app.kit.ToDoButton
 import sched.app.kit.TopBar
+import sched.app.kit.TopPanel
 import sched.app.kit.Txt
 import sched.app.kit.TypingBar
 import sched.app.kit.ValueRow
@@ -49,10 +50,15 @@ import sched.engine.Dock as DockState
  * container shows, and which one is grown, comes from one table, [sched.engine.Zones].
  */
 @Composable
-fun Shell(screen: Screen) {
+fun Shell(screen: Screen) = Closes(screen) { Body(screen) }
+
+/** The one Back rule: it closes whatever is open; on the day itself, Back is the phone's own. */
+@Composable
+private fun Closes(screen: Screen, content: @Composable () -> Unit) = BackToClose(screen.mode != Mode.Day, screen.mode, screen::close, content)
+
+@Composable
+private fun Body(screen: Screen) {
     val z = screen.zones
-    // The one Back rule: it closes whatever is open. On the day itself, Back leaves the app.
-    BackHandler(enabled = screen.mode != Mode.Day) { screen.close() }
     when (z.layer) {
         Layer.SETTINGS -> return SettingsScreen(screen)
         Layer.FIRST_RUN -> return FirstRun(screen)
@@ -66,12 +72,19 @@ fun Shell(screen: Screen) {
     Frame(
         top = {
             TopBar(
-                model.title, model.status, Words.OPEN_MONTH, screen::openMonth,
+                model.title, model.status, screen.day.toEpochDay(), Words.OPEN_MONTH, screen::toggleMonth,
                 today = if (z.today) Words.TODAY else null, onToday = screen::backToToday,
-                todo = ToDoButton(todo.count, todo.warm, Words.todo(todo.count), screen::openToDo),
+                todo = ToDoButton(todo.count, todo.warm, Words.todo(todo.count), screen::toggleToDo),
                 settingsLabel = if (screen.needsSetup) Words.SETTINGS_SETUP else Words.SETTINGS, dot = screen.needsSetup, onSettings = screen::openSettings,
-                open = z.top != Top.REST,
-            ) {
+                open = z.top != Top.REST, monthOpen = z.top == Top.MONTH,
+            )
+        },
+        stepBack = z.stepBack,
+        onBodyTap = if (z.tapCloses) screen::close else null,
+        bottom = { DockArea(screen, standalone = false) },
+        // What the top bar grows into lies over the day, under the bar; the day stays where it is.
+        overlay = {
+            TopPanel(z.top != Top.REST, if (grown == Top.TODO) Words.TODO else Words.OPEN_MONTH) {
                 when (grown) {
                     Top.MONTH -> MonthPanelOf(screen)
                     Top.TODO -> ToDoList(screen, todo)
@@ -79,9 +92,6 @@ fun Shell(screen: Screen) {
                 }
             }
         },
-        stepBack = z.stepBack,
-        onBodyTap = if (z.tapCloses) screen::close else null,
-        bottom = { DockArea(screen, standalone = false) },
     ) { Days(screen) }
 }
 
@@ -91,8 +101,7 @@ fun Shell(screen: Screen) {
  * form grows from it as in the app.
  */
 @Composable
-fun Capture(screen: Screen, onDone: () -> Unit) {
-    BackHandler { if (screen.mode != Mode.Day) screen.close() else onDone() }
+fun Capture(screen: Screen, onDone: () -> Unit) = Closes(screen) {
     val l = screen.listening
     var started by remember { mutableStateOf(false) }
     if (l.active || l.busy || screen.mode != Mode.Day || screen.notice != null) started = true
@@ -159,7 +168,7 @@ private fun Mic(screen: Screen, large: Boolean = false) {
     val l = screen.listening
     val state = when { l.busy -> MicState.Busy; l.active -> MicState.Listening; else -> MicState.Idle }
     MicButton(
-        Words.TALK, Words.LET_GO_TO_CANCEL, state, l.level, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled,
+        Words.TALK, Words.LET_GO_TO_CANCEL, state, { l.level }, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled,
         large,
     )
 }

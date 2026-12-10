@@ -43,6 +43,13 @@ android {
     }
 }
 
+// The engine's screen data compares by value (compose-stability.conf), and every build writes what Compose can and cannot
+// skip to build/compose; CI prints any screen parameter still compared by identity.
+composeCompiler {
+    stabilityConfigurationFile.set(layout.projectDirectory.file("compose-stability.conf"))
+    reportsDestination.set(layout.buildDirectory.dir("compose"))
+}
+
 dependencies {
     // The only module the app may depend on. The parser is hidden behind the engine.
     implementation(project(":engine"))

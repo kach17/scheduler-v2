@@ -89,7 +89,7 @@ class Screenshots(private val state: String, private val look: String) {
                 s.screen.forms.toggleMore()
             },
             "typing" to { s -> s.usualDay(); s.screen.startTyping() },
-            "month" to { s -> s.usualDay(); s.screen.openMonth() },
+            "month" to { s -> s.usualDay(); s.screen.toggleMonth() },
             "settings" to { s -> s.screen.openSettings() },
             "settings-setup" to { s -> s.missing += Requirement.NOTIFICATIONS; s.screen.openSettings() },
             "capture" to { s -> s.usualDay(); s.screen.listenNow() },

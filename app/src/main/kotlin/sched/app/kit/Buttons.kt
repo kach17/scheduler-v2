@@ -13,9 +13,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,7 +45,7 @@ enum class Heft { Regular, Large }
 @Composable
 fun ActionButton(
     label: String, onClick: () -> Unit, tone: Tone = Tone.Quiet, modifier: Modifier = Modifier,
-    heft: Heft = Heft.Regular, glyph: Glyph? = null, busy: Boolean = false, fill: Float? = null, refused: Int = 0,
+    heft: Heft = Heft.Regular, glyph: Glyph? = null, busy: Boolean = false, fill: (() -> Float)? = null, refused: Int = 0,
     spoken: String? = null, index: Int = 0, count: Int = 1, source: MutableInteractionSource? = null,
 ) {
     val haptic = rememberHaptics()
@@ -65,7 +66,7 @@ fun ActionButton(
     ) {
         Box(
             Modifier.heightIn(min = if (heft == Heft.Large) Measure.ButtonLarge else Measure.Button).drawBehind {
-                val f = fill ?: 0f
+                val f = fill?.invoke() ?: 0f
                 if (f > 0f) drawRect(ink.copy(alpha = FILL), size = size.copy(width = size.width * f.coerceAtMost(1f)))
             },
             contentAlignment = Alignment.Center,
@@ -146,11 +147,24 @@ fun Actions(
 fun Answers(options: List<String>, onPick: (Int) -> Unit) =
     ButtonRow(options.take(3).mapIndexed { i, label -> Act(label, { onPick(i) }, if (i == 0) Tone.Main else Tone.Tonal) }, connected = true)
 
-/** An icon you can press, with its spoken label. */
+/**
+ * An icon you can press, with its spoken label. It presses like every button: a soft disc comes up behind it, its corners morph,
+ * the icon settles a little smaller, a light haptic. [filled]: the primary of its place (send), mic-sized, in the accent.
+ */
 @Composable
-fun GlyphButton(label: String, glyph: Glyph, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun GlyphButton(label: String, glyph: Glyph, onClick: () -> Unit, modifier: Modifier = Modifier, filled: Boolean = false) {
     val haptic = rememberHaptics()
-    IconButton({ haptic(Haptic.Tick); onClick() }, modifier.marksOrigin().semantics { contentDescription = label }) { GlyphIcon(glyph) }
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val settle by animateFloatAsState(if (pressed) PRESSED_SCALE else 1f, Motion.fastSpatial(), label = "iconScale")
+    val disc by animateColorAsState(if (filled) Ink.accent else if (pressed) Ink.block else Color.Transparent, Motion.effects(), label = "iconDisc")
+    Surface(
+        onClick = { haptic(if (filled) Haptic.Commit else Haptic.Tick); onClick() },
+        modifier = modifier.marksOrigin().size(if (filled) Measure.Mic else Measure.Touch).semantics { contentDescription = label },
+        shape = Corners.button(pressed), color = disc, contentColor = if (filled) Ink.onAccent else LocalContentColor.current, interactionSource = press,
+    ) {
+        Box(contentAlignment = Alignment.Center) { Box(Modifier.graphicsLayer { scaleX = settle; scaleY = settle }) { GlyphIcon(glyph) } }
+    }
 }
 
 /** How much a pressed button's label settles. */

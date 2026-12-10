@@ -11,6 +11,9 @@ sealed interface Destination {
     data object Home : Destination
     /** That item's day, with its form open. */
     data class Item(val id: Long, val at: Moment?) : Destination
+    /** The app icon's shortcuts (res/xml/shortcuts.xml): listening at once, or the to-do list open. */
+    data object Talk : Destination
+    data object ToDo : Destination
 }
 
 /**
@@ -29,6 +32,8 @@ object Open {
         when (to) {
             Destination.Home -> {}
             is Destination.Item -> { intent.putExtra(WHERE, "item").putExtra(ITEM, to.id); to.at?.let { intent.putExtra(AT, it.minutes) } }
+            Destination.Talk -> intent.setAction(TALK)
+            Destination.ToDo -> intent.setAction(TODO_LIST)
         }
         return PendingIntent.getActivity(context, code, intent, FLAGS)
     }
@@ -40,6 +45,10 @@ object Open {
     /** The capture screen was opened for the to-do list. */
     const val TODO = "todo"
 
+    /** The shortcuts' actions, as res/xml/shortcuts.xml names them. */
+    private const val TALK = "sched.app.TALK"
+    private const val TODO_LIST = "sched.app.TODO"
+
     /** A broadcast to one of the app's receivers. The `uri` makes each one distinct, so it can be replaced or cancelled. */
     fun broadcast(context: Context, receiver: Class<*>, uri: String, action: String? = null, extras: Intent.() -> Unit = {}): PendingIntent {
         val intent = Intent(context, receiver).setData(Uri.parse(uri)).apply { action?.let { setAction(it) } }.apply(extras)
@@ -48,6 +57,10 @@ object Open {
 
     /** Where an intent that opened the activity wants to go; it is read once, then cleared. */
     fun read(intent: Intent?): Destination {
+        when (intent?.action) {
+            TALK -> return Destination.Talk.also { intent.action = Intent.ACTION_MAIN }
+            TODO_LIST -> return Destination.ToDo.also { intent.action = Intent.ACTION_MAIN }
+        }
         val where = intent?.getStringExtra(WHERE) ?: return Destination.Home
         intent.removeExtra(WHERE)
         return when (where) {
