@@ -30,8 +30,8 @@ val DIALOG_WORDS = DialogWords(done = Words.OK, next = Words.STEP_NEXT, back = W
  */
 @Composable
 fun Rows(
-    label: String?, rows: List<RowModel>, clock24: Boolean, onEffect: (Effect) -> Unit, leading: (@Composable (Shape) -> Unit)? = null,
-    busy: String? = null,
+    label: String?, rows: List<RowModel>, clock24: Boolean, onEffect: (Effect) -> Unit, busy: String? = null,
+    leading: (@Composable (Shape) -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf<RowModel?>(null) }
     fun picked(row: RowModel, p: Picked) { open = null; onEffect(row.pick(p)) }

@@ -45,3 +45,9 @@ if grep -rln "performHapticFeedback" app/src/main/kotlin | grep -v "^app/src/mai
     echo "FAIL  something vibrates outside the haptic vocabulary"; exit 1
 fi
 echo "ok    one haptic vocabulary"
+
+# A trailing block reaches the parameter it was written for: the last one, and a function.
+if ! python3 tools/lambdas.py app/src; then
+    echo "FAIL  a trailing block lands on a parameter that is not a function"; exit 1
+fi
+echo "ok    trailing blocks reach a function parameter"
