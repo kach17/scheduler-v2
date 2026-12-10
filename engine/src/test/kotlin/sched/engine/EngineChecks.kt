@@ -138,7 +138,7 @@ fun main() {
 
     check("question: it expires after two minutes, so a late answer is new input") {
         val s = Session()
-        eq(brief(s.say("remind me to call mom")), "ask When?")
+        eq(brief(s.say("remind me to call mom")), "ask When? [Today 08:15/Today 18:00/Tomorrow 09:00]", "ready answers: free times that fit, one tap")
         s.now = START.plusMinutes(3)
         eq(brief(s.say("at 5pm")), "ask What is it?") // new input: a task at 5pm with no title yet
         eq(brief(s.say("call dad")), "day 12-07 | Added, Call dad [Undo]")
@@ -284,18 +284,46 @@ fun main() {
         eq(s.engine.attention().total, 3)
     }
 
-    check("plan: one ring at the lead time, nags until answered, quiet hours wait, then nothing") {
+    check("plan: an appointment rings ahead and as it starts, never after; a reminder rings again until answered; sleep hours wait") {
         val s = Session()
         s.say("dentist appointment today at 3pm")
         s.say("remind me to lock the door at 11pm")
         fun rings() = s.engine.reconcile().alarms.joinToString(" ") { "${it.title.take(4)}@${it.at.time}#${it.nag}" }
-        eq(rings(), "Dent@14:45#0 Dent@14:55#1 Dent@15:05#2 Dent@15:15#3 Lock@07:00#0 Lock@07:00#1 Lock@07:00#2 Lock@07:00#3")
+        eq(rings(), "Dent@14:45#0 Dent@15:00#1 Lock@07:00#0 Lock@07:10#1 Lock@07:20#2 Lock@07:30#3")
         s.now = START.withHour(14).withMinute(50)
-        eq(rings().substringBefore(" Lock"), "Dent@14:55#1 Dent@15:05#2 Dent@15:15#3")
+        eq(rings().substringBefore(" Lock"), "Dent@15:00#1", "after the heads-up, once more as it starts, and nothing after")
         s.say("done with dentist")
-        eq(rings().contains("Dent"), false, "done stops the nags")
+        eq(rings().contains("Dent"), false, "done stops it")
         s.send(Input.Run("c1", Configure(Setting.RING_AGAIN, false)))
         eq(rings(), "Lock@07:00#0")
+    }
+
+    check("messages stay long enough to read: longer with a button, and longer for a long line") {
+        eq(Notice("Done, Gym").seconds, 6)
+        eq(Notice("Done, Gym", Button.Undo(1)).seconds, 10)
+        eq(Notice("Added, Dentist", Button.Undo(1), "Added, Dentist appointment, Thu 17 Dec 15:00, overlaps Lunch with Sam, rings at 14:45").seconds, 12, "14 words: two seconds more")
+    }
+
+    check("full day: said once, as the last free time is taken") {
+        val s = Session()
+        s.now = START.withHour(21)
+        eq(brief(s.say("read at 10pm")), "day 12-07 | Added, Read [Undo]", "there is still time before it")
+        eq(brief(s.say("walk at 9:20pm")), "day 12-07 | Added, Walk, today is now full [Undo]", "no room left today for anything of the usual length")
+        eq(brief(s.say("stretch at 10:40pm")), "day 12-07 | Added, Stretch [Undo]", "said once: it was already full")
+    }
+
+    check("rings: the words fit what rings: ahead, now, or time to start; only what can be finished has Done") {
+        val s = Session()
+        s.say("dentist appointment today at 3pm"); s.say("pay rent at 10am"); s.say("remind me to take pills at 9am")
+        fun ring(title: String) = s.engine.snapshot.items.values.first { it.title.startsWith(title) }.let { s.engine.ring(it.id, null)!! }
+        s.now = START.withHour(14).withMinute(45)
+        eq(ring("Dentist").heading to ring("Dentist").finishable, "Dentist appointment in 15 min" to false)
+        s.now = START.withHour(15)
+        eq(ring("Dentist").heading, "Dentist appointment, now")
+        s.now = START.withHour(10)
+        eq(ring("Pay").heading to ring("Pay").finishable, "Time to start: Pay rent" to true)
+        s.now = START.withHour(9)
+        eq(ring("Take").heading, "Take pills")
     }
 
     check("plan: what to set and cancel follows from the previous plan; keys are stable") {
@@ -328,6 +356,11 @@ fun main() {
         s.say("gym today at 6pm"); s.say("read today at 9pm")
         val g = s.engine.reconcile().widget
         eq(g.lead to g.after.map { it.item.title }, "18:00  Gym" to listOf("Read"), "each thing once: the next with its time, then what follows")
+        eq(s.engine.reconcile().wake.time.toString(), "18:00", "the widget is told to look again when its line would change")
+        s.now = START.withHour(18).withMinute(10)
+        eq(s.engine.reconcile().widget.lead to s.engine.reconcile().wake.time.toString(), "Gym until 18:30" to "18:30")
+        s.now = START.withHour(22)
+        eq(s.engine.reconcile().wake, Moment.startOf(START.toLocalDate().plusDays(1)), "with nothing left, when the day turns")
     }
 
     check("snooze: rings again after the snooze length, from a ringing reminder; undoable") {
@@ -412,8 +445,8 @@ fun main() {
         s.say("gym every day at 9am"); s.say("dentist appointment on december 20 at 3pm"); s.say("I need to call the bank")
         val month = s.engine.month(YearMonth.of(2026, 12))
         eq(month[LocalDate.of(2026, 12, 20)], 2); eq(month[LocalDate.of(2026, 12, 6)], null); eq(month.size, 25)
-        eq(s.engine.freeSlots(LocalDate.of(2026, 12, 20), 60).map { "${it.start.time}-${it.end.time}" }, listOf("07:00-09:00", "09:30-15:00", "16:00-23:00"))
-        eq(s.engine.freeSlots(START.toLocalDate(), 60).first().start.time, LocalTime.of(8, 0))
+        eq(s.engine.freeSlots(LocalDate.of(2026, 12, 20), 60).map { "${it.start.time}-${it.end.time}" }, listOf("07:00-08:50", "09:40-14:50", "16:10-23:00"), "10 minutes kept free around what is planned")
+        eq(s.engine.freeSlots(START.toLocalDate(), 60).first().start.time, LocalTime.of(9, 40), "never sooner than 15 minutes from now, and clear of the gym")
         eq(s.engine.search("den").map { it.title }, listOf("Dentist appointment")); eq(s.engine.search("").size, 0)
     }
 
@@ -533,7 +566,9 @@ fun main() {
         val s = Session()
         val today = START.toLocalDate()
         eq(s.engine.dayModel(today).title, "Mon 7 Dec", "today's title is the date: \"Today\" says nothing")
-        eq(brief(s.say("swim tomorrow at 7am")), "day 12-08 | Added, Swim [Undo]", "the screen turns to it and it pulses there")
+        val swim = s.say("swim tomorrow at 7am")
+        eq(brief(swim), "day 12-08 | Added, Swim [Undo]", "the screen turns to it and it pulses there")
+        eq(swim.notice?.full, "Added, Swim, Tomorrow 07:00", "a surface that shows no day has the whole line")
         eq(s.say("dentist tomorrow at 3pm", Source.VOICE).spoken, "Added, Dentist, Tomorrow 15:00", "spoken, it says everything")
         eq(s.engine.dayModel(today.plusDays(1)).let { it.title to it.status }, "Tomorrow" to "First: Swim at 07:00")
         val r = s.say("what's on tomorrow").focus as Focus.Reading
@@ -554,6 +589,33 @@ fun main() {
         eq(todo().earlier, emptyList<ToDoRow>(), "the step moves it back onto the day"); eq(todo().warm, false)
         eq(s.engine.dayModel(START.toLocalDate()).blocks.map { it.title }, listOf("Call mom"))
         eq(s.engine.reconcile().widget.let { it.todo to it.warm }, 2 to false, "the widget shows the same count")
+    }
+
+    check("to do: a thing moved on again and again is asked about, not moved again; a pile gets one step") {
+        val s = Session()
+        s.say("call mom at 9am"); s.say("water plants at 10am"); s.say("email Sam at 11am")
+        s.now = START.withHour(12)
+        fun todo() = s.engine.toDo()
+        eq(todo().earlier.size, 3); eq(todo().all?.label, "Move all to tomorrow", "three in Earlier: one step for the pile")
+        s.engine.handle(Input.Run("all", todo().all!!.command))
+        eq(todo().earlier.size, 0, "all moved, as one change")
+        eq(s.engine.dayModel(START.toLocalDate().plusDays(1)).blocks.map { it.title to it.time.take(5) }, listOf("Call mom" to "09:00", "Water plants" to "10:00", "Email Sam" to "11:00"))
+        // Call mom keeps slipping: after three moves the step asks instead.
+        val mom = s.engine.snapshot.items.values.first { it.title == "Call mom" }
+        s.now = START.plusDays(1).withHour(12)
+        fun mine() = todo().earlier.first { it.title == "Call mom" }
+        repeat(2) {
+            s.engine.handle(Input.Run("m$it", mine().step!!.command))
+            // Let it slip again: the clock passes its new time.
+            val at = s.engine.snapshot.items[mom.id]!!.start!!
+            s.now = at.date.atTime(at.time).plusMinutes(31)
+        }
+        eq(s.engine.snapshot.items[mom.id]!!.moves, 3, "each move on is counted")
+        eq(mine().step?.label, "Decide")
+        val asked = s.engine.handle(Input.Run("settle", mine().step!!.command))
+        eq((asked.focus as Focus.Asking).question, "Moved 3 times. Tomorrow, or let it go?")
+        eq((asked.focus as Focus.Asking).options, listOf("Tomorrow", "Let it go"))
+        eq(brief(s.engine.handle(Input.Pick("p", 1))).substringAfter("| ").substringBefore(","), "Deleted", "let it go removes it, with Undo")
     }
 
     check("screens: the form starts small, says its defaults, and every state has at most three buttons and one primary") {
@@ -603,7 +665,7 @@ fun main() {
         val s = Session()
         val all = s.engine.settingsModel()
         eq(all.groups.map { it.label }, listOf("Your day", "The app", "Your data"))
-        eq(all.groups.flatMap { it.rows }.map { it.label }, listOf("Sleep hours", "Heads-up", "Ring again", "Spoken replies", "Save a copy", "Restore a copy"))
+        eq(all.groups.flatMap { it.rows }.map { it.label }, listOf("Sleep hours", "Heads-up", "Ring again", "Spoken replies", "Theme", "Save a copy", "Restore a copy"))
         eq(all.groups[0].rows[0].value, "23:00 – 07:00")
         eq((all.groups[0].rows[0].picker as Picker.Times).gap, 8 * 60, "wake-up starts eight hours after bedtime")
         s.unmet = setOf(Requirement.NOTIFICATIONS)

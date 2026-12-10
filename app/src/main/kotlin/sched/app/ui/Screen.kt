@@ -32,6 +32,7 @@ import sched.engine.Step
 import sched.engine.ToDoModel
 import sched.engine.Requirement
 import sched.engine.RequirementStatus
+import sched.engine.Setting
 import sched.engine.SettingsModel
 import sched.engine.Target
 import sched.engine.Undo
@@ -45,7 +46,7 @@ import java.time.YearMonth
  * The screen's state, made from the engine's replies. It decides nothing about meaning: it sends input to the engine, keeps
  * the one [Mode] the app is in (UX rule 1), and hands each screen its model. The zone table says what each part shows.
  */
-class Screen(val engine: Engine, private val platform: Platform) {
+class Screen(val engine: Engine, private val platform: Platform, private val capture: Boolean = false) {
     val listening = Listening(platform) { input ->
         leaveListening()
         if (input is Input.Fault) refused++
@@ -53,13 +54,12 @@ class Screen(val engine: Engine, private val platform: Platform) {
     }
     val forms = FormHolder()
 
-    var mode by mutableStateOf<Mode>(if (platform.flag(FIRST_RUN_DONE)) Mode.Day else Mode.FirstRun); private set
+    // The capture screen is only the dock: it never shows the permission screen; the mic asks for what it needs when pressed.
+    var mode by mutableStateOf<Mode>(if (capture || platform.flag(FIRST_RUN_DONE)) Mode.Day else Mode.FirstRun); private set
     var day by mutableStateOf(engine.today()); private set
     var notice by mutableStateOf<Notice?>(null); private set
     /** Bumped for each new notice, so the same words twice still restart its timer. */
     var noticeCount by mutableIntStateOf(0); private set
-    /** The last change stays undoable, from a small row, until the next change (decision 1). */
-    var lastUndo by mutableStateOf<Button.Undo?>(null); private set
     var highlight by mutableStateOf<Long?>(null); private set
     /** The hold label stays in the dock until the first successful add (decision 12). */
     var learned by mutableStateOf(platform.flag(LEARNED)); private set
@@ -82,7 +82,9 @@ class Screen(val engine: Engine, private val platform: Platform) {
     val zones: Zones get() = Zones.of(mode, day != today || scrolledAway)
 
     fun changed() { version++ }
-    fun resumed() { fixing = null; resumes++; version++ }
+    fun resumed() { fixing = null; away = false; resumes++; version++ }
+    /** The app is in the background: a message's time does not run while it cannot be read. */
+    var away by mutableStateOf(false); private set
 
     // ---------------------------------------------------------------- what each screen draws
 
@@ -179,10 +181,10 @@ class Screen(val engine: Engine, private val platform: Platform) {
 
     fun micCancelled() { listening.cancel(); leaveListening() }
 
-    /** From the widget's mic: listen as a tap does, so it stops by itself at the end of the sentence. */
+    /** The capture screen opening: listen as a tap does, so it stops by itself at the end of the sentence. */
     fun listenNow() = micPressed()
 
-    fun pause() { listening.cancel(); leaveListening() }
+    fun pause() { listening.cancel(); leaveListening(); away = true }
 
     private fun leaveListening() { (mode as? Mode.Listening)?.let { mode = it.over } }
 
@@ -194,10 +196,10 @@ class Screen(val engine: Engine, private val platform: Platform) {
     fun showDay(d: LocalDate) { if (d != day) { day = d; scrolledAway = false } }
     fun scrolled(away: Boolean) { if (away != scrolledAway) scrolledAway = away }
     fun clearHighlight() { highlight = null }
-    /** A reminder rang while the app is open: its block pulses and the dock says it, with Done. */
+    /** A reminder rang while the app is open: its block pulses and the dock says it, with Done when it can be finished. */
     fun rang(ring: Ring) {
         highlight = ring.item
-        local(Words.ringing(ring.title), Button.Done(Target.Id(ring.item, ring.at)))
+        local(ring.heading, Button.Done(Target.Id(ring.item, ring.at)).takeIf { ring.finishable })
     }
     fun openMonth() { mode = Mode.Month }
     fun openSettings() { mode = Mode.Settings }
@@ -269,27 +271,46 @@ class Screen(val engine: Engine, private val platform: Platform) {
     private fun show(r: Reply) {
         (r.focus as? Focus.Day)?.let { day = it.date }
         mode = mode.after(r)
+        // A change's Undo lasts as long as its message: when the fill has drained, the button goes. Saying or typing "undo"
+        // still takes the last change back at any time.
         r.notice?.let { n ->
-            local(n.text, n.button)
-            when (val b = n.button) {
-                is Button.Undo -> {
-                    lastUndo = b
-                    if (!learned) { learned = true; platform.setFlag(LEARNED) }
-                }
-                else -> if (n.text == Words.UNDONE) lastUndo = null
-            }
+            // The capture screen shows no day, so it says the whole line; the app says what is not already in view.
+            local(if (capture) n.full else n.text, n.button, spoken = r.spoken != null && engine.settings()[Setting.SPOKEN])
+            if (n.button is Button.Undo && !learned) { learned = true; platform.setFlag(LEARNED) }
         }
         highlight = r.highlight ?: highlight
     }
 
-    /** The notice has had its time. Its Undo, if any, stays as the small row. */
+    /** The notice has had its time, and its button goes with it. */
     fun noticeGone(count: Int) { if (count == noticeCount) notice = null }
 
-    private fun local(text: String, button: Button? = null) { notice = Notice(text, button); noticeCount++ }
+    private fun local(text: String, button: Button? = null, spoken: Boolean = false) {
+        notice = Notice(text, button); noticeCount++; noticeSpoken = spoken
+    }
+
+    /** The last notice is also being said aloud: its time starts once the words have been spoken. */
+    private var noticeSpoken = false
+
+    /**
+     * How long the message stays (DESIGN.md, timing): its own time (longer with a button and for a long line), plus the time to
+     * say it when it is spoken, stretched to the phone's own accessibility setting for time to act.
+     */
+    fun messageMillis(n: Notice): Int {
+        val speaking = if (noticeSpoken) n.full.split(' ').size * SPOKEN_WORD_MS else 0
+        return platform.readTime(n.seconds * 1000 + speaking, n.button != null)
+    }
+
+    /** Dark, from the Theme setting; System follows the phone. */
+    fun dark(system: Boolean): Boolean {
+        version
+        return when (engine.settings()[Setting.THEME]) { Words.THEME_DARK -> true; Words.THEME_LIGHT -> false; else -> system }
+    }
 
     private companion object {
         const val LEARNED = "learned"
         const val FIRST_RUN_DONE = "firstRunDone"
         const val HINTED_FINISH = "hintedFinish"
+        /** Roughly how long a spoken word takes. */
+        const val SPOKEN_WORD_MS = 400
     }
 }

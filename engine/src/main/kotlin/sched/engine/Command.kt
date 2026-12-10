@@ -4,6 +4,7 @@ import sched.parser.DayPart
 import sched.parser.When
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 
 /** What travels with every command. */
 data class Context(
@@ -183,8 +184,10 @@ internal fun Snapshot.mark(occ: Occurrence, edit: (Marks) -> Marks): Change {
 }
 
 /** Moves one occurrence: the item itself when it does not repeat, else only this date of the series. */
-internal fun Snapshot.moveOne(occ: Occurrence, to: Moment): Change =
-    if (occ.item.repeat == null) Change(occ.item, occ.item.copy(start = to, part = null)) else mark(occ) { it.copy(movedTo = to) }
+/** One occurrence to `to`. [counted]: it was moved on (not corrected or snoozed), which a single item remembers. */
+internal fun Snapshot.moveOne(occ: Occurrence, to: Moment, counted: Boolean = false): Change =
+    if (occ.item.repeat == null) Change(occ.item, occ.item.copy(start = to, part = null, moves = occ.item.moves + if (counted) 1 else 0))
+    else mark(occ) { it.copy(movedTo = to) }
 
 /** Where a series starts once one of its occurrences has moved to `to`: all of it moves by the same amount. */
 internal fun seriesStart(occ: Occurrence, to: Moment): Moment = occ.item.start!! + (to - occ.start!!)
@@ -194,6 +197,31 @@ internal fun firstOverlap(span: Span, id: Long, among: List<Occurrence>): Occurr
     among.firstOrNull { it.id != id && it.open && it.item.kind.blocksTime && it.span!!.overlaps(span) }
 
 // ---------------------------------------------------------------- placing flexible tasks
+
+/**
+ * Up to three ready answers to "When?", so one tap can answer it: free times that fit, by the placement rule. For today: the
+ * nearest, the evening, and tomorrow morning, each with its day ("Today 11:15"). For a day already named in the question:
+ * its morning, afternoon and evening, as times only (the question says the day).
+ */
+internal fun suggestions(s: Snapshot, c: Context, day: LocalDate?, minutes: Int): List<Pair<String, When>> {
+    fun first(d: LocalDate, from: LocalTime) = Views.free(s, c, d, from).firstOrNull { it.minutes >= minutes }?.start
+    val out = ArrayList<Pair<String, When>>()
+    fun add(m: Moment?, withDay: Boolean) {
+        if (m != null && out.none { it.second == When(m.date, m.time) }) out += (if (withDay) Words.at(m, c) else Words.time(m.time, c)) to When(m.date, m.time)
+    }
+    if (day == null || day == c.today) {
+        add(first(c.today, LocalTime.MIDNIGHT), true)
+        add(first(c.today, EVENING), true)
+        add(first(c.today.plusDays(1), MORNING), true)
+    } else {
+        listOf(MORNING, AFTERNOON, EVENING).forEach { add(first(day, it), false) }
+    }
+    return out.take(3)
+}
+
+private val MORNING = LocalTime.of(9, 0)
+private val AFTERNOON = LocalTime.of(14, 0)
+private val EVENING = LocalTime.of(18, 0)
 
 /**
  * Where a task with no time goes on `day`: the first free stretch long enough, inside the part of the day if one was said.

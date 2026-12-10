@@ -31,6 +31,15 @@
             </intent-filter>
         </activity>
 
+        <!-- The widget's mic: its own task, never in recents, gone once left. -->
+        <activity
+            android:name=".CaptureActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/CaptureTheme" />
+
         <receiver android:name=".WidgetProvider" android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

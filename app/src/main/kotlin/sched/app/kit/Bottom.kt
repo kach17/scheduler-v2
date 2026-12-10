@@ -19,7 +19,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -85,6 +90,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.graphics.shapes.Morph
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import sched.engine.Look
 
 /*
@@ -93,28 +99,31 @@ import sched.engine.Look
  * bottom edge (a question, an answer, the form). Typing opens the bar into a field. Nothing else is ever drawn at the bottom.
  */
 
-/** A message the dock is showing: one line or two, at most one button, and how long it stays. `key` restarts its time. */
-data class DockMessage(val text: String, val button: String?, val seconds: Int, val key: Int, val onButton: () -> Unit)
+/** A message the dock is showing: one line or two, at most one button, and how long it stays. A new `key` restarts its time. */
+data class DockMessage(val text: String, val button: String?, val millis: Int, val key: Any, val onButton: () -> Unit)
 
 /**
  * The dock at rest or listening: the mic, large and centred (the main action, in reach of either hand), the keyboard beside
  * it, and one centred line above them. Who speaks on the line, in order: the words being heard (the latest stay in view); the
- * app's message with its one timed button; the last change's Undo; the hold label until the first add. The keyboard gives way
- * while the dock listens, and the mic stays exactly centred.
+ * app's message with its one timed button (the button goes when its fill has drained); the hold label until the first add. The keyboard gives way
+ * while the dock listens, and the mic stays exactly centred. [standalone]: on the capture screen it is its own surface, the
+ * dock's overlay tone with a shadow, square against the bottom edge.
  */
 @Composable
 fun Dock(
-    heard: String?, message: DockMessage?, hint: String?, undo: String?, onUndo: () -> Unit,
-    typeLabel: String, onType: () -> Unit, mic: @Composable () -> Unit,
-) = Column(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.S), horizontalAlignment = Alignment.CenterHorizontally) {
-    val says = when { heard != null -> 0; message != null -> 1; undo != null -> 2; hint != null -> 3; else -> 4 }
+    heard: String?, message: DockMessage?, hint: String?,
+    typeLabel: String, onType: () -> Unit, mic: @Composable () -> Unit, standalone: Boolean = false,
+) = Surface(
+    Modifier.fillMaxWidth(), shape = Corners.sheet, color = if (standalone) Ink.overlay else Color.Transparent,
+    shadowElevation = if (standalone) Measure.Lift else 0.dp,
+) { Column(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.S), horizontalAlignment = Alignment.CenterHorizontally) {
+    val says = when { heard != null -> 0; message != null -> 1; hint != null -> 2; else -> 3 }
     Swap(says) { who ->
         Box(Modifier.heightIn(min = Measure.Touch), contentAlignment = Alignment.Center) {
             when (who) {
                 0 -> Txt(heard.orEmpty(), Role.Body, latest = true)
                 1 -> if (message != null) MessageLine(message)
-                2 -> if (undo != null) ActionButton(undo, onUndo, Tone.Plain)
-                3 -> if (hint != null) Txt(hint, Role.Label, lines = 1)
+                2 -> if (hint != null) Txt(hint, Role.Label, lines = 1)
                 else -> {}
             }
         }
@@ -125,13 +134,23 @@ fun Dock(
         mic()
         Box(Modifier.size(Measure.Touch))
     }
-}
+} }
+
+/**
+ * The capture screen's frame: the home screen shows through, the dock (or what it grows into) sits at the bottom edge, and a
+ * tap anywhere else closes it.
+ */
+@Composable
+fun CaptureFrame(onOutside: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+    Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onOutside)) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding(), content = content)
+    }
 
 /** A message: its line (two at most, announced politely) and its one timed button. The dock and settings say it the same way. */
 @Composable
 private fun MessageLine(message: DockMessage) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
     Txt(message.text, Role.Body, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite }, lines = 2)
-    if (message.button != null) TimedButton(message.button, message.seconds, message.key, message.onButton)
+    if (message.button != null) TimedButton(message.button, message.millis, message.key, message.onButton)
 }
 
 /**
@@ -159,15 +178,12 @@ fun TypingBar(value: String, onValue: (String) -> Unit, hint: String, sendLabel:
         }
     }
 
-/**
- * A screen with no dock (settings) still answers in the same place and the same way: the message with its timed button, or
- * the last change's Undo, centred at the foot. Nothing when there is neither.
- */
+/** A screen with no dock (settings) still answers in the same way: the message with its timed button, centred at the foot. */
 @Composable
-fun MessageBar(message: DockMessage?, undo: String?, onUndo: () -> Unit) =
-    Appear(message != null || undo != null) {
+fun MessageBar(message: DockMessage?) =
+    Appear(message != null) {
         Box(Modifier.fillMaxWidth().heightIn(min = Measure.Touch).padding(horizontal = Space.L, vertical = Space.S), contentAlignment = Alignment.Center) {
-            if (message != null) MessageLine(message) else if (undo != null) ActionButton(undo, onUndo, Tone.Plain)
+            if (message != null) MessageLine(message)
         }
     }
 
@@ -190,9 +206,9 @@ private fun Bar(end: @Composable () -> Unit, content: @Composable RowScope.() ->
  * time is drawn the same way as every other progress.
  */
 @Composable
-fun TimedButton(label: String, seconds: Int, key: Int, onClick: () -> Unit) {
+fun TimedButton(label: String, millis: Int, key: Any, onClick: () -> Unit) {
     val left = remember { Animatable(1f) }
-    LaunchedEffect(key) { left.snapTo(1f); left.animateTo(0f, tween(seconds * 1000, easing = LinearEasing)) }
+    LaunchedEffect(key) { left.snapTo(1f); left.animateTo(0f, tween(millis, easing = LinearEasing)) }
     ActionButton(label, onClick, Tone.Tonal, fill = left.value)
 }
 
@@ -267,6 +283,9 @@ fun MicButton(
         when { away -> Ink.block; state == MicState.Idle -> Ink.accent; else -> Ink.accentSoft }, Motion.effects(), label = "micColor",
     )
     val ink = when { away -> Ink.main; state == MicState.Idle -> Ink.onAccent; else -> Ink.onAccentSoft }
+    // Busy shows only if interpreting takes noticeable time: a quick result never flashes the indicator.
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(state) { slow = false; if (state == MicState.Busy) { delay(BUSY_AFTER_MS); slow = true } }
     Box(
         Modifier.marksOrigin().size(size).shake(refused).alpha(look.fade).clip(MorphShape(morph, amount)).background(container)
             .semantics { contentDescription = if (away) cancelLabel else label; role = SemanticsRole.Button; onClick(null) { tap(); true } }
@@ -295,11 +314,14 @@ fun MicButton(
     ) {
         when {
             away -> GlyphIcon(Glyph.CLOSE, ink)
-            state == MicState.Busy -> Busy(ink)
+            state == MicState.Busy && slow -> Busy(ink)
             else -> GlyphIcon(Glyph.MIC, ink)
         }
     }
 }
+
+/** Busy shows after this long, and not before. */
+private const val BUSY_AFTER_MS = 300L
 
 /** How far toward the cookie the mic moves as soon as it listens, before any voice. */
 private const val LISTENING_SHAPE = 0.2f

@@ -16,8 +16,9 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * Brings the phone in line with the engine's plan: sets and cancels alarms, and after a restart lists what was missed.
- * It saves which alarms it set, so it knows what to cancel even after the process was killed.
+ * Brings the phone in line with the engine's plan: sets and cancels alarms, refreshes the widget, sets one wake for when the
+ * widget would next say something else, and after a restart lists what was missed. It saves which alarms it set, so it knows
+ * what to cancel even after the process was killed. The wake comes back here, through the same plan: nothing polls.
  */
 class Phone(private val context: Context, private val engine: Engine) {
     private val prefs = context.getSharedPreferences("phone", Context.MODE_PRIVATE)
@@ -40,6 +41,7 @@ class Phone(private val context: Context, private val engine: Engine) {
         changes.cancel.forEach { alarms.cancel(ring(it, null)) }
         changes.set.forEach { set(it) }
         Widgets.refresh(context, plan.widget, force = fresh)
+        at(plan.wake, wake())
         if (booted && plan.missed.isNotEmpty()) Notifications.missed(context, plan.missed.map { engine.line(it, withDay = true) })
         prefs.edit()
             .putStringSet(HELD, plan.alarms.map { "${it.key}=${it.at.minutes}" }.toSet())
@@ -47,10 +49,12 @@ class Phone(private val context: Context, private val engine: Engine) {
             .apply()
     }
 
-    private fun set(a: Alarm) {
+    private fun set(a: Alarm) = at(a.at, ring(a.key, a))
+
+    /** One alarm at a wall-clock moment, exact when the phone allows it. */
+    private fun at(m: Moment, pi: PendingIntent) {
         // A wall-clock time that does not exist on a daylight-saving day resolves to the next valid minute.
-        val millis = a.at.date.atTime(a.at.time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val pi = ring(a.key, a)
+        val millis = m.date.atTime(m.time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         try {
             if (alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi)
             else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi)
@@ -58,6 +62,9 @@ class Phone(private val context: Context, private val engine: Engine) {
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi)
         }
     }
+
+    /** The one wake: always the same PendingIntent, so setting it again replaces the last one. */
+    private fun wake(): PendingIntent = Open.broadcast(context, SystemReceiver::class.java, "sched://wake", SystemReceiver.WAKE) {}
 
     /** The same key always gives the same PendingIntent, so it can be cancelled later without the alarm itself. */
     private fun ring(key: String, a: Alarm?): PendingIntent = Open.broadcast(context, AlarmReceiver::class.java, "sched://ring/$key") {

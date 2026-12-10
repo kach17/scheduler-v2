@@ -18,7 +18,10 @@ data class Create(val draft: Draft, val accepted: Set<String> = emptySet()) : Co
         val d = draft
         if (d.title.isBlank()) return Resolution.NeedInfo(TitleSlot(), this)
         val time = d.at.time
-        if (time == null && (d.kind.needsTime || d.repeat != null)) return Resolution.NeedInfo(WhenSlot(Words.askWhen(d.at.date, c)), this)
+        if (time == null && (d.kind.needsTime || d.repeat != null)) {
+            val ready = suggestions(s, c, d.at.date, d.minutes ?: d.kind.defaultMinutes)
+            return Resolution.NeedInfo(WhenSlot(Words.askWhen(d.at.date, c), ready), this)
+        }
         val length = d.minutes ?: d.kind.defaultMinutes
         val start: Moment? = when {
             time != null && d.repeat != null -> Moment.of(d.repeat.first(d.at.date ?: c.today, time, c.now), time)
@@ -52,9 +55,18 @@ private fun add(s: Snapshot, c: Context, accepted: Set<String>, accept: (String)
     val (item, invalid) = buildItem { make(id) }
     if (item == null) return invalid!!
     val changes = listOf(Change(null, item))
-    return settle(s, c, changes, accepted, accept) { notes ->
+    return settle(s, c, changes, accepted, accept) { checked ->
+        // Said once, plainly, as it happens: the rest of today has no room left for anything of the usual length.
+        val notes = if (fills(s, c, item)) checked + Words.FULL_DAY else checked
         Resolution.Apply(changes, Words.added(item, notes, c), item.start?.date ?: c.today, id, seq = id, created = true, seen = item.start?.let { Words.added(item, notes, c, seen = true) })
     }
+}
+
+/** Today had room for a task of the usual length before `item`, and has none with it. */
+private fun fills(s: Snapshot, c: Context, item: Item): Boolean {
+    if (item.start?.date != c.today || !item.kind.blocksTime) return false
+    fun room(snap: Snapshot) = Views.freeSlots(snap, c, c.today, Kind.TASK.defaultMinutes).isNotEmpty()
+    return room(s) && !room(s.copy(items = s.items + (item.id to item)))
 }
 
 /** Appointments ring the lead time ahead unless one was set; other kinds ring at their time. */
@@ -120,7 +132,7 @@ data class Move(
         val item = occ.item
         val old = occ.start
         val m = motion
-        if (m is Motion.To && m.at.isEmpty) return@withTarget Resolution.NeedInfo(WhenSlot(Words.askMoveTo(item.title)), this)
+        if (m is Motion.To && m.at.isEmpty) return@withTarget Resolution.NeedInfo(WhenSlot(Words.askMoveTo(item.title), suggestions(s, c, null, item.length)), this)
         val to: Moment = when (m) {
             is Motion.By -> (old ?: return@withTarget Resolution.Fail(Failure.INVALID, Words.noTime(item.title))) + m.minutes
             is Motion.To -> {
@@ -136,7 +148,7 @@ data class Move(
         }
         val sc = if (correction) Scope.ALL
             else scopeOf(item, scope, dated || (m is Motion.To && m.at.date != null)) ?: return@withTarget Resolution.NeedInfo(ChoiceSlot.scope(), this)
-        val change = if (sc == Scope.ONE || item.repeat == null || old == null) s.moveOne(occ, to) else Change(item, item.copy(start = seriesStart(occ, to)))
+        val change = if (sc == Scope.ONE || item.repeat == null || old == null) s.moveOne(occ, to, counted = !correction) else Change(item, item.copy(start = seriesStart(occ, to)))
         settle(s, c, listOf(change), accepted, { copy(accepted = accepted + it) }) { notes ->
             Resolution.Apply(listOf(change), Words.moved(item.title, to, notes, c), to.date, item.id, seen = Words.moved(item.title, to, notes, c, seen = true))
         }
@@ -243,4 +255,36 @@ data class Import(val text: String) : Command {
 
 data class Unknown(val text: String) : Command {
     override fun resolve(s: Snapshot, c: Context) = Resolution.Fail(Failure.NOT_UNDERSTOOD)
+}
+
+/**
+ * Something moved on again and again (the to-do list's Earlier, after [ToDoModel.ASK_AFTER] moves): instead of moving it once
+ * more, one plain question, "Tomorrow, or let it go?". No blame in it; it breaks the loop. The answer moves it or removes it.
+ */
+data class Settle(val target: Target.Id, val moves: Int) : Command {
+    enum class Answer { TOMORROW, LET_GO }
+
+    override fun fill(value: Any): Command = when (value) {
+        Answer.TOMORROW -> Move(target, Motion.By(Moment.DAY))
+        Answer.LET_GO -> Delete(target)
+        else -> this
+    }
+
+    override fun resolve(s: Snapshot, c: Context): Resolution = Resolution.NeedInfo(ChoiceSlot(Words.askSettle(moves), listOf(
+        Choice(Words.TOMORROW, Answer.TOMORROW, setOf("tomorrow", "move", "later")),
+        Choice(Words.LET_GO, Answer.LET_GO, setOf("let", "go", "drop", "delete", "remove", "forget")),
+    )), this)
+}
+
+/** Everything in Earlier to the same time tomorrow, as one change with one Undo: a pile gets one step. */
+data class MoveAll(val targets: List<Target.Id>) : Command {
+    override fun resolve(s: Snapshot, c: Context): Resolution {
+        val changes = targets.mapNotNull { t ->
+            val item = s.items[t.id] ?: return@mapNotNull null
+            val occ = occurrence(s, c, item, t.at, null)
+            occ.start?.let { s.moveOne(occ, it + Moment.DAY, counted = true) }
+        }
+        if (changes.isEmpty()) return Resolution.Fail(Failure.GONE)
+        return Resolution.Apply(changes, Words.movedAll(changes.size), c.today.plusDays(1))
+    }
 }

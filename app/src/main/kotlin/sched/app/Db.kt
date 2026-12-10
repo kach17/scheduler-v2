@@ -15,8 +15,9 @@ class Db(context: Context) : SQLiteOpenHelper(context, "scheduler.db", null, Sch
         Schema.ALL.forEach { db.execSQL(it.createSql()) }
     }
 
-    /** Version 1 has no migrations yet. Each new version adds its step here, before the tables are made sure to exist. */
+    /** Each version's step, in order, before the tables are made sure to exist. 2: how many times an item was moved on. */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE items ADD COLUMN moves INTEGER")
         onCreate(db)
     }
 

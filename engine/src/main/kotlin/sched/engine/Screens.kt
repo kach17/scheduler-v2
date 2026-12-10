@@ -110,14 +110,19 @@ data class ToDoRow(val occurrence: Occurrence, val title: String, val detail: St
 
 /**
  * Everything with no time now, behind the top bar's one button (SCREENS.md, Top bar). Earlier: timed things that passed
- * unfinished, each with one step. Anytime: tasks with no time. The button shows `count`, and is warm only while Earlier is not
- * empty: that is the one thing that waits for a decision.
+ * unfinished, each with one step, and [all] (one step for the whole pile) once there are a few. Anytime: tasks with no time.
+ * The button shows `count`, and is warm only while Earlier is not empty: that is the one thing that waits for a decision.
  */
-data class ToDoModel(val earlier: List<ToDoRow>, val anytime: List<ToDoRow>) {
+data class ToDoModel(val earlier: List<ToDoRow>, val anytime: List<ToDoRow>, val all: Step? = null) {
     val count: Int get() = earlier.size + anytime.size
     val warm: Boolean get() = earlier.isNotEmpty()
 
     companion object {
+        /** After this many moves, Earlier asks instead of moving it again. */
+        const val ASK_AFTER = 3
+        /** From this many in Earlier, the whole pile gets one step. */
+        const val PILE = 3
+
         fun of(s: Snapshot, c: Context, attention: Attention = Attention.of(Scene(s, c.moment, c))): ToDoModel {
             fun slot(minutes: Int) = Views.freeSlots(s, c, c.today, minutes).firstOrNull()?.start
             val earlier = attention.waitingEntries.map { e ->
@@ -129,6 +134,7 @@ data class ToDoModel(val earlier: List<ToDoRow>, val anytime: List<ToDoRow>) {
                 val free = slot(o.item.length)
                 val step = when {
                     o.start == null -> null
+                    o.item.repeat == null && o.item.moves >= ASK_AFTER -> Step(Words.ASK_SETTLE, Settle(target, o.item.moves))
                     free != null -> Step(Words.LATER_TODAY, Move(target, Motion.To(When(free.date, free.time))))
                     else -> Step(Words.TOMORROW, Move(target, Motion.To(When(c.today.plusDays(1)))))
                 }
@@ -138,7 +144,9 @@ data class ToDoModel(val earlier: List<ToDoRow>, val anytime: List<ToDoRow>) {
             val anytime = s.openTasks().filter { it.id !in shown }.map { item ->
                 ToDoRow(Occurrence(item, null, null, false, false), item.title, null, null)
             }
-            return ToDoModel(earlier, anytime)
+            val pile = earlier.filter { it.occurrence.start != null }
+            val all = if (pile.size >= PILE) Step(Words.MOVE_ALL, MoveAll(pile.map { Target.Id(it.occurrence.id, it.occurrence.at) })) else null
+            return ToDoModel(earlier, anytime, all)
         }
     }
 }
@@ -354,7 +362,14 @@ data class SettingsModel(val groups: List<RowGroup>, val footer: String) {
                     },
                     switch(Setting.RING_AGAIN, Words.WHY_RING_AGAIN),
                 )))
-                add(RowGroup(Words.GROUP_APP, listOf(switch(Setting.SPOKEN, Words.WHY_SPOKEN))))
+                val theme = Setting.THEME
+                add(RowGroup(Words.GROUP_APP, listOf(
+                    switch(Setting.SPOKEN, Words.WHY_SPOKEN),
+                    RowModel(theme.key, theme.label, settings[theme], null, Look.REST,
+                        Picker.Choice(theme.label, theme.choices, theme.choices.indexOf(settings[theme]))) { p ->
+                        configure(theme, theme.choices[(p as Picked.Choice).index])
+                    },
+                )))
                 add(RowGroup(Words.GROUP_DATA, listOf(
                     RowModel("export", Words.EXPORT, null, Words.EXPORT_WHY, Look.REST, Picker.Action) { Effect.Export },
                     RowModel("import", Words.IMPORT, null, Words.IMPORT_WHY, Look.REST, Picker.Action) { Effect.Import },

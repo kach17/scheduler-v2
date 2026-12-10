@@ -7,7 +7,7 @@ Each part: what it shows, its states (each a screenshot), and what it never does
 - **Status line:** the one place that says how long: "Dentist in 25 min", "Free until 17:45", "Gym, ends in 20 min", "Nothing else today". Another day: how it starts, "First: Swim at 07:00", or "Nothing planned".
 - **Today:** appears when on another day or scrolled away from now; takes you back to now.
 - **To do:** a list icon with a count of things with no time now. Neutral; warm only while something from earlier needs a decision. Tap grows the list from it:
-  - **Earlier:** timed things that passed unfinished, "Call mom, was 09:00", with one step: Later today.
+  - **Earlier:** timed things that passed unfinished, "Call mom, was 09:00", with one step: Later today (by the placement rule), or Tomorrow when today is full. After three moves the step is Decide: "Moved 3 times. Tomorrow, or let it go?". Three or more in Earlier: one more step, Move all to tomorrow, with one Undo.
   - **Anytime:** tasks with no time.
   - A row opens its form. Empty: the button is hidden.
 - **Settings:** with a dot while something needs setting up.
@@ -24,24 +24,27 @@ Each part: what it shows, its states (each a screenshot), and what it never does
 - **States:** before · during · free · empty · another day.
 
 ## Dock
-- **Rest:** the mic, large and centred (the main action, in reach of either hand), the keyboard beside it, and one centred line above: "Hold to talk" until the first add, then Undo after a change.
+- **Rest:** the mic, large and centred (the main action, in reach of either hand), the keyboard beside it, and one centred line above: "Hold to talk" until the first add.
 - **Listening:** the latest words on the line; the keyboard gives way; the mic follows the voice; slide away to cancel.
 - **Busy:** the loading indicator in the mic.
-- **Message:** the reply on the line, with at most one button whose fill drains. When the result is on screen it leaves out what is in view ("Added, Swim", Undo); spoken, it says everything. Then a small Undo until the next change. Results ("Added, Dentist, Thu 15:00"), failures ("I didn't catch that", Type it), hints ("Hold a block to finish it", once), and a reminder while the app is open ("Call mom, now", Done).
-- **Question:** grows up with the question as the largest text in it, and up to three answers, the first the primary; mic and keyboard stay. Unclear twice: typing opens.
+- **Message:** the reply on the line, with at most one button whose fill drains. When the result is on screen it leaves out what is in view ("Added, Swim", Undo); spoken, it says everything. The button goes when its fill has drained; "undo" by voice or keyboard still works. Results ("Added, Dentist, Thu 15:00"), failures ("I didn't catch that", Type it), hints ("Hold a block to finish it", once), a ring while the app is open ("Call mom, now", Done when it can be finished), and the last free time taken ("Added, Walk, today is now full").
+- **Question:** grows up with the question as the largest text in it, and up to three answers, the first the primary; mic and keyboard stay. "When?" has ready answers: free times that fit ("Today 11:15", "Today 18:00", "Tomorrow 09:00"; for a named day, its morning, afternoon and evening). Unclear twice: typing opens.
 - **Answer:** grows up into a list ("what's on tomorrow"); a list about one day says the day once, in its title, and its rows only the time.
 - **Typing:** opens into a field; send replaces the mic once there is text.
 - **Form:** grows up into Title, Date, Time, More (Repeats, Heads-up, Kind, Delete). Buttons: unchanged Done · changed Cancel, Save · new Cancel, Add. A missing field is warm in place. Closed with changes: "Discarded", Restore.
 - **States:** rest · listening · busy · message · question · answer · typing · form new · form changed.
 
 ## Settings
-A screen of its own; its messages and Undo sit centred at its foot, as in the dock. Setup rows (only while something is not allowed) · Sleep hours · Heads-up · Ring again · Spoken replies · Save a copy · Restore a copy · "Everything stays on this phone."
+A screen of its own; its messages and Undo sit centred at its foot, as in the dock. Setup rows (only while something is not allowed) · Sleep hours · Heads-up · Ring again · Spoken replies · Theme (System, Light, Dark) · Save a copy · Restore a copy · "Everything stays on this phone."
 
 ## First run
 A screen of its own, nothing else on it, as one centred group: the hero shape (the mic in Material's cookie), "Before you start", one line saying anything skipped can be set up later, and a card for each permission the phone has not allowed (microphone, speech pack if missing, notifications) with its icon, reason and a tonal Allow. Allow asks the phone and is busy while it does; the card turns soft accent with a tick once allowed. Start, the one primary, is at the foot and always there.
 
 ## Widget
-Each thing once, in clock times (a widget cannot redraw every minute). The lead line, set apart like the next block: what is on now with its end ("Gym until 10:00"), the next thing with its time ("11:00  Dentist"), or "Nothing else today". Then the to-do count and the mic; large adds up to three things after it. No day title: a widget is always today. Small: the lead line and the mic. Tapping a part opens where it points.
+Each thing once, in clock times (a widget cannot redraw every minute). The lead line, set apart like the next block: what is on now with its end ("Gym until 10:00"), the next thing with its time ("11:00  Dentist"), or "Nothing else today". Then the to-do count and the mic; large adds up to three things after it. No day title: a widget is always today. Small: the lead line and the mic. Tapping a part opens where it points; the mic opens Capture and listens at once.
+
+## Capture
+The widget's mic opens the app's own dock alone over the home screen (a little dimmed), listening at once; its to-do count opens the to-do list there, grown from the dock. Same components and words as the app: the words heard on the line, then the result with Undo, then it closes by itself. A question or the keyboard grows from it as in the app. A tap outside or Back closes it.
 
 ## Notification
-Title, time, Done, Snooze 10 min. Done turns into "Done", Undo. Phone was off: one notification listing what is in Earlier.
+Its heading says what rings: "Dentist in 15 min", "Dentist, now", "Time to start: Pay rent", or a reminder's title; then its time. Done and Snooze 10 min only on what can be finished. Done turns into "Done", Undo. Phone was off: one notification listing what is in Earlier.

@@ -49,9 +49,16 @@ sealed interface Button {
     data class Done(val target: Target.Id) : Button { override val label get() = Words.DONE }
 }
 
-/** One line with at most one button: the type cannot hold two. */
-data class Notice(val text: String, val button: Button? = null) {
-    val seconds: Int get() = if (button == null) 6 else 10
+/**
+ * One line with at most one button: the type cannot hold two. [text] is for a screen that shows the result (it leaves out what
+ * is in view); [full] says everything, for a surface that does not (the capture screen over the home screen).
+ */
+data class Notice(val text: String, val button: Button? = null, val full: String = text) {
+    /**
+     * How long it stays: 6 seconds, 10 with a button to use, and a second more for every three words past eight, so a long
+     * line is never gone before it is read. The app stretches this to the phone's own accessibility timeout.
+     */
+    val seconds: Int get() = (if (button == null) 6 else 10) + (full.split(' ').size - 8).coerceAtLeast(0) / 3
 }
 
 /** What every surface draws. `focus` null keeps whatever is showing; `spoken` is set only when the input was spoken. */

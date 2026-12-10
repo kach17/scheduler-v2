@@ -68,6 +68,12 @@ class SystemReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED -> phone.reconcile(fresh = true, booted = true)
             Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> phone.reconcile(fresh = true)
+            // The widget's line would now say something else: the same reconcile as after any change.
+            WAKE -> phone.reconcile()
         }
+    }
+
+    companion object {
+        const val WAKE = "sched.app.WAKE"
     }
 }

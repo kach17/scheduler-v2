@@ -18,14 +18,14 @@ import java.time.LocalTime
 val MONDAY: LocalDate = LocalDate.of(2026, 12, 7)
 
 /** One engine with a fixed clock, a phone stand-in, and the screen on top: a test sets the scene through them. */
-class Stage(unmet: Set<Requirement> = emptySet()) {
+class Stage(unmet: Set<Requirement> = emptySet(), capture: Boolean = false) {
     var now: LocalDateTime = MONDAY.atTime(8, 0)
     val missing = unmet.toMutableSet()
     val platform = FakePlatform()
     val engine = Engine(TableStore(MemoryTables()), { now }, object : Device {
         override fun has(r: Requirement) = r !in missing
     })
-    val screen by lazy { Screen(engine, platform) }
+    val screen by lazy { Screen(engine, platform, capture) }
     private var seq = 0
 
     fun add(vararg sentences: String) = sentences.forEach { engine.handle(Input.Text("seed${seq++}", it)) }
@@ -47,6 +47,7 @@ class FakePlatform : Platform {
         override fun stop() {}
         override fun cancel() {}
     }
+    override fun readTime(millis: Int, hasButton: Boolean) = millis
     override fun write(uri: Uri, text: String) = true
     override fun read(uri: Uri): String? = null
 }

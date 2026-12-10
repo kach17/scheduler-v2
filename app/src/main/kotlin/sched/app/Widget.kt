@@ -71,7 +71,7 @@ object Widgets {
             views.setContentDescription(R.id.widget_todo, Words.todo(widget.todo))
             views.setInt(R.id.widget_todo, "setBackgroundResource", if (widget.warm) R.drawable.widget_pill_background else R.drawable.widget_todo_background)
             views.setTextColor(R.id.widget_todo, context.getColor(if (widget.warm) R.color.ink_on_warm else R.color.ink_main))
-            views.setOnClickPendingIntent(R.id.widget_todo, Open.app(context, Destination.ToDo, code = TODO_CODE))
+            views.setOnClickPendingIntent(R.id.widget_todo, Open.capture(context, TODO_CODE, toDo = true))
         }
 
         AFTER.forEachIndexed { i, id ->
@@ -84,7 +84,7 @@ object Widgets {
         }
 
         views.setContentDescription(R.id.widget_mic, Words.TALK)
-        views.setOnClickPendingIntent(R.id.widget_mic, Open.app(context, Destination.Listen, code = LISTEN_CODE))
+        views.setOnClickPendingIntent(R.id.widget_mic, Open.capture(context, LISTEN_CODE))
         return views
     }
 

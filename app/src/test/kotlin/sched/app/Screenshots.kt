@@ -17,6 +17,7 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import sched.app.kit.SchedTheme
+import sched.app.ui.Capture
 import sched.app.ui.Shell
 import sched.engine.Requirement
 import java.io.File
@@ -35,7 +36,8 @@ class Screenshots(private val state: String, private val look: String) {
 
     @Test
     fun shot() {
-        val s = Stage()
+        val capture = state.startsWith("capture")
+        val s = Stage(capture = capture)
         STATES.getValue(state)(s)
         val dark = look == "dark"
         val scale = if (look == "large") LARGEST_FONT else 1f
@@ -43,7 +45,7 @@ class Screenshots(private val state: String, private val look: String) {
         compose.setContent {
             val d = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(d.density, scale)) {
-                SchedTheme(dark = dark, dynamic = false) { Shell(s.screen) }
+                SchedTheme(dark = dark, dynamic = false) { if (capture) Capture(s.screen) {} else Shell(s.screen) }
             }
         }
         compose.mainClock.advanceTimeBy(SETTLE_MS)
@@ -90,13 +92,16 @@ class Screenshots(private val state: String, private val look: String) {
             "month" to { s -> s.usualDay(); s.screen.openMonth() },
             "settings" to { s -> s.screen.openSettings() },
             "settings-setup" to { s -> s.missing += Requirement.NOTIFICATIONS; s.screen.openSettings() },
+            "capture" to { s -> s.usualDay(); s.screen.listenNow() },
+            "capture-todo" to { s -> s.usualDay(); s.at(9, 45); s.screen.openToDo() },
+            "capture-result" to { s -> s.usualDay(); s.screen.listenNow(); s.screen.micCancelled(); s.screen.send("dentist on thursday at 3pm") },
             "first-run" to { s -> s.missing += Requirement.MICROPHONE; s.platform.clear("firstRunDone") },
         )
 
         /** The few drawn by default; the rest of [STATES] only with `-Pshots=all`. */
         private val NOW = listOf(
             "day-before", "day-during", "day-away", "todo", "month", "listening", "mic-busy", "message", "hint",
-            "question", "answer", "typing", "form-new", "form-changed", "settings", "first-run",
+            "question", "answer", "typing", "form-new", "form-changed", "settings", "first-run", "capture", "capture-result", "capture-todo",
         )
 
         @JvmStatic

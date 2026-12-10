@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.view.accessibility.AccessibilityManager
 import sched.app.ui.Platform
 import sched.app.ui.VoiceControl
 import sched.engine.Input
@@ -25,6 +26,11 @@ class AndroidPlatform(private val activity: Activity) : Platform {
         override fun level(level: Float) = level(level)
         override fun heard(input: Input) = heard(input)
     })
+
+    override fun readTime(millis: Int, hasButton: Boolean): Int {
+        val flags = AccessibilityManager.FLAG_CONTENT_TEXT or if (hasButton) AccessibilityManager.FLAG_CONTENT_CONTROLS else 0
+        return activity.getSystemService(AccessibilityManager::class.java).getRecommendedTimeoutMillis(millis, flags)
+    }
 
     override fun write(uri: Uri, text: String) =
         try { activity.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } != null } catch (e: Exception) { false }

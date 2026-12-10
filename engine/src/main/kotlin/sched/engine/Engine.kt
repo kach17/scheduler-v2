@@ -128,7 +128,15 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
     /** What a ringing alarm shows, or null if there is nothing to ring for any more (deleted, done, skipped). */
     fun ring(item: Long, at: Moment?): Ring? {
         val o = occurrence(item, at)?.takeIf { it.open && it.start != null } ?: return null
-        val ring = Ring(o.id, o.at, o.item.title, label(o.start!!), o.item.kind.glyph)
+        val now = now().moment
+        val start = o.start!!
+        val heading = when {
+            start > now -> Words.startsSoon(o.item.title, start - now)
+            o.item.kind == Kind.APPOINTMENT -> Words.ringing(o.item.title)
+            o.item.kind == Kind.TASK -> Words.timeToStart(o.item.title)
+            else -> o.item.title
+        }
+        val ring = Ring(o.id, o.at, o.item.title, heading, label(start), o.item.kind.glyph, o.item.kind.finishable)
         // An open app answers the ring too: its block pulses and the dock says it, with Done (the notification keeps Snooze).
         emit(Event.Rang(ring))
         return ring
@@ -216,7 +224,7 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
         created = if (r.created && r.highlight != null) r.highlight to c.now else null
         // On screen the result is in view, so the notice leaves out what the screen shows; spoken, it says everything.
         val shown = r.seen?.takeIf { c.source != Source.VOICE } ?: r.line
-        return Reply(r.day?.let { Focus.Day(it) }, Notice(shown, push?.let { Button.Undo(it.token) }), speak(r.line, c), r.highlight)
+        return Reply(r.day?.let { Focus.Day(it) }, Notice(shown, push?.let { Button.Undo(it.token) }, r.line), speak(r.line, c), r.highlight)
     }
 
     /** A failure while a question is open keeps the question showing: it is still waiting for an answer. */

@@ -36,6 +36,10 @@ object Words {
     const val SET_LEAD = "Heads-up"
     const val SET_RING_AGAIN = "Ring again"
     const val SET_SPOKEN = "Spoken replies"
+    const val SET_THEME = "Theme"
+    const val THEME_SYSTEM = "System"
+    const val THEME_LIGHT = "Light"
+    const val THEME_DARK = "Dark"
     const val WHY_SLEEP = "Nothing is planned or rings then"
     const val WHY_LEAD = "Before appointments"
     const val WHY_RING_AGAIN = "Up to 3 more times, 10 min apart"
@@ -96,6 +100,10 @@ object Words {
     const val LATER_TODAY = "Later today"
     const val TOMORROW = "Tomorrow"
     const val HINT_FINISH = "Hold a block to finish it"
+    const val LET_GO = "Let it go"
+    const val FULL_DAY = "today is now full"
+    const val MOVE_ALL = "Move all to tomorrow"
+    const val ASK_SETTLE = "Decide"
     const val BACK = "Back"
     const val OK = "OK"
     const val STEP_NEXT = "Next"
@@ -163,8 +171,13 @@ object Words {
     fun todo(n: Int) = "$TODO, $n"
     /** An Earlier row's old time: "was 09:00", "was Mon 09:00". */
     fun was(m: Moment, c: Context) = "was " + if (m.date == c.today) time(m.time, c) else at(m, c)
+    /** Something moved on again and again: one plain question, no blame. */
+    fun askSettle(moves: Int) = "Moved $moves times. Tomorrow, or let it go?"
+    fun movedAll(n: Int) = if (n == 1) "Moved 1 to tomorrow" else "Moved $n to tomorrow"
     /** A reminder ringing while the app is open. */
     fun ringing(title: String) = "$title, now"
+    /** A task's ring: starting is the hard part, so the words are about starting. */
+    fun timeToStart(title: String) = "Time to start: $title"
     /** How full a day is, for the month's spoken days. */
     fun things(n: Int) = when (n) { 0 -> NOTHING_PLANNED; 1 -> "1 thing"; else -> "$n things" }
     /** Another day's status line: how it starts. */

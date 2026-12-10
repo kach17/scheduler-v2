@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         screen = Screen(App.of(this).engine, AndroidPlatform(this))
-        setContent { SchedTheme(dark = isSystemInDarkTheme()) { Shell(screen) } }
+        setContent { SchedTheme(dark = screen.dark(isSystemInDarkTheme())) { Shell(screen) } }
         opened(intent)
     }
 
@@ -36,11 +36,9 @@ class MainActivity : ComponentActivity() {
         opened(intent)
     }
 
-    /** Opened from outside: the widget's mic listens at once; a reminder opens its item's day with the form open. */
+    /** Opened from outside: a reminder opens its item's day with the form open. */
     private fun opened(intent: Intent?) {
         when (val to = Open.read(intent)) {
-            Destination.Listen -> screen.listenNow()
-            Destination.ToDo -> screen.openToDo()
             is Destination.Item -> screen.openItem(to.id, to.at)
             Destination.Home -> {}
         }

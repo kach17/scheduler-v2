@@ -11,10 +11,6 @@ sealed interface Destination {
     data object Home : Destination
     /** That item's day, with its form open. */
     data class Item(val id: Long, val at: Moment?) : Destination
-    /** Straight into listening: the widget's mic. */
-    data object Listen : Destination
-    /** The to-do list, grown open: the widget's count. */
-    data object ToDo : Destination
 }
 
 /**
@@ -32,12 +28,17 @@ object Open {
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         when (to) {
             Destination.Home -> {}
-            Destination.Listen -> intent.putExtra(WHERE, "listen")
-            Destination.ToDo -> intent.putExtra(WHERE, "todo")
             is Destination.Item -> { intent.putExtra(WHERE, "item").putExtra(ITEM, to.id); to.at?.let { intent.putExtra(AT, it.minutes) } }
         }
         return PendingIntent.getActivity(context, code, intent, FLAGS)
     }
+
+    /** The capture screen over the home screen: listening at once (the widget's mic), or with the to-do list open (its count). */
+    fun capture(context: Context, code: Int, toDo: Boolean = false): PendingIntent =
+        PendingIntent.getActivity(context, code, Intent(context, CaptureActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(TODO, toDo), FLAGS)
+
+    /** The capture screen was opened for the to-do list. */
+    const val TODO = "todo"
 
     /** A broadcast to one of the app's receivers. The `uri` makes each one distinct, so it can be replaced or cancelled. */
     fun broadcast(context: Context, receiver: Class<*>, uri: String, action: String? = null, extras: Intent.() -> Unit = {}): PendingIntent {
@@ -50,8 +51,6 @@ object Open {
         val where = intent?.getStringExtra(WHERE) ?: return Destination.Home
         intent.removeExtra(WHERE)
         return when (where) {
-            "listen" -> Destination.Listen
-            "todo" -> Destination.ToDo
             "item" -> Destination.Item(intent.getLongExtra(ITEM, -1), if (intent.hasExtra(AT)) Moment(intent.getIntExtra(AT, 0)) else null)
             else -> Destination.Home
         }

@@ -54,8 +54,11 @@ One vocabulary (`Look`), drawn once in `kit/States.kt`.
 - **Haptics:** start, tick, commit, reject. Nothing else vibrates.
 - **Motion:** the theme's springs. A container grows out of what was pressed and folds back into it; when it opens, its rows come in one after another, once; a state change morphs; a refused press shakes once. Only presses bounce.
 - **A fill means progress**, everywhere: a hold as it goes, a block happening now, the time left on a message's button. Nothing else fills.
+- **Finding a time** (the to-do list's Later today, "later" by voice, a day with no time named, the ready answers to "When?"): never sooner than 15 minutes from now, starting on a quarter hour, with 10 minutes kept free before and after what is planned, and the whole length fitting. Nothing today fits: tomorrow, at its own time.
+- **Rings:** an appointment rings at its heads-up and as it starts, never after (it has begun). A task rings "Time to start" and again until answered; a reminder rings and again until answered. A ring inside sleep hours waits for them to end, keeping its spacing. Only what can be finished has Done and Snooze.
+- **Timing:** a message stays 6 s, 10 s with a button, a second more per three words past eight, plus the time to say it when spoken, stretched to the phone's accessibility "time to take action". It does not run while the app is away. The mic shows busy only after 300 ms. Tap-to-talk waits 2.5 s of silence before it ends.
 - **Say each thing once.** Nothing repeats what is already on screen: a message about a result in view leaves out its time, a list about one day gives the day once, and only the status line counts down.
-- **Messages:** one line, at most one button (Undo, Set up, Restore, Type it, Done), in the dock. The button's outline fills as its time runs out (6 s, or 10 s with a button). Afterwards a small Undo stays in the dock until the next change.
+- **Messages:** one line, at most one button (Undo, Set up, Restore, Type it, Done), in the dock. The button's fill drains as its time runs out (6 s, or 10 s with a button), and the button goes with it. Saying or typing "undo" still takes the last change back.
 
 ## The button
 One button for every labelled action (`ActionButton`), with its states in itself:
@@ -89,14 +92,15 @@ Tones: main (the one primary), tonal, soft, warm, quiet (outlined), plain, remov
 ## Kit (closed list)
 | Component | Is |
 |---|---|
-| Frame | top bar, timeline, dock; nothing else |
+| Frame | top bar, timeline, dock; nothing else (the capture screen is the dock alone) |
 | TopBar | title with chevron, status line, Today (when away from now), to-do button with count, settings; grows into a panel |
 | Timeline, Block, NowLine | the day; a block drops its mark, then its time, and steps its title down a size, before the title is cut |
-| Dock | the centred mic with the keyboard beside it and one line above (hint, words heard, message with its timed button, Undo); grows into a sheet; opens into the typing field. Settings shows messages the same way |
+| Dock | the centred mic with the keyboard beside it and one line above (hint, words heard, message with its timed button); grows into a sheet; opens into the typing field. Settings shows messages the same way |
 | Rows | every row, from `RowModel`; a to-do row with its one step |
 | ActionButton, ButtonRow | the one button; buttons sharing a row (a sheet's Actions, a question's Answers) |
 | Tap | every tappable thing that is not a button |
 | Appear, Swap | the one motion |
+| CaptureFrame | the capture screen: the dock alone at the bottom edge, the home screen showing through |
 | CentredScreen, Hero | a short screen as one centred group with its action at the foot (the permission screen); its one large shape |
 | LayerScreen | a long screen of its own with a collapsing title (settings) |
 | Dialogs, DayCell, Txt, Glyph, Empty | pickers, a month day, text, icons, the one empty line |

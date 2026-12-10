@@ -44,15 +44,27 @@ object Views {
     /** Free stretches of the waking day at least `minutes` long, from now on if the day is today. */
     fun freeSlots(s: Snapshot, c: Context, date: LocalDate, minutes: Int): List<Span> = free(s, c, date).filter { it.minutes >= minutes }
 
-    /** Free time on `date` inside the waking day (and inside [from, to) if given), after now, on five-minute marks. */
+    /**
+     * Free time on `date` inside the waking day (and inside [from, to) if given), by the one placement rule every "find a time"
+     * uses (DESIGN.md): never sooner than [LATER] minutes from now, starting on a quarter hour, and [GAP] minutes kept free
+     * before and after what is already planned, so there is time to switch.
+     */
     internal fun free(s: Snapshot, c: Context, date: LocalDate, from: java.time.LocalTime? = null, to: java.time.LocalTime? = null): List<Span> {
         val st = s.settings
-        val start = maxOf(Moment.of(date, maxOf(from ?: st.dayStart, st.dayStart)), Moment((c.moment.minutes + 4) / 5 * 5))
+        val soonest = Moment((c.moment.minutes + LATER + QUARTER - 1) / QUARTER * QUARTER)
+        val start = maxOf(Moment.of(date, maxOf(from ?: st.dayStart, st.dayStart)), soonest)
         val end = Moment.of(date, minOf(to ?: st.dayEnd, st.dayEnd))
         if (start >= end) return emptyList()
-        val busy = s.occurrences(Span(start - Moment.DAY, end)).filter { it.open && it.item.kind.blocksTime }.mapNotNull { it.span }
+        val busy = s.occurrences(Span(start - Moment.DAY, end)).filter { it.open && it.item.kind.blocksTime }
+            .mapNotNull { it.span?.let { b -> Span(b.start - GAP, b.end + GAP) } }
         return Span(start, end).gaps(busy)
     }
+
+    /** "Later" is at least this far from now. */
+    const val LATER = 15
+    /** Kept free before and after what is planned. */
+    const val GAP = 10
+    private const val QUARTER = 15
 
     /**
      * Side by side where they overlap: each group of blocks that overlap one another, directly or through a third, shares the

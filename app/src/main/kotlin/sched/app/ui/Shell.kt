@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import kotlinx.coroutines.delay
 import sched.app.kit.Answers
+import sched.app.kit.CaptureFrame
 import sched.app.kit.Dock
 import sched.app.kit.DockMessage
 import sched.app.kit.Empty
@@ -80,13 +81,35 @@ fun Shell(screen: Screen) {
         },
         stepBack = z.stepBack,
         onBodyTap = if (z.tapCloses) screen::close else null,
-        bottom = { DockArea(screen) },
+        bottom = { DockArea(screen, standalone = false) },
     ) { Days(screen) }
 }
 
-/** The dock, in whatever it has grown into. Listening is the dock itself, so it does not swap. */
+/**
+ * The capture screen (SCREENS.md, Capture): the same dock over the home screen, listening at once or with the to-do list
+ * open. It closes by itself once the reply has had its time, and at a tap outside it or Back. A question, the keyboard or a
+ * form grows from it as in the app.
+ */
 @Composable
-private fun ColumnScope.DockArea(screen: Screen) {
+fun Capture(screen: Screen, onDone: () -> Unit) {
+    BackHandler { if (screen.mode != Mode.Day) screen.close() else onDone() }
+    val l = screen.listening
+    var started by remember { mutableStateOf(false) }
+    if (l.active || l.busy || screen.mode != Mode.Day || screen.notice != null) started = true
+    val idle = started && screen.mode == Mode.Day && !l.active && !l.busy && screen.notice == null
+    LaunchedEffect(idle) { if (idle) onDone() }
+    // There is no top bar here, so the to-do list grows from the dock: it appears where it was asked for.
+    CaptureFrame(onOutside = onDone) {
+        Swap(screen.mode == Mode.ToDo, grow = true) { list ->
+            if (list) Sheet(Words.TODO, onClose = screen::close) { ToDoList(screen, screen.toDo()) }
+            else DockArea(screen, standalone = true)
+        }
+    }
+}
+
+/** The dock, in whatever it has grown into; [standalone] on the capture screen. Listening is the dock itself, so it does not swap. */
+@Composable
+private fun DockArea(screen: Screen, standalone: Boolean) {
     val z = screen.zones
     val message = message(screen, z.message)
     Swap(z.dock, key = { if (it == DockState.LISTENING) DockState.REST else it }, grow = true) { dock ->
@@ -95,7 +118,7 @@ private fun ColumnScope.DockArea(screen: Screen) {
                 heard = if (dock == DockState.LISTENING) screen.listening.heard?.ifEmpty { Words.LISTENING } ?: Words.LISTENING else null,
                 message = message,
                 hint = if (screen.learned) null else Words.HOLD_TO_TALK,
-                undo = screen.lastUndo?.label, onUndo = { screen.lastUndo?.let(screen::press) },
+                standalone = standalone,
                 typeLabel = Words.TYPE, onType = screen::startTyping, mic = { Mic(screen, large = true) },
             )
             DockState.QUESTION -> z.question?.let { QuestionSheet(screen, it) }
@@ -108,23 +131,26 @@ private fun ColumnScope.DockArea(screen: Screen) {
 }
 
 /**
- * The message the dock shows now, if any: the last reply's line with its one button, for 6 or 10 seconds. After it, its
- * Undo stays in the dock until the next change. Settings shows the same, in the same bar.
+ * The message the dock shows now, if any: the last reply's line with its one button, for its time ([Screen.messageMillis]);
+ * the button goes with it. Its time does not run while the app is away, and starts again in full when it is back, so it is
+ * never gone unread. Settings shows the same.
  */
 @Composable
 fun message(screen: Screen, shown: Boolean): DockMessage? {
     val n = screen.notice
     val count = screen.noticeCount
-    LaunchedEffect(count) { if (n != null) { delay(n.seconds * 1000L); screen.noticeGone(count) } }
+    val millis = n?.let(screen::messageMillis) ?: 0
+    val key = count to screen.resumes
+    LaunchedEffect(key, screen.away) { if (n != null && !screen.away) { delay(millis.toLong()); screen.noticeGone(count) } }
     if (n == null || !shown) return null
-    return DockMessage(n.text, n.button?.label, n.seconds, count) { n.button?.let(screen::press) }
+    return DockMessage(n.text, n.button?.label, millis, key) { n.button?.let(screen::press) }
 }
 
-/** The bottom of a screen with no dock: its message, or the last Undo, in the dock's bar. */
+/** The bottom of a screen with no dock: its message, said as the dock says it. */
 @Composable
 fun MessageArea(screen: Screen) {
     val m = message(screen, shown = true)
-    MessageBar(m, screen.lastUndo?.label?.takeIf { m == null }) { screen.lastUndo?.let(screen::press) }
+    MessageBar(m)
 }
 
 /** The mic, wired once for wherever it appears: large in the dock, its usual size at the foot of a question or the field. */

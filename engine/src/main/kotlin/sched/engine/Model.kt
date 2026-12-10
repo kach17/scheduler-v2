@@ -19,6 +19,8 @@ data class Item(
     val remindBefore: Int? = null,
     /** When a single item was done. A repeating item keeps this per occurrence, in a [OneOff]. */
     val done: Moment? = null,
+    /** How many times it was moved on (not corrected, not snoozed): after a few, the to-do list asks instead of moving it again. */
+    val moves: Int = 0,
 ) : Row {
     init {
         require(title.isNotBlank()) { "it needs a title" }

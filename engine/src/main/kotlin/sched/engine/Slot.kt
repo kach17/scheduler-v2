@@ -1,5 +1,6 @@
 package sched.engine
 
+import sched.parser.When
 import sched.parser.normalize
 import java.time.LocalDateTime
 
@@ -29,9 +30,14 @@ class TargetSlot : Slot(Words.ASK_WHICH) {
         (answer as? Answer.Said)?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { Target.Named(it) }
 }
 
-class WhenSlot(question: String) : Slot(question) {
-    override fun read(answer: Answer, now: LocalDateTime) =
-        (answer as? Answer.Said)?.let { parser.moment(it.text, now) }?.takeUnless { it.isEmpty }
+/** When: said in any words, or one of a few ready times ([ready], from [suggestions]) tapped. */
+class WhenSlot(question: String, private val ready: List<Pair<String, When>> = emptyList()) : Slot(question) {
+    override val options get() = ready.map { it.first }
+
+    override fun read(answer: Answer, now: LocalDateTime) = when (answer) {
+        is Answer.Picked -> ready.getOrNull(answer.index)?.second
+        is Answer.Said -> parser.moment(answer.text, now)?.takeUnless { it.isEmpty }
+    }
 }
 
 class Choice<T : Any>(val label: String, val value: T, val words: Set<String>)

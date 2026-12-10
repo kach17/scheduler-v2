@@ -12,8 +12,9 @@ import sched.engine.Ring
 import sched.engine.Words
 
 /**
- * The notification surface. It draws what the engine says, in the engine's words: a ring with Done and Snooze, the result of
- * an action as a notice (with Undo, for the same 6 or 10 seconds as in the app), and the list of what was missed while off.
+ * The notification surface. It draws what the engine says, in the engine's words: a ring (with Done and Snooze when it can be
+ * finished), the result of an action as a notice (with Undo, for the same time as in the app), and the list of what was
+ * missed while off.
  */
 object Notifications {
     private const val RINGS = "rings"
@@ -35,15 +36,17 @@ object Notifications {
         val id = idOf(r.item, r.at?.minutes)
         val n = Notification.Builder(context, RINGS)
             .setSmallIcon(R.drawable.ic_bell)
-            .setContentTitle(r.title)
+            .setContentTitle(r.heading)
             .setContentText(r.time)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setContentIntent(Open.app(context, Destination.Item(r.item, r.at), id))
             .setAutoCancel(true)
-            .addAction(action(context, Words.DONE, R.drawable.ic_check, ActionReceiver.DONE, id) { onItem(r) })
-            .addAction(action(context, Words.SNOOZE, R.drawable.ic_bell, ActionReceiver.SNOOZE, id) { onItem(r) })
-            .build()
-        post(context, id, n)
+        // An appointment just passes: its heads-up and its start ring have nothing to finish or put off.
+        if (r.finishable) {
+            n.addAction(action(context, Words.DONE, R.drawable.ic_check, ActionReceiver.DONE, id) { onItem(r) })
+            n.addAction(action(context, Words.SNOOZE, R.drawable.ic_bell, ActionReceiver.SNOOZE, id) { onItem(r) })
+        }
+        post(context, id, n.build())
     }
 
     /** The result of a notification action, in place of the ring, gone after the notice's own time. */

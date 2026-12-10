@@ -18,8 +18,8 @@ if [ -n "$ANDROID_JAR" ]; then
     kotlinc engine/src/main/kotlin -cp /tmp/check-parser -d /tmp/check-engine
     # Compose and AndroidX are not on the platform jar: those files are left to CI (and to tools/apicheck.py).
     plain=$(grep -rL "import androidx\." app/src/main/kotlin --include=*.kt)
-    # The activity uses Compose; a stand-in with its name lets the adapters that open it be checked.
-    mkdir -p /tmp/check-stub && echo "package sched.app; class MainActivity : android.app.Activity()" > /tmp/check-stub/MainActivity.kt
+    # The activities use Compose; stand-ins with their names let the adapters that open them be checked.
+    mkdir -p /tmp/check-stub && echo "package sched.app; class MainActivity : android.app.Activity(); class CaptureActivity : android.app.Activity()" > /tmp/check-stub/MainActivity.kt
     # The app's R class comes from the build; a stand-in with every id and layout in res/ lets the widget code be checked.
     { echo "package sched.app"; echo "object R {"
       echo "  object id {"; grep -rhoE '@\+id/[a-z_0-9]+' app/src/main/res | sed 's#@+id/##' | sort -u | sed 's/.*/    const val & = 0/'; echo "  }"

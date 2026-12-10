@@ -68,7 +68,11 @@ class Voice(private val context: Context, private val listener: Listener) : Voic
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true))
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            // Room to pause mid-thought ("Dentist on... Thursday at 3") before a tap-to-talk session ends by itself. Some
+            // recognizers ignore these; holding the mic always works.
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, PAUSE_MS)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, PAUSE_MS))
     }
 
     /** Stop listening and use what was heard. */
@@ -122,3 +126,6 @@ class Speaker(context: Context) {
         if (ready) tts.speak(line, TextToSpeech.QUEUE_FLUSH, null, "sched")
     }
 }
+
+/** How long a pause may be before a tap-to-talk session ends. */
+private const val PAUSE_MS = 2_500L

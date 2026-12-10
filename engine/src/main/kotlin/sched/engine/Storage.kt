@@ -21,7 +21,7 @@ interface Tables {
 
 /** The database's shape. A new column is optional and added with a version bump and a migration line. */
 object Schema {
-    const val VERSION = 1
+    const val VERSION = 2
 
     class Column(val name: String, val type: String, val key: Boolean = false)
 
@@ -37,7 +37,7 @@ object Schema {
     private fun text(name: String, key: Boolean = false) = Column(name, "TEXT", key)
 
     val ITEMS = Table("items", int("id", true), text("kind"), text("title"), int("start"), int("minutes"), int("deadline"),
-        text("part"), text("repeat"), int("remind_before"), int("done"))
+        text("part"), text("repeat"), int("remind_before"), int("done"), int("moves"))
     val ONE_OFFS = Table("one_offs", int("item", true), int("at", true), int("done"), int("skipped"), int("moved_to"))
     val SETTINGS = Table("settings", text("name", true), text("value"))
     val UNDO = Table("undo", int("token", true), int("idx", true), text("label"), text("before"), text("after"))
@@ -56,7 +56,8 @@ object Rows {
     fun columns(row: Row): Map<String, Any?> = when (row) {
         is Item -> mapOf("id" to row.id, "kind" to row.kind.code, "title" to row.title, "start" to row.start?.minutes?.toLong(),
             "minutes" to row.minutes?.toLong(), "deadline" to row.deadline?.minutes?.toLong(), "part" to row.part?.name,
-            "repeat" to row.repeat?.text, "remind_before" to row.remindBefore?.toLong(), "done" to row.done?.minutes?.toLong())
+            "repeat" to row.repeat?.text, "remind_before" to row.remindBefore?.toLong(), "done" to row.done?.minutes?.toLong(),
+            "moves" to row.moves.toLong())
         is OneOff -> mapOf("item" to row.item, "at" to row.at.minutes.toLong(), "done" to row.done?.minutes?.toLong(),
             "skipped" to if (row.skipped) 1L else 0L, "moved_to" to row.movedTo?.minutes?.toLong())
         is SettingRow -> mapOf("name" to row.name, "value" to row.value)
@@ -67,7 +68,7 @@ object Rows {
     fun item(m: Map<String, Any?>) = Item(
         long(m, "id")!!, Kind.of(m["kind"] as String), m["title"] as String, moment(m, "start"), long(m, "minutes")?.toInt(),
         moment(m, "deadline"), (m["part"] as String?)?.let { DayPart.valueOf(it) }, (m["repeat"] as String?)?.let { Repeat.parse(it) },
-        long(m, "remind_before")?.toInt(), moment(m, "done"),
+        long(m, "remind_before")?.toInt(), moment(m, "done"), long(m, "moves")?.toInt() ?: 0,
     )
     fun oneOff(m: Map<String, Any?>) = OneOff(long(m, "item")!!, moment(m, "at")!!, moment(m, "done"), long(m, "skipped") == 1L, moment(m, "moved_to"))
     fun setting(m: Map<String, Any?>) = SettingRow(m["name"] as String, m["value"] as String)

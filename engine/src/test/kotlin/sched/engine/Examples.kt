@@ -23,9 +23,13 @@ dentist appointment tomorrow at 3pm => day 12-08 | Added, Dentist appointment [U
 what's on tomorrow => read Tomorrow:
 undo => - | Can't undo, it has changed since
 
+# A missing time is asked for with ready answers; tapping one answers it
+remind me to water the plants => ask When? [Today 08:15/Today 18:00/Tomorrow 09:00]
+@pick 2 => day 12-07 | Added, Water the plants [Undo]
+
 # A missing time is asked for, one question at a time
-remind me to call mom => ask When?
-tomorrow => ask What time tomorrow?
+remind me to call mom => ask When? [Today 08:15/Today 18:00/Tomorrow 09:00]
+tomorrow => ask What time tomorrow? [09:00/14:00/18:00]
 5 => day 12-08 | Added, Call mom [Undo]
 
 # A missing title is asked for
@@ -33,16 +37,16 @@ it's due on saturday => ask What is it?
 the tax form => day 12-07 | Added, The tax form, due Sat [Undo]
 
 # Unclear answers: the question again, then the keyboard is offered; a later clear answer still works
-remind me to buy milk => ask When?
-banana => ask When?
-purple => ask When? | I didn't catch that [Type it]
+remind me to buy milk => ask When? [Today 08:15/Today 18:00/Tomorrow 09:00]
+banana => ask When? [Today 08:15/Today 18:00/Tomorrow 09:00]
+purple => ask When? [Today 08:15/Today 18:00/Tomorrow 09:00] | I didn't catch that [Type it]
 at 6pm => day 12-07 | Added, Buy milk [Undo]
 
 # A question gives way to a command about something else, or to never mind
 seed: dentist appointment tomorrow at 3pm
-remind me to call mom => ask When?
+remind me to call mom => ask When? [Today 08:15/Today 18:00/Tomorrow 09:00]
 cancel the gym => - | I can't find the gym
-remind me to call mom => ask When?
+remind me to call mom => ask When? [Today 08:15/Today 18:00/Tomorrow 09:00]
 never mind => - | Okay, nothing changed
 what's next => read Next: 15:00 Dentist appointment
 
@@ -92,7 +96,7 @@ dentist appointment tomorrow at 3pm => day 12-08 | Added, Dentist appointment [U
 no, thursday => day 12-10 | Moved, Dentist appointment [Undo]
 move dentist to 4pm => day 12-10 | Moved, Dentist appointment [Undo]
 push dentist back by 30 minutes => day 12-10 | Moved, Dentist appointment [Undo]
-move the dentist => ask Move Dentist appointment to when?
+move the dentist => ask Move Dentist appointment to when? [Today 08:15/Today 18:00/Tomorrow 09:00]
 friday => day 12-11 | Moved, Dentist appointment [Undo]
 
 # Done and skip; a single item cannot be skipped
@@ -109,7 +113,7 @@ mark report as done => - | Done, Finish the report [Undo]
 seed: meeting tomorrow 9 to 10am
 call mom tomorrow morning => day 12-08 | Added, Call mom [Undo]
 dentist tomorrow => day 12-08 | Added, Dentist [Undo]
-what's on tomorrow => read Tomorrow: 07:00 Call mom; 07:30 Dentist; 09:00 Meeting
+what's on tomorrow => read Tomorrow: 07:00 Call mom; 07:40 Dentist; 09:00 Meeting
 what tasks do I have => read Tasks:
 
 # A failed write changes nothing
