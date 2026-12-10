@@ -26,6 +26,7 @@ if [ -n "$ANDROID_JAR" ]; then
       echo "  object layout {"; ls app/src/main/res/layout | sed 's/\.xml$//' | sed 's/.*/    const val & = 0/'; echo "  }"
       echo "  object drawable {"; ls app/src/main/res/drawable | sed 's/\.xml$//' | sed 's/.*/    const val & = 0/'; echo "  }"
       echo "  object dimen {"; grep -ohE '<dimen name="[a-z_0-9]+"' app/src/main/res/values/dimens.xml | sed 's/<dimen name="//; s/"//' | sed 's/.*/    const val & = 0/'; echo "  }"
+      echo "  object color {"; grep -ohE '<color name="[a-z_0-9]+"' app/src/main/res/values/colors.xml | sed 's/<color name="//; s/"//' | sed 's/.*/    const val & = 0/'; echo "  }"
       echo "}"; } > /tmp/check-stub/R.kt
     kotlinc $plain /tmp/check-stub/MainActivity.kt /tmp/check-stub/R.kt -cp "$ANDROID_JAR:/tmp/check-engine" -jvm-target 17 -d /tmp/check-app
     python3 tools/rescheck.py app/src/main "$ANDROID_JAR"

@@ -2,6 +2,7 @@
 
 package sched.app.kit
 
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
@@ -17,6 +18,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
@@ -59,11 +61,9 @@ object Ink {
     val remove: Color @Composable get() = MaterialTheme.colorScheme.error
     val main: Color @Composable get() = MaterialTheme.colorScheme.onSurface
     val quiet: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
-    /** The notice: Android's inverse colours, so it reads as a message about the screen, not part of it. */
-    val notice: Color @Composable get() = MaterialTheme.colorScheme.inverseSurface
-    val onNotice: Color @Composable get() = MaterialTheme.colorScheme.inverseOnSurface
-    val noticeAction: Color @Composable get() = MaterialTheme.colorScheme.inversePrimary
-    /** Everything that comes over the screen (sheets, the month, a list from a pill): one tone, with a shadow and the day dimmed behind. */
+    /** The edge of a quiet (outlined) button. */
+    val outline: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
+    /** A container grown open (the top bar into a panel, the dock into a sheet) and the dock's bar: one tone, with a shadow. */
     val overlay: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerLow
 }
 
@@ -71,27 +71,35 @@ object Ink {
  * The three shapes (DESIGN.md, Shapes), chosen by what a thing is, never by its state.
  */
 object Corners {
-    /** Anything you press: buttons, pills, the chip, the mic, the dock, days. Fully round. */
+    /** Anything you press: buttons, the mic, the dock's bar, days. Fully round. */
     val press: Shape = CircleShape
-    /** Anything that holds content: blocks, row groups, fields, the notice. One radius. */
+    /** Anything that holds content: blocks, row groups, fields. One radius. */
     val content: CornerBasedShape @Composable get() = MaterialTheme.shapes.large
-    /** What rises from the bottom edge: sheets. Large top corners, square against the edge. */
+    /** The dock grown into a sheet: large top corners, square against the bottom edge. */
     val sheet: Shape @Composable get() = MaterialTheme.shapes.extraLarge.copy(bottomStart = CornerSize(0), bottomEnd = CornerSize(0))
-    /** What drops from the top bar: the month, a list from a pill. Large bottom corners, square against the bar. */
+    /** The top bar, grown or not: large bottom corners, square against the top edge. */
     val panel: Shape @Composable get() = MaterialTheme.shapes.extraLarge.copy(topStart = CornerSize(0), topEnd = CornerSize(0))
     /** The press reaction: a held thing tightens to this, whatever its shape. */
     val pressed: Shape @Composable get() = MaterialTheme.shapes.medium
 
-    /** A button in a connected group: round at the group's ends, tight where it meets its neighbours. */
+    /**
+     * A button's shape, as it is pressed: fully round at rest, morphing toward the pressed corners while held; in a connected
+     * group ([index] of [count]) round at the group's ends and tight where it meets its neighbours.
+     */
     @Composable
-    fun connected(index: Int, count: Int): Shape {
-        val inner = MaterialTheme.shapes.small
-        val round = CornerSize(50)
+    fun button(pressed: Boolean, index: Int = 0, count: Int = 1): Shape {
+        val outer by animateIntAsState(if (pressed) PRESSED_PERCENT else ROUND_PERCENT, Motion.fastSpatial(), label = "corner")
+        fun corner(end: Boolean) = CornerSize(if (end) outer else minOf(INNER_PERCENT, outer))
         return RoundedCornerShape(
-            topStart = if (index == 0) round else inner.topStart, bottomStart = if (index == 0) round else inner.bottomStart,
-            topEnd = if (index == count - 1) round else inner.topEnd, bottomEnd = if (index == count - 1) round else inner.bottomEnd,
+            topStart = corner(index == 0), bottomStart = corner(index == 0),
+            topEnd = corner(index == count - 1), bottomEnd = corner(index == count - 1),
         )
     }
+
+    private const val ROUND_PERCENT = 50
+    private const val PRESSED_PERCENT = 25
+    private const val INNER_PERCENT = 12
+
 }
 
 /** Spacing, from res/values/dimens.xml: the one place these numbers live, shared with the widget. */
@@ -119,6 +127,11 @@ object Measure {
     val Dot: Dp @Composable get() = dimensionResource(R.dimen.dot)
     val DayCell: Dp @Composable get() = dimensionResource(R.dimen.day_cell)
     val Lift: Dp @Composable get() = dimensionResource(R.dimen.lift)
+    val PanelMax: Dp @Composable get() = dimensionResource(R.dimen.panel_max)
+    /** A button in a bar or a row; a sheet's own buttons are large. */
+    val Button: Dp @Composable get() = dimensionResource(R.dimen.button)
+    val ButtonLarge: Dp @Composable get() = dimensionResource(R.dimen.button_large)
+    val Outline: Dp @Composable get() = dimensionResource(R.dimen.outline)
 }
 
 /** How far a stepped-back thing (past, done) fades. */

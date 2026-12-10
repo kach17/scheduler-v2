@@ -218,25 +218,28 @@ fun main() {
         }
     }
 
-    check("zones: the UX spec's focus table, one mode at a time") {
+    check("zones: two containers, at most one grown; while one is, the day steps back and a tap closes it") {
         val q = Focus.Asking("What time?", emptyList())
         val list = Focus.Reading("Today", emptyList())
         fun row(m: Mode, away: Boolean = true) = Zones.of(m, away).let { z ->
-            "${z.bottom} notice=${z.notice} chip=${z.chip} dim=${z.dimmed} layer=${z.layer}" + (if (z.tapCloses) " tapCloses" else "") +
-                (if (z.question != null) " q" else "") + (if (z.reading != null) " read" else "")
+            "${z.top} ${z.dock}" + (if (z.message) " message" else "") + (if (z.today) " today" else "") + (if (z.stepBack) " back" else "") +
+                (if (z.tapCloses) " tapCloses" else "") + (z.layer?.let { " $it" } ?: "") + (if (z.question != null) " q" else "") + (if (z.reading != null) " read" else "")
         }
-        eq(row(Mode.Day), "DOCK notice=true chip=true dim=false layer=null")
-        eq(row(Mode.Day, away = false), "DOCK notice=true chip=false dim=false layer=null", "no chip on today")
-        eq(row(Mode.Listening(Mode.Day)), "DOCK notice=false chip=false dim=true layer=null", "listening: notice and chip step aside")
-        eq(row(Mode.Listening(Mode.Asking(q))), "QUESTION notice=false chip=false dim=true layer=null q", "answering by voice keeps the question")
-        eq(row(Mode.Asking(q)), "QUESTION notice=true chip=false dim=true layer=null tapCloses q", "asking: the mic is how it is answered")
-        eq(row(Mode.Reading(list)), "READING notice=true chip=false dim=true layer=null tapCloses read", "an answer rises from the bottom, where it was asked")
-        eq(row(Mode.Reading(list, fromTop = true)), "DOCK notice=true chip=false dim=true layer=LIST tapCloses read", "a pill's list drops from the top, where it was tapped")
-        eq(row(Mode.Typing(null)), "KEYBOARD notice=true chip=false dim=true layer=null tapCloses", "the keyboard takes the dock's place")
-        eq(row(Mode.Editing), "FORM notice=true chip=false dim=true layer=null tapCloses", "the form takes the dock's place")
-        eq(row(Mode.Month), "DOCK notice=true chip=false dim=true layer=MONTH tapCloses", "the month drops from the top; the dock stays")
-        eq(row(Mode.Settings), "NONE notice=true chip=false dim=false layer=SETTINGS")
-        eq(row(Mode.FirstRun), "NONE notice=false chip=false dim=false layer=FIRST_RUN")
+        eq(row(Mode.Day), "REST REST message today")
+        eq(row(Mode.Day, away = false), "REST REST message", "the way back to now only when away from it")
+        eq(row(Mode.Listening(Mode.Day)), "REST LISTENING back", "listening: the message steps aside; letting go ends it, not a tap")
+        eq(row(Mode.Listening(Mode.Asking(q))), "REST QUESTION back q", "answering by voice keeps the question")
+        eq(row(Mode.Asking(q)), "REST QUESTION back tapCloses q")
+        eq(row(Mode.Reading(list)), "REST ANSWER back tapCloses read", "an answer grows from the dock, where it was asked")
+        eq(row(Mode.Typing(null)), "REST TYPING back tapCloses")
+        eq(row(Mode.Editing), "REST FORM tapCloses", "the day draws the edited block in front itself")
+        eq(row(Mode.Month), "MONTH REST back tapCloses", "the month grows from the title")
+        eq(row(Mode.ToDo), "TODO REST back tapCloses", "the to-do list grows from its button")
+        eq(row(Mode.Settings), "REST NONE message SETTINGS")
+        eq(row(Mode.FirstRun), "REST NONE FIRST_RUN")
+        val all = listOf(Mode.Day, Mode.Listening(Mode.Day), Mode.Asking(q), Mode.Reading(list), Mode.Typing(null), Mode.Editing, Mode.Month, Mode.ToDo)
+        eq(all.count { Zones.of(it, true).let { z -> z.top != Top.REST && z.dock != Dock.REST } }, 0, "never both grown")
+        eq(all.all { Zones.of(it, true).let { z -> !z.message || (z.top == Top.REST && z.dock == Dock.REST) } }, true, "a message only at rest")
     }
 
     check("zones: a reply moves the mode the same way from every surface") {
@@ -271,9 +274,9 @@ fun main() {
         fun line() = s.engine.attention().entries.joinToString("; ") { "${it.occurrence.item.title}: ${it.reason}" }
         eq(line(), "Take pills: In 10 min; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
         s.now = START.withHour(8).withMinute(50)
-        eq(line(), "Take pills: Still on your list; Call mom: In 10 min; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
+        eq(line(), "Take pills: From earlier; Call mom: In 10 min; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
         s.now = START.withHour(10)
-        eq(line(), "Take pills: Still on your list; Call mom: Still on your list; Submit the form: Was due today; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
+        eq(line(), "Take pills: From earlier; Call mom: From earlier; Submit the form: Was due today; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
         s.say("done with call mom"); s.say("done with pills")
         eq(line(), "Submit the form: Was due today; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
         s.now = START.withHour(11).withMinute(15)
@@ -321,7 +324,7 @@ fun main() {
         eq(s.engine.reconcile(START.withHour(11).withMinute(50)).missed, emptyList<Occurrence>(), "already listed before")
         eq(s.engine.reconcile().missed, emptyList<Occurrence>(), "nothing to compare without a last run")
         val w = s.engine.reconcile().widget
-        eq(w.title, "Today"); eq(w.next, emptyList<Occurrence>()); eq(w.attention, 2)
+        eq(w.title, "Today"); eq(w.next, emptyList<Occurrence>()); eq(w.todo to w.warm, 2 to true, "what passed is counted, warm")
         s.say("gym today at 6pm")
         eq(s.engine.reconcile().widget.next.map { it.item.title }, listOf("Gym"))
     }
@@ -376,7 +379,7 @@ fun main() {
         eq(states.size, 2); eq(events.map { it::class.simpleName }, listOf("Speak", "Pulse"))
         val mom = s.engine.snapshot.items.values.single().id
         events.clear(); s.engine.ring(mom, null)
-        eq(events, listOf<Event>(Event.Pulse(mom)), "a ring pulses its block in an open app")
+        eq(events.map { (it as? Event.Rang)?.ring?.item }, listOf<Long?>(mom), "a ring reaches an open app, which says it with Done")
         s.say("what's next")
         eq(states.size, 2, "a read changes nothing")
         s.engine.tick(); eq(states.size, 2, "same minute")
@@ -499,30 +502,46 @@ fun main() {
 
     // ---------------------------------------------------------------- screen models: the load check, where it can be counted
 
-    check("screens: today shows only what is ahead; the status line says now and next; what is still on your list is one count") {
+    check("screens: today shows only what is ahead; the status line says now and next; what passed moves to the to-do list") {
         val s = Session()
         s.say("call mom at 9am"); s.say("dentist appointment at 11am"); s.say("buy milk")
         val today = START.toLocalDate()
         fun day() = s.engine.dayModel(today)
         fun blocks() = day().blocks.joinToString(" ") { "${it.title}:${it.state}" + (it.note?.let { n -> "($n)" } ?: "") }
-        eq(day().status, "Call mom in 1 h"); eq(day().untimed, "1 without a time"); eq(day().waiting, null)
+        eq(day().status, "Call mom in 1 h"); eq(s.engine.toDo().anytime.map { it.title }, listOf("Buy milk")); eq(s.engine.toDo().warm, false)
         s.now = START.withHour(9).withMinute(10)
         eq(day().status, "Call mom, ends in 20 min"); eq(day().statusAt, "Call mom until 09:30", "the widget's line needs no minute tick")
-        eq(blocks(), "Call mom:RUNNING(ends in 20 min) Dentist appointment:NEXT(in 1 h 50 min)")
+        eq(blocks(), "Call mom:RUNNING Dentist appointment:NEXT(in 1 h 50 min)")
         eq(day().blocks.map { it.finishable }, listOf(true, false), "a task can be finished by holding it; an appointment just passes")
         eq(day().fromHour, 9, "today starts at the hour now is in")
         s.now = START.withHour(9).withMinute(45)
         eq(blocks(), "Dentist appointment:NEXT(in 1 h 15 min)", "past and not done leaves the timeline")
-        eq(day().waiting, "Still on your list · 1"); eq(day().status, "Free until 11:00")
+        eq(s.engine.toDo().earlier.map { it.title }, listOf("Call mom")); eq(s.engine.toDo().warm, true); eq(day().status, "Free until 11:00")
         s.say("done with call mom")
-        eq(day().waiting, null, "done takes it off the list")
+        eq(s.engine.toDo().earlier, emptyList<ToDoRow>(), "done takes it off the list")
         s.now = START.withHour(10).withMinute(30)
         eq(day().status, "Dentist appointment in 30 min")
         s.now = START.withHour(12)
         eq(day().status, "Nothing else today")
-        eq(s.engine.dayModel(today.plusDays(1)).status, "Nothing planned"); eq(s.engine.dayModel(today.plusDays(1)).waiting, null)
+        eq(s.engine.dayModel(today.plusDays(1)).status, "Nothing planned")
         eq(s.engine.dayModel(today.plusDays(1)).fromHour, 7, "another day shows its waking hours")
         eq(s.engine.dayModel(today.plusDays(1)).toHour, 23)
+    }
+
+    check("to do: Earlier then Anytime, one count, warm only while something from earlier waits, one step that settles it") {
+        val s = Session()
+        s.say("call mom at 9am"); s.say("buy milk"); s.say("pay rent")
+        fun todo() = s.engine.toDo()
+        eq(todo().count, 2); eq(todo().warm, false); eq(todo().earlier.size, 0)
+        s.now = START.withHour(9).withMinute(45)
+        val row = todo().earlier.single()
+        eq(row.title to row.detail, "Call mom" to "was 09:00"); eq(row.step?.label, "Later today")
+        eq(todo().count, 3); eq(todo().warm, true)
+        eq(todo().anytime.map { it.title }, listOf("Buy milk", "Pay rent"))
+        s.engine.handle(Input.Run("todo-step", row.step!!.command))
+        eq(todo().earlier, emptyList<ToDoRow>(), "the step moves it back onto the day"); eq(todo().warm, false)
+        eq(s.engine.dayModel(START.toLocalDate()).blocks.map { it.title }, listOf("Call mom"))
+        eq(s.engine.reconcile().widget.let { it.todo to it.warm }, 2 to false, "the widget shows the same count")
     }
 
     check("screens: the form starts small, says its defaults, and every state has at most three buttons and one primary") {

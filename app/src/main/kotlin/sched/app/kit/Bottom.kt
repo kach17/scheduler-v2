@@ -2,6 +2,11 @@
 
 package sched.app.kit
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -19,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -30,31 +36,38 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallExtendedFloatingActionButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.ui.semantics.contentDescription
@@ -64,69 +77,73 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.toPath
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Matrix
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import kotlin.math.roundToInt
 import sched.engine.Look
 
-/**
- * The dock: the only place adding starts, always there on the day, in the same place. Material's floating toolbar: the keyboard
- * and the hold label until the first add; while listening, the words as they are heard; the mic in its action slot.
+/*
+ * The dock (DESIGN.md, The system; SCREENS.md, Dock): the one container at the bottom, for everything said and every answer.
+ * At rest and while listening it is one round bar with the mic at its end. Grown, it becomes a sheet square against the
+ * bottom edge (a question, an answer, the form). Typing opens the bar into a field. Nothing else is ever drawn at the bottom.
  */
-@Composable
-fun Dock(heard: String?, hint: String?, typeLabel: String, onType: () -> Unit, mic: @Composable () -> Unit) =
-    HorizontalFloatingToolbar(
-        expanded = true, floatingActionButton = mic, modifier = Modifier.padding(bottom = Space.S),
-        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(toolbarContainerColor = Ink.overlay),
-    ) {
-        if (heard != null) Txt(heard, Role.Body, Modifier.padding(horizontal = Space.M).widthIn(max = Measure.BarText), lines = 2)
-        else {
-            GlyphButton(typeLabel, Glyph.KEYBOARD, onType)
-            if (hint != null) Txt(hint, Role.Label, Modifier.padding(end = Space.S), lines = 1)
-        }
-    }
+
+/** A message the dock is showing: one line or two, at most one button, and how long it stays. `key` restarts its time. */
+data class DockMessage(val text: String, val button: String?, val seconds: Int, val key: Int, val onButton: () -> Unit)
 
 /**
- * Typing: the dock opened into a field, in the same toolbar. The field has no box of its own. Its action slot holds one thing
- * with two purposes: the mic while the field is empty, send (the one primary) once there is something to send. The keyboard's
- * own key sends too.
+ * The dock at rest or listening. Who speaks, in order: the words being heard (the latest stay in view); else the app's
+ * message with its one timed button; else the keyboard, with the hold label until the first add, or the last change's Undo.
+ * The keyboard gives way while the dock listens or speaks.
+ */
+@Composable
+fun Dock(
+    heard: String?, message: DockMessage?, hint: String?, undo: String?, onUndo: () -> Unit,
+    typeLabel: String, onType: () -> Unit, mic: @Composable () -> Unit,
+) {
+    val says = when { heard != null -> 0; message != null -> 1; else -> 2 }
+    Bar(end = mic) {
+        Swap(says) { who ->
+            when (who) {
+                0 -> Txt(heard.orEmpty(), Role.Body, Modifier.widthIn(max = Measure.BarText).padding(horizontal = Space.M), latest = true)
+                1 -> if (message != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Txt(
+                        message.text, Role.Body,
+                        Modifier.widthIn(max = Measure.BarText).padding(start = Space.M, end = Space.Xs).semantics { liveRegion = LiveRegionMode.Polite },
+                        lines = 2,
+                    )
+                    if (message.button != null) TimedButton(message.button, message.seconds, message.key, message.onButton)
+                }
+                else -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    GlyphButton(typeLabel, Glyph.KEYBOARD, onType)
+                    when {
+                        undo != null -> ActionButton(undo, onUndo, Tone.Plain)
+                        hint != null -> Txt(hint, Role.Label, Modifier.padding(end = Space.S), lines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Typing: the bar opened into a field. Its end holds one thing with two purposes: the mic while the field is empty, send
+ * (the one primary) once there is something to send. The keyboard's own key sends too.
  */
 @Composable
 fun TypingBar(value: String, onValue: (String) -> Unit, hint: String, sendLabel: String, onSend: () -> Unit, focus: FocusRequester, mic: @Composable () -> Unit) =
-    HorizontalFloatingToolbar(
-        expanded = true, modifier = Modifier.padding(bottom = Space.S),
-        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(toolbarContainerColor = Ink.overlay),
-        floatingActionButton = {
-            Swap(value.isBlank()) { empty ->
-                if (empty) mic()
-                else FilledIconButton(onClick = onSend, modifier = Modifier.size(Measure.Mic).semantics { contentDescription = sendLabel }, shape = Corners.press) {
-                    GlyphIcon(Glyph.SEND)
-                }
+    Bar(end = {
+        Swap(value.isBlank()) { empty ->
+            if (empty) mic()
+            else FilledIconButton(onClick = onSend, modifier = Modifier.size(Measure.Mic).semantics { contentDescription = sendLabel }, shape = Corners.press) {
+                GlyphIcon(Glyph.SEND)
             }
-        },
-    ) {
+        }
+    }) {
         Box(Modifier.width(Measure.BarText).padding(horizontal = Space.M), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) Txt(hint, Role.Body, ink = Ink.quiet, lines = 1)
             BasicTextField(
@@ -137,6 +154,80 @@ fun TypingBar(value: String, onValue: (String) -> Unit, hint: String, sendLabel:
             )
         }
     }
+
+/**
+ * A screen with no dock (settings) still answers in the same place and the same bar: the message with its timed button, or
+ * the last change's Undo. Nothing when there is neither.
+ */
+@Composable
+fun MessageBar(message: DockMessage?, undo: String?, onUndo: () -> Unit) =
+    Appear(message != null || undo != null) {
+        Bar(end = {}) {
+            if (message != null) {
+                Txt(message.text, Role.Body, Modifier.widthIn(max = Measure.BarText).padding(start = Space.M, end = Space.Xs).semantics { liveRegion = LiveRegionMode.Polite }, lines = 2)
+                if (message.button != null) TimedButton(message.button, message.seconds, message.key, message.onButton)
+            } else if (undo != null) ActionButton(undo, onUndo, Tone.Plain)
+        }
+    }
+
+/** The round bar, in the overlay tone with its shadow; it grows with its words at any text size, the mic at its end. */
+@Composable
+private fun Bar(end: @Composable () -> Unit, content: @Composable RowScope.() -> Unit) =
+    Surface(Modifier.padding(horizontal = Space.L, vertical = Space.S), shape = Corners.press, color = Ink.overlay, shadowElevation = Measure.Lift) {
+        Row(
+            Modifier.heightIn(min = Measure.Mic + Space.S * 2).padding(Space.S),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Xs),
+        ) {
+            content()
+            end()
+        }
+    }
+
+/**
+ * A message's one button: the one button, its fill draining as the time to use it runs out. The time to undo is time, and
+ * time is drawn the same way as every other progress.
+ */
+@Composable
+fun TimedButton(label: String, seconds: Int, key: Int, onClick: () -> Unit) {
+    val left = remember { Animatable(1f) }
+    LaunchedEffect(key) { left.snapTo(1f); left.animateTo(0f, tween(seconds * 1000, easing = LinearEasing)) }
+    ActionButton(label, onClick, Tone.Tonal, fill = left.value)
+}
+
+/**
+ * The dock grown into a sheet: one task at a time (a question, an answer, the form), square against the bottom edge, the
+ * overlay tone with its shadow. Sized by its content (a list by `listRows`); what does not fit scrolls, and its buttons stay
+ * in view under it. When it can be closed, its handle drags it down; Back and a tap on the timeline are the screen's one rule
+ * for whatever is open. A screen reader is told its title when it opens and reads it as one group.
+ */
+@Composable
+fun Sheet(
+    title: String?, onClose: (() -> Unit)?, modifier: Modifier = Modifier, listRows: Float? = null, spoken: String? = title,
+    actions: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+) {
+    // A list stops at three and a half rows: the half row shows there is more.
+    val cap = listRows?.let { Modifier.heightIn(max = (Measure.Touch + Space.S + Space.Xxs) * it) } ?: Modifier
+    var drag by remember { mutableFloatStateOf(0f) }
+    val closeAt = with(LocalDensity.current) { Measure.Touch.toPx() * 2 }
+    val dragging = if (onClose == null) Modifier else Modifier.draggable(
+        orientation = Orientation.Vertical,
+        state = rememberDraggableState { d -> drag = (drag + d).coerceAtLeast(0f) },
+        onDragStopped = { if (drag > closeAt) onClose(); drag = 0f },
+    )
+    Surface(
+        modifier.fillMaxWidth().offset { IntOffset(0, drag.roundToInt()) }.semantics { paneTitle = spoken ?: ""; isTraversalGroup = true },
+        shape = Corners.sheet, color = Ink.overlay, shadowElevation = Measure.Lift,
+    ) {
+        Column(Modifier.padding(start = Space.L, end = Space.L, bottom = Space.M)) {
+            Box(Modifier.fillMaxWidth().then(dragging), contentAlignment = Alignment.Center) {
+                if (onClose != null) BottomSheetDefaults.DragHandle() else Box(Modifier.padding(top = Space.L))
+            }
+            if (title != null) Txt(title, Role.Heading, Modifier.padding(bottom = Space.S), heading = true)
+            Column(Modifier.weight(1f, fill = false).then(cap).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S), content = content)
+            if (actions != null) actions()
+        }
+    }
+}
 
 /** What the mic is doing; it shows each in itself (DESIGN.md, Interactions: the mic). */
 enum class MicState { Idle, Listening, Busy }
@@ -220,74 +311,3 @@ private class MorphShape(private val morph: Morph, private val progress: Float) 
     }
 }
 
-/**
- * The one notice: one line (two at most) and at most one button, in the inverse colours Android uses for this. Announced
- * politely to a screen reader. Laid out as text then button, so the button can never sit on the words.
- */
-@Composable
-fun Notice(text: String, button: String?, seconds: Int, key: Int, onButton: () -> Unit) {
-    // Its remaining time drains along its bottom edge: an Undo window is time, and time is made visible.
-    val left = remember { Animatable(1f) }
-    LaunchedEffect(key) { left.snapTo(1f); left.animateTo(0f, tween(seconds * 1000, easing = LinearEasing)) }
-    val bar = Ink.noticeAction
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = Space.L).semantics { liveRegion = LiveRegionMode.Polite }
-            .drawWithContent {
-                drawContent()
-                val h = DRAIN_BAR.toPx()
-                drawRect(bar.copy(alpha = DRAIN_ALPHA), topLeft = Offset(0f, size.height - h), size = Size(size.width * left.value, h))
-            },
-        shape = Corners.content, color = Ink.notice, contentColor = Ink.onNotice,
-    ) {
-        Row(Modifier.padding(start = Space.L, end = Space.Xs).heightIn(min = Measure.Touch), verticalAlignment = Alignment.CenterVertically) {
-            Txt(text, Role.Body, Modifier.weight(1f).padding(vertical = Space.M), ink = Color.Unspecified, lines = 2)
-            if (button != null) TextButton(onButton, colors = ButtonDefaults.textButtonColors(contentColor = Ink.noticeAction)) { Text(button) }
-        }
-    }
-}
-
-private val DRAIN_BAR = 3.dp
-private const val DRAIN_ALPHA = 0.7f
-
-/** The way back to now, above the notice (both can show at once). Its arrow points the way: up to now, or back or on to today. */
-@Composable
-fun BackChip(label: String, way: Glyph, turn: Float, onClick: () -> Unit) =
-    SmallExtendedFloatingActionButton(onClick = onClick, shape = Corners.press, containerColor = Ink.accentSoft, contentColor = Ink.onAccentSoft) {
-        GlyphIcon(way, turn = turn)
-        Spacer(Modifier.width(Space.S))
-        Text(label)
-    }
-
-/**
- * A sheet: one task at a time, risen from the bottom edge in the dock's place (the bottom holds one surface). Sized by its content (a list by `listRows`); what does not fit scrolls, and its buttons stay in view under it. When it
- * can be closed, its handle drags it down; Back and a tap outside are the screen's one rule for whatever is on top. A screen reader is
- * told its title when it opens and reads it as one group.
- */
-@Composable
-fun Sheet(
-    title: String?, onClose: (() -> Unit)?, modifier: Modifier = Modifier, listRows: Float? = null, spoken: String? = title,
-    actions: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
-) {
-    // A list stops at three and a half rows: the half row shows there is more.
-    val cap = listRows?.let { Modifier.heightIn(max = (Measure.Touch + Space.S + Space.Xxs) * it) } ?: Modifier
-    var drag by remember { mutableFloatStateOf(0f) }
-    val closeAt = with(LocalDensity.current) { Measure.Touch.toPx() * 2 }
-    val dragging = if (onClose == null) Modifier else Modifier.draggable(
-        orientation = Orientation.Vertical,
-        state = rememberDraggableState { d -> drag = (drag + d).coerceAtLeast(0f) },
-        onDragStopped = { if (drag > closeAt) onClose(); drag = 0f },
-    )
-    Surface(
-        modifier.fillMaxWidth().offset { IntOffset(0, drag.roundToInt()) }.semantics { paneTitle = spoken ?: ""; isTraversalGroup = true },
-        shape = Corners.sheet, color = Ink.overlay, shadowElevation = Measure.Lift,
-    ) {
-        Column(Modifier.padding(start = Space.L, end = Space.L, bottom = Space.M)) {
-            Box(Modifier.fillMaxWidth().then(dragging), contentAlignment = Alignment.Center) {
-                if (onClose != null) BottomSheetDefaults.DragHandle() else Box(Modifier.padding(top = Space.L))
-            }
-            if (title != null) Txt(title, Role.Item, Modifier.padding(bottom = Space.S), heading = true)
-            Column(Modifier.weight(1f, fill = false).then(cap).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S), content = content)
-            if (actions != null) actions()
-        }
-    }
-}

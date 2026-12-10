@@ -28,7 +28,7 @@ object Words {
     const val NOTHING_PLANNED = "Nothing planned"
     const val NEXT = "Next"
     const val TASKS = "Tasks"
-    const val MISSED = "Still on your list"
+    const val MISSED = "From earlier"
     const val NOW = "Now"
     const val ON = "On"
     const val OFF = "Off"
@@ -57,8 +57,10 @@ object Words {
     const val IMPORT_WHY = "Replaces everything with the file"
     const val NOT_A_BACKUP = "that is not a saved file from this app"
     const val EXPORTED = "Saved to your file"
-    const val NOT_NOW = "Not now"
     const val ALLOW = "Allow"
+    const val START = "Start"
+    const val FIRST_RUN = "Before you start"
+    const val CHANGE_LATER = "Anything you skip can be set up later in Settings"
     const val REQ_MIC = "Microphone"
     const val REQ_SPEECH = "Offline speech"
     const val REQ_NOTIFY = "Notifications"
@@ -92,9 +94,12 @@ object Words {
     const val KIND = "Kind"
     const val HEADS_UP = "Heads-up"
     const val NOTHING_ELSE = "Nothing else today"
-    const val WITHOUT_TIME = "Without a time"
-    const val BACK_TO_TODAY = "Back to today"
-    const val BACK_TO_NOW = "Back to now"
+    const val TODO = "To do"
+    const val EARLIER = "Earlier"
+    const val ANYTIME = "Anytime"
+    const val LATER_TODAY = "Later today"
+    const val TOMORROW = "Tomorrow"
+    const val HINT_FINISH = "Hold a block to finish it"
     const val BACK = "Back"
     const val OK = "OK"
     const val STEP_NEXT = "Next"
@@ -104,7 +109,6 @@ object Words {
     const val BEDTIME = "Bedtime"
     const val WAKE_UP = "Wake up"
     const val NEW_ITEM = "New"
-    const val HOLD_TO_FINISH = "Hold to finish"
     const val FINISH = "Finish"
     const val LET_GO_TO_CANCEL = "Let go to cancel"
     const val DELETE = "Delete"
@@ -158,10 +162,12 @@ object Words {
     fun month(ym: java.time.YearMonth) = ym.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + ym.year
     /** "M", "T", ... for the month grid's header. */
     fun weekdayLetter(d: java.time.DayOfWeek) = d.getDisplayName(TextStyle.NARROW, Locale.ENGLISH)
-    /** The widget's count of what needs the person; nothing when nothing does. */
-    fun needYou(n: Int) = if (n == 0) "" else "$MISSED · $n"
-    /** Tasks with no time, as a count. */
-    fun untimed(n: Int) = "$n without a time"
+    /** The to-do button, for a screen reader: "To do, 3". */
+    fun todo(n: Int) = "$TODO, $n"
+    /** An Earlier row's old time: "was 09:00", "was Mon 09:00". */
+    fun was(m: Moment, c: Context) = "was " + if (m.date == c.today) time(m.time, c) else at(m, c)
+    /** A reminder ringing while the app is open. */
+    fun ringing(title: String) = "$title, now"
     /** How full another day is. */
     fun things(n: Int) = when (n) { 0 -> NOTHING_PLANNED; 1 -> "1 thing"; else -> "$n things" }
     /** The status line under the day. */
@@ -172,7 +178,6 @@ object Words {
     fun until(title: String, t: LocalTime, c: Context) = "$title until ${time(t, c)}"
     /** The countdown on a block. */
     fun inMinutes(m: Int) = "in ${minutes(m)}"
-    fun endsInShort(m: Int) = "ends in ${minutes(m)}"
     /** "23:00 – 07:00". */
     fun stretch(from: LocalTime, to: LocalTime, c: Context) = "${time(from, c)} – ${time(to, c)}"
     /** A lead time: "15 min before", "At the time". */

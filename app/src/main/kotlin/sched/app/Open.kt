@@ -1,14 +1,10 @@
 package sched.app
 
-import android.app.DatePickerDialog
 import android.app.PendingIntent
-import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import sched.engine.Moment
-import java.time.LocalDate
-import java.time.LocalTime
 
 /** Where a tap from outside the app (a notification, the widget) takes the person. */
 sealed interface Destination {
@@ -17,8 +13,8 @@ sealed interface Destination {
     data class Item(val id: Long, val at: Moment?) : Destination
     /** Straight into listening: the widget's mic. */
     data object Listen : Destination
-    /** What is still on your list: the widget's pill. */
-    data object Waiting : Destination
+    /** The to-do list, grown open: the widget's count. */
+    data object ToDo : Destination
 }
 
 /**
@@ -37,7 +33,7 @@ object Open {
         when (to) {
             Destination.Home -> {}
             Destination.Listen -> intent.putExtra(WHERE, "listen")
-            Destination.Waiting -> intent.putExtra(WHERE, "waiting")
+            Destination.ToDo -> intent.putExtra(WHERE, "todo")
             is Destination.Item -> { intent.putExtra(WHERE, "item").putExtra(ITEM, to.id); to.at?.let { intent.putExtra(AT, it.minutes) } }
         }
         return PendingIntent.getActivity(context, code, intent, FLAGS)
@@ -55,18 +51,9 @@ object Open {
         intent.removeExtra(WHERE)
         return when (where) {
             "listen" -> Destination.Listen
-            "waiting" -> Destination.Waiting
+            "todo" -> Destination.ToDo
             "item" -> Destination.Item(intent.getLongExtra(ITEM, -1), if (intent.hasExtra(AT)) Moment(intent.getIntExtra(AT, 0)) else null)
             else -> Destination.Home
         }
     }
-}
-
-/** The phone's own date and time pickers, the way people know them; the time one follows the phone's 12 or 24 hour clock. */
-object Pickers {
-    fun time(context: Context, initial: LocalTime, clock24: Boolean, picked: (LocalTime) -> Unit) =
-        TimePickerDialog(context, { _, h, m -> picked(LocalTime.of(h, m)) }, initial.hour, initial.minute, clock24).show()
-
-    fun date(context: Context, initial: LocalDate, picked: (LocalDate) -> Unit) =
-        DatePickerDialog(context, { _, y, m, d -> picked(LocalDate.of(y, m + 1, d)) }, initial.year, initial.monthValue - 1, initial.dayOfMonth).show()
 }

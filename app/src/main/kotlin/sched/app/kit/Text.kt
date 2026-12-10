@@ -18,7 +18,9 @@ import androidx.compose.ui.text.style.TextOverflow
 enum class Role {
     /** The day at the top. */ DayTitle,
     /** The next thing on the timeline. */ Next,
-    /** A block, a row, a sheet's title. */ Item,
+    /** A block, a row. */ Item,
+    /** A sheet's or a panel's title: the item size, emphasized. */ Heading,
+    /** A large button's label. */ Action,
     Body,
     /** Status lines, details, values: said quietly. */ Quiet,
     /** Group labels and buttons. */ Label,
@@ -27,9 +29,10 @@ enum class Role {
     val style: TextStyle @Composable get() {
         val t = MaterialTheme.typography
         return when (this) {
-            DayTitle -> t.headlineSmall
+            DayTitle -> t.headlineSmallEmphasized
             Next -> t.titleLargeEmphasized
             Item -> t.titleMedium
+            Heading, Action -> t.titleMediumEmphasized
             Body -> t.bodyLarge
             Quiet -> t.bodyMedium
             Label -> t.labelLarge
@@ -43,12 +46,12 @@ enum class Role {
     }
 }
 
-/** Every piece of text. `heading` marks it for screen readers' heading navigation. */
+/** Every piece of text. `heading` marks it for screen readers' heading navigation; `latest` keeps one line and cuts the start, for words still coming. */
 @Composable
 fun Txt(
     text: String, role: Role = Role.Body, modifier: Modifier = Modifier, ink: Color = role.ink, lines: Int = Int.MAX_VALUE,
-    align: TextAlign? = null, heading: Boolean = false,
+    align: TextAlign? = null, heading: Boolean = false, latest: Boolean = false,
 ) = Text(
-    text, if (heading) modifier.semantics { heading() } else modifier, color = ink, style = role.style, maxLines = lines,
-    softWrap = lines != 1, overflow = TextOverflow.Ellipsis, textAlign = align,
+    text, if (heading) modifier.semantics { heading() } else modifier, color = ink, style = role.style, maxLines = if (latest) 1 else lines,
+    softWrap = lines != 1 && !latest, overflow = if (latest) TextOverflow.StartEllipsis else TextOverflow.Ellipsis, textAlign = align,
 )

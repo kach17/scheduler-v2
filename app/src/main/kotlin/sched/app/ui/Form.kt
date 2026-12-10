@@ -7,7 +7,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
 import sched.app.kit.Actions
+import sched.app.kit.Role
+import sched.app.kit.Space
+import sched.app.kit.Txt
 import sched.app.kit.Sheet
 import sched.app.kit.TitleField
 import sched.engine.FormDraft
@@ -61,7 +66,10 @@ fun FormSheet(screen: Screen) {
     val adding = forms.draft?.id == null
     LaunchedEffect(Unit) { if (adding) focus.requestFocus() }
 
+    // The dock grew into the form, so a reply that keeps the form open (a save that could not go through) is said here.
+    val said = message(screen, shown = true)
     Sheet(null, onClose = screen::close, spoken = m.spoken, actions = {
+        if (said != null) Txt(said.text, Role.Quiet, Modifier.padding(vertical = Space.S), lines = 2)
         Actions(m.primary.label, screen::primary, m.cancel, screen::close, if (m.moreOpen && m.canDelete) Words.DELETE else null, screen::deleteForm)
     }) {
         Rows(null, m.rows, screen.clock24, screen::apply) { shape ->

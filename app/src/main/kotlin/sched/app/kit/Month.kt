@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -34,9 +35,9 @@ import sched.engine.Look
 data class Cell(val number: String, val spoken: String, val inMonth: Boolean, val selected: Boolean, val today: Boolean, val past: Boolean, val dots: Int, val onClick: () -> Unit)
 
 /**
- * The month, dropped down from the top bar like every panel opened from there ([TopPanel]). Header: previous, the month, next,
- * and Today when not on today. Weekday letters sit on the same grid as the days. A sideways swipe turns the month, left is
- * later; a tap on the dimmed day around it closes it (the screen's one rule).
+ * The month, grown from the title inside the top bar ([TopBar]). Header: previous, the month, next, and Today when not on
+ * today. Weekday letters sit on the same grid as the days. A sideways swipe turns the month, left is
+ * later; a tap on the day below closes it (the screen's one rule).
  */
 @Composable
 fun MonthPanel(
@@ -52,10 +53,10 @@ fun MonthPanel(
             onHorizontalDrag = { _, d -> dragged += d },
         )
     }) {
-        TopPanel(null) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlyphButton(previous, Glyph.CHEVRON_BACK, { turn(-1) })
-                Txt(title, Role.Item, Modifier.weight(1f), align = TextAlign.Center, heading = true)
+                Txt(title, Role.Heading, Modifier.weight(1f), align = TextAlign.Center, heading = true)
                 GlyphButton(next, Glyph.CHEVRON, { turn(1) })
                 if (today != null) ActionButton(today, onToday, Tone.Plain)
             }
@@ -80,7 +81,7 @@ private fun DayCell(c: Cell, modifier: Modifier) {
     ) {
         val ring = if (c.today && !c.selected) Modifier.border(Measure.NowLine, Ink.accent, CircleShape) else Modifier
         Tap(c.onClick, Modifier.size(Measure.DayCell).then(ring), if (c.selected) Look.SELECTED else Look.REST, base = Color.Transparent, shape = Corners.press) {
-            Box(contentAlignment = Alignment.Center) { Txt(c.number, Role.Body, ink = Color.Unspecified, lines = 1) }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Txt(c.number, Role.Body, ink = Color.Unspecified, lines = 1) }
         }
         Row(Modifier.padding(top = Space.Xxs), horizontalArrangement = Arrangement.spacedBy(Space.Xxs)) {
             repeat(3) { i -> Box(Modifier.size(Measure.Dot).background(if (i < c.dots) Ink.accent else Color.Transparent, CircleShape)) }

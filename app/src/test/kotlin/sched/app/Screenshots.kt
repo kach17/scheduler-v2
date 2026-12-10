@@ -23,8 +23,9 @@ import java.io.File
 import java.time.LocalTime
 
 /**
- * Every state in SCREENS.md, drawn by the real screen on the real engine, in light, dark and the largest font, saved as PNGs to
- * app/build/screenshots (CI uploads them). This is how a screen is looked at before anyone else sees it (DESIGN.md, Proof).
+ * SCREENS.md's states, drawn by the real screen on the real engine, saved as PNGs to app/build/screenshots (CI uploads them).
+ * By default the few that matter now (DESIGN.md, Proof): each state in light at normal size, one dark and one largest-font
+ * shot of the busiest day. `-Pshots=all` draws every state in light, dark and the largest font, for milestones.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -66,14 +67,15 @@ class Screenshots(private val state: String, private val look: String) {
             "day-during" to { s -> s.usualDay(); s.at(9, 10) },
             "day-free" to { s -> s.usualDay(); s.at(9, 45) },
             "day-empty" to { s -> s.platform.clear("learned") },
-            "day-other" to { s -> s.usualDay(); s.screen.chooseDay(MONDAY.plusDays(1)) },
+            "day-away" to { s -> s.usualDay(); s.screen.chooseDay(MONDAY.plusDays(1)) },
+            "todo" to { s -> s.usualDay(); s.at(9, 45); s.screen.openToDo() },
             "listening" to { s -> s.usualDay(); s.at(9, 10); s.screen.micPressed() },
             "mic-busy" to { s -> s.usualDay(); s.at(9, 10); s.screen.micPressed(); s.screen.listening.holdEnded() },
-            "notice-and-chip" to { s -> s.usualDay(); s.screen.send("swim tomorrow at 7am") },
+            "message" to { s -> s.usualDay(); s.screen.send("swim tomorrow at 7am") },
+            "hint" to { s -> s.usualDay(); s.at(9, 10); s.platform.clear("hintedFinish") },
             "question" to { s -> s.usualDay(); s.screen.send("remind me to call dad") },
             "question-answers" to { s -> s.add("gym every day at 6pm"); s.screen.send("cancel gym") },
-            "list-waiting" to { s -> s.usualDay(); s.at(9, 45); s.screen.openWaiting() },
-            "list-answer" to { s -> s.usualDay(); s.add("swim tomorrow at 7am", "lunch with Sam tomorrow at 1pm"); s.screen.send("what's on tomorrow") },
+            "answer" to { s -> s.usualDay(); s.add("swim tomorrow at 7am", "lunch with Sam tomorrow at 1pm"); s.screen.send("what's on tomorrow") },
             "form-new" to { s -> s.usualDay(); s.screen.openNew(MONDAY, LocalTime.of(14, 0)) },
             "form-existing" to { s -> s.usualDay(); s.screen.openItem(s.screen.dayModel(MONDAY).blocks.first { it.title.startsWith("Dentist") }.occurrence) },
             "form-changed" to { s ->
@@ -91,8 +93,16 @@ class Screenshots(private val state: String, private val look: String) {
             "first-run" to { s -> s.missing += Requirement.MICROPHONE; s.platform.clear("firstRunDone") },
         )
 
+        /** The few drawn by default; the rest of [STATES] only with `-Pshots=all`. */
+        private val NOW = listOf(
+            "day-before", "day-during", "day-away", "todo", "month", "listening", "mic-busy", "message", "hint",
+            "question", "answer", "typing", "form-new", "form-changed", "settings", "first-run",
+        )
+
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}")
-        fun params(): List<Array<Any>> = STATES.keys.flatMap { st -> listOf("light", "dark", "large").map { arrayOf<Any>(st, it) } }
+        fun params(): List<Array<Any>> =
+            if (System.getProperty("shots") == "all") STATES.keys.flatMap { st -> listOf("light", "dark", "large").map { arrayOf<Any>(st, it) } }
+            else NOW.map { arrayOf<Any>(it, "light") } + listOf(arrayOf<Any>("day-during", "dark"), arrayOf<Any>("day-during", "large"))
     }
 }

@@ -13,7 +13,7 @@ class Scene(val snapshot: Snapshot, val now: Moment, val context: Context) {
  */
 interface Need {
     val weight: Int
-    /** It is still on the person's list: past and not done. These are counted together as one thing to look at. */
+    /** It passed and is not done: it belongs in the to-do list's Earlier. */
     val waiting: Boolean get() = false
     fun candidates(look: Scene): List<Occurrence> = look.around
     fun reason(o: Occurrence, look: Scene): String?
@@ -70,10 +70,10 @@ object Overlap : Need {
 val NEEDS: List<Need> = listOf(Missed, Overdue, Now, Overlap)
 
 /**
- * What needs the person, heaviest first, at most [limit] entries; `total` counts them all, `waiting` those still on their list.
- * Every surface shows this same list.
+ * What needs the person, heaviest first, at most [limit] entries; `total` counts them all. `waitingEntries` are those that
+ * passed unfinished: the to-do list's Earlier. Every surface shows this same list.
  */
-data class Attention(val entries: List<Entry>, val total: Int, val waiting: Int = 0, val waitingEntries: List<Entry> = emptyList()) {
+data class Attention(val entries: List<Entry>, val total: Int, val waitingEntries: List<Entry> = emptyList()) {
     data class Entry(val occurrence: Occurrence, val reason: String, val weight: Int, val waiting: Boolean = false)
 
     companion object {
@@ -88,7 +88,7 @@ data class Attention(val entries: List<Entry>, val total: Int, val waiting: Int 
             }
             val all = best.values.sortedWith(compareByDescending<Entry> { it.weight }.thenBy { it.occurrence.start })
             val waiting = all.filter { it.waiting }
-            return Attention(all.take(limit), all.size, waiting.size, waiting)
+            return Attention(all.take(limit), all.size, waiting)
         }
     }
 }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The widget (SCREENS.md, Widget): the day and its status line, the mic, the next item set apart, the one after it, and the warm
-  pill. Which parts show depends on the size the launcher gives it. The id lets the launcher round the corners its own way.
+  The widget (SCREENS.md, Widget): the app's top bar (the day, its status line, the to-do count) with the mic, then the next
+  item set apart and the one after it. Which parts show depends on the size the launcher gives it. The id lets the launcher round the corners its own way.
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
@@ -43,6 +43,22 @@
                 android:textSize="@dimen/text_small" />
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/widget_todo"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/touch"
+            android:layout_marginEnd="@dimen/space_s"
+            android:background="@drawable/widget_todo_background"
+            android:drawableStart="@drawable/ic_list"
+            android:drawablePadding="@dimen/space_xs"
+            android:drawableTint="@color/ink_main"
+            android:gravity="center_vertical"
+            android:paddingStart="@dimen/space_m"
+            android:paddingEnd="@dimen/space_m"
+            android:textColor="@color/ink_main"
+            android:textSize="@dimen/text_small"
+            android:visibility="gone" />
+
         <ImageButton
             android:id="@+id/widget_mic"
             android:layout_width="@dimen/mic"
@@ -67,17 +83,4 @@
         android:paddingStart="@dimen/space_m"
         android:paddingTop="@dimen/space_s" />
 
-    <TextView
-        android:id="@+id/widget_attention"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_s"
-        android:background="@drawable/widget_pill_background"
-        android:paddingStart="@dimen/space_l"
-        android:paddingTop="@dimen/space_s"
-        android:paddingEnd="@dimen/space_l"
-        android:paddingBottom="@dimen/space_s"
-        android:textColor="@color/ink_on_warm"
-        android:textSize="@dimen/text_small"
-        android:visibility="gone" />
 </LinearLayout>

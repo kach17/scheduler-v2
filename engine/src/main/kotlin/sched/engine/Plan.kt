@@ -6,8 +6,8 @@ package sched.engine
  */
 data class Alarm(val key: String, val at: Moment, val item: Long, val occurrence: Moment?, val title: String, val nag: Int)
 
-/** What the widget shows: the day, the same status line as the app, the next two things, and what is still on the list. */
-data class Widget(val title: String, val status: String, val next: List<Occurrence>, val attention: Int)
+/** What the widget shows: the top bar (the day, its status line in clock times, the to-do count) and the next two things. */
+data class Widget(val title: String, val status: String, val next: List<Occurrence>, val todo: Int, val warm: Boolean)
 
 /**
  * What the phone should look like now: every alarm to hold, the widget, and what was missed since the last run
@@ -46,8 +46,9 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val missed: List<Oc
             val look = Scene(s, now, c)
             val today = s.occurrences(Span(now, Moment.startOf(c.today.plusDays(1)))).filter { it.open }
             val attention = Attention.of(look)
-            val status = DayModel.of(s, c, c.today, attention).statusAt
-            val widget = Widget(Words.day(c.today, c), status, today.take(2), attention.waiting)
+            val status = DayModel.of(s, c, c.today).statusAt
+            val todo = ToDoModel.of(s, c, attention)
+            val widget = Widget(Words.day(c.today, c), status, today.take(2), todo.count, todo.warm)
 
             // Missed by the attention rule, and only what became missed since the last run.
             val missed = if (since == null) emptyList() else look.around.filter { o ->

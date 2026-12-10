@@ -13,8 +13,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * The widget's states (SCREENS.md, Widget), drawn from the real layout on the real engine, in each size and in light and dark,
- * saved to app/build/screenshots with the app's.
+ * The widget's states (SCREENS.md, Widget), drawn from the real layout on the real engine, saved to app/build/screenshots with
+ * the app's: the medium size in light by default, every size in light and dark with `-Pshots=all`.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -52,8 +52,10 @@ class WidgetShots(private val state: String, private val size: Widgets.Size, pri
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}-{2}")
-        fun params(): List<Array<Any>> = listOf("before", "during", "waiting", "empty").flatMap { st ->
-            Widgets.Size.entries.flatMap { sz -> listOf("light", "dark").map { arrayOf<Any>(st, sz, it) } }
-        }
+        fun params(): List<Array<Any>> =
+            if (System.getProperty("shots") == "all") listOf("before", "during", "waiting", "empty").flatMap { st ->
+                Widgets.Size.entries.flatMap { sz -> listOf("light", "dark").map { arrayOf<Any>(st, sz, it) } }
+            }
+            else listOf("before", "waiting").map { arrayOf<Any>(it, Widgets.Size.MEDIUM, "light") }
     }
 }

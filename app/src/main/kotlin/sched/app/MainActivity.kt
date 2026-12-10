@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
     private fun opened(intent: Intent?) {
         when (val to = Open.read(intent)) {
             Destination.Listen -> screen.listenNow()
-            Destination.Waiting -> screen.openWaiting()
+            Destination.ToDo -> screen.openToDo()
             is Destination.Item -> screen.openItem(to.id, to.at)
             Destination.Home -> {}
         }
@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         watching = App.of(this).engine.observe { runOnUiThread { screen.changed() } }
-        pulses = App.of(this).engine.events { e -> if (e is Event.Pulse) runOnUiThread { screen.pulse(e.item) } }
+        pulses = App.of(this).engine.events { e -> if (e is Event.Rang) runOnUiThread { screen.rang(e.ring) } }
         screen.resumed()
         ticker.post(tick)
     }

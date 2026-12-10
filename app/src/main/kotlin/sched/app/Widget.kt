@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import sched.engine.Engine
@@ -17,9 +18,9 @@ class WidgetProvider : AppWidgetProvider() {
 }
 
 /**
- * Draws the engine's widget content (SCREENS.md, Widget) with the app's rules: the mic round and filled, the next item set apart,
- * the warm pill, the status line in clock times (a widget cannot redraw every minute). Every part opens where it points: an item
- * its form, the pill its list, the mic straight into listening. The launcher picks the size; each size shows a little more.
+ * Draws the engine's widget content (SCREENS.md, Widget) with the app's rules: the top bar (the day, the status line in clock
+ * times, since a widget cannot redraw every minute, and the to-do count), the mic round and filled, the next item set apart.
+ * Every part opens where it points: an item its form, the count the to-do list, the mic straight into listening. The launcher picks the size; each size shows a little more.
  */
 object Widgets {
     /** The three sizes, smallest first: what shows grows with the room. */
@@ -33,7 +34,7 @@ object Widgets {
         val ids = manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java))
         if (ids.isEmpty()) return
         val engine = App.of(context).engine
-        val content = listOf(widget.title, widget.status, widget.attention.toString()).plus(widget.next.map { engine.line(it) }).joinToString("\n")
+        val content = listOf(widget.title, widget.status, widget.todo.toString(), widget.warm.toString()).plus(widget.next.map { engine.line(it) }).joinToString("\n")
         val prefs = context.getSharedPreferences("widget", Context.MODE_PRIVATE)
         if (!force && prefs.getString(SHOWN, null) == content) return
         prefs.edit().putString(SHOWN, content).apply()
@@ -41,11 +42,34 @@ object Widgets {
         manager.updateAppWidget(ids, RemoteViews(sized))
     }
 
-    /** One size of the widget. Separate from [refresh] so the screenshot tests can draw each size. */
+    /**
+     * One size of the widget. Separate from [refresh] so the screenshot tests can draw each size. Small is the status line and
+     * the mic; medium adds the day, the to-do count and the next item; large the one after.
+     */
     fun build(context: Context, engine: Engine, widget: Widget, size: Size): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget)
+        val small = size == Size.SMALL
         views.setTextViewText(R.id.widget_title, widget.title)
         views.setTextViewText(R.id.widget_status, widget.status)
+        views.setViewVisibility(R.id.widget_title, if (small) View.GONE else View.VISIBLE)
+        // Small: less room around, and the mic smaller so it stays round.
+        if (small) {
+            val edge = context.resources.getDimensionPixelSize(R.dimen.space_s)
+            views.setViewPadding(android.R.id.background, edge * 2, edge, edge, edge)
+            views.setViewLayoutWidth(R.id.widget_mic, SMALL_MIC_DP, TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutHeight(R.id.widget_mic, SMALL_MIC_DP, TypedValue.COMPLEX_UNIT_DIP)
+        }
+
+        // The to-do count, as in the app's top bar: quiet, warm while something from earlier waits.
+        val todo = !small && widget.todo > 0
+        views.setViewVisibility(R.id.widget_todo, if (todo) View.VISIBLE else View.GONE)
+        if (todo) {
+            views.setTextViewText(R.id.widget_todo, widget.todo.toString())
+            views.setContentDescription(R.id.widget_todo, Words.todo(widget.todo))
+            views.setInt(R.id.widget_todo, "setBackgroundResource", if (widget.warm) R.drawable.widget_pill_background else R.drawable.widget_todo_background)
+            views.setTextColor(R.id.widget_todo, context.getColor(if (widget.warm) R.color.ink_on_warm else R.color.ink_main))
+            views.setOnClickPendingIntent(R.id.widget_todo, Open.app(context, Destination.ToDo, code = TODO_CODE))
+        }
 
         val shown = when (size) { Size.SMALL -> 0; Size.MEDIUM -> 1; Size.LARGE -> 2 }
         LINES.forEachIndexed { i, id ->
@@ -57,12 +81,6 @@ object Widgets {
             }
         }
 
-        val needs = Words.needYou(widget.attention)
-        val pill = needs.isNotEmpty() && size == Size.LARGE
-        views.setTextViewText(R.id.widget_attention, needs)
-        views.setViewVisibility(R.id.widget_attention, if (pill) View.VISIBLE else View.GONE)
-        if (pill) views.setOnClickPendingIntent(R.id.widget_attention, Open.app(context, Destination.Waiting, code = WAITING_CODE))
-
         views.setContentDescription(R.id.widget_mic, Words.TALK)
         views.setOnClickPendingIntent(R.id.widget_mic, Open.app(context, Destination.Listen, code = LISTEN_CODE))
         views.setOnClickPendingIntent(R.id.widget_open, Open.app(context, Destination.Home))
@@ -72,6 +90,7 @@ object Widgets {
     private val LINES = intArrayOf(R.id.widget_line1, R.id.widget_line2)
     private const val SHOWN = "shown"
     private const val LISTEN_CODE = 1
-    private const val WAITING_CODE = 2
+    private const val TODO_CODE = 2
     private const val ITEM_CODE = 10
+    private const val SMALL_MIC_DP = 40f
 }

@@ -2,96 +2,158 @@
 
 package sched.app.kit
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
 /** How strongly a button speaks. One Main per sheet; Remove takes something away and is never the primary. */
-enum class Tone { Main, Quiet, Plain, Remove }
+enum class Tone { Main, Tonal, Soft, Warm, Quiet, Plain, Remove }
+
+/** Two sizes: Regular in bars and rows, Large for a sheet's own buttons. */
+enum class Heft { Regular, Large }
 
 /**
- * Every labelled button. A press answers at once with its pressed state and a haptic (UX rule 2); one that commits feels
- * firmer than one that only opens or chooses.
+ * Every labelled button, with every state in itself (DESIGN.md, The button). Pressed: its corners morph toward square, the
+ * label settles a little smaller, and a haptic plays (firmer for the primary). Busy: the loading indicator takes the label's
+ * place and the primary turns soft while it waits; it takes no second press. [fill]: progress or time left, as the one fill.
+ * Refused: it shakes whenever [refused] changes. In a connected group it is [index] of [count]. [spoken] replaces the label
+ * for a screen reader (a count, an icon).
  */
 @Composable
-fun ActionButton(label: String, onClick: () -> Unit, tone: Tone = Tone.Quiet, modifier: Modifier = Modifier) {
+fun ActionButton(
+    label: String, onClick: () -> Unit, tone: Tone = Tone.Quiet, modifier: Modifier = Modifier,
+    heft: Heft = Heft.Regular, glyph: Glyph? = null, busy: Boolean = false, fill: Float? = null, refused: Int = 0,
+    spoken: String? = null, index: Int = 0, count: Int = 1, source: MutableInteractionSource? = null,
+) {
     val haptic = rememberHaptics()
-    val press = {
-        haptic(if (tone == Tone.Main) Haptic.Commit else Haptic.Tick)
-        onClick()
-    }
-    when (tone) {
-        Tone.Main -> Button(press, modifier) { Text(label, maxLines = 1) }
-        Tone.Quiet -> OutlinedButton(press, modifier) { Text(label, maxLines = 1) }
-        Tone.Plain -> TextButton(press, modifier) { Text(label, maxLines = 1) }
-        Tone.Remove -> TextButton(press, modifier, colors = ButtonDefaults.textButtonColors(contentColor = Ink.remove)) { Text(label, maxLines = 1) }
+    val press = source ?: remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val waits = busy && tone == Tone.Main
+    val container by animateColorAsState(if (waits) Ink.accentSoft else tone.container(), Motion.effects(), label = "button")
+    val ink by animateColorAsState(if (waits) Ink.onAccentSoft else tone.ink(), Motion.effects(), label = "buttonInk")
+    val settle by animateFloatAsState(if (pressed) PRESSED_SCALE else 1f, Motion.fastSpatial(), label = "buttonScale")
+    val pad = if (heft == Heft.Large) Space.Xl else Space.L
+    Surface(
+        onClick = { if (!busy) { haptic(if (tone == Tone.Main) Haptic.Commit else Haptic.Tick); onClick() } },
+        modifier = modifier.marksOrigin().heightIn(min = if (heft == Heft.Large) Measure.ButtonLarge else Measure.Button).shake(refused)
+            .then(if (spoken != null) Modifier.semantics { contentDescription = spoken } else Modifier),
+        shape = Corners.button(pressed, index, count), color = container, contentColor = ink,
+        border = if (tone == Tone.Quiet) BorderStroke(Measure.Outline, Ink.outline) else null,
+        interactionSource = press,
+    ) {
+        Box(
+            Modifier.heightIn(min = if (heft == Heft.Large) Measure.ButtonLarge else Measure.Button).drawBehind {
+                val f = fill ?: 0f
+                if (f > 0f) drawRect(ink.copy(alpha = FILL), size = size.copy(width = size.width * f.coerceAtMost(1f)))
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Swap(busy) { waiting ->
+                if (waiting) Busy(ink, Modifier.padding(horizontal = pad))
+                else Row(
+                    Modifier.padding(horizontal = pad).graphicsLayer { scaleX = settle; scaleY = settle },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Xs),
+                ) {
+                    if (glyph != null) GlyphIcon(glyph, size = Measure.IconSmall)
+                    Txt(label, if (heft == Heft.Large) Role.Action else Role.Label, ink = Color.Unspecified, lines = 1)
+                }
+            }
+        }
     }
 }
 
-/** An icon you can press, with its spoken label. */
 @Composable
-fun GlyphButton(label: String, glyph: Glyph, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val haptic = rememberHaptics()
-    IconButton({ haptic(Haptic.Tick); onClick() }, modifier.semantics { contentDescription = label }) { GlyphIcon(glyph) }
+private fun Tone.container(): Color = when (this) {
+    Tone.Main -> Ink.accent
+    Tone.Tonal -> Ink.accentSoft
+    Tone.Soft -> Ink.group
+    Tone.Warm -> Ink.warm
+    Tone.Quiet, Tone.Plain, Tone.Remove -> Color.Transparent
 }
+
+@Composable
+private fun Tone.ink(): Color = when (this) {
+    Tone.Main -> Ink.onAccent
+    Tone.Tonal -> Ink.onAccentSoft
+    Tone.Soft -> Ink.main
+    Tone.Warm -> Ink.onWarm
+    Tone.Quiet, Tone.Plain -> Ink.accent
+    Tone.Remove -> Ink.remove
+}
+
+/** One button of a [ButtonRow]: what it says, what it does, how strongly, and whether it is busy. */
+data class Act(val label: String, val onClick: () -> Unit, val tone: Tone, val busy: Boolean = false)
 
 /**
- * A sheet's one row of buttons: Remove on the left when there is one, then Cancel, then the one primary on the right
- * (DESIGN.md: at most three, exactly one primary).
+ * Buttons that share a row, each taking its share of the width: the pressed one widens and its neighbours make room, with the
+ * fast spatial spring. [connected]: one group, round at its ends and tight where they meet (a question's answers).
+ */
+@Composable
+fun ButtonRow(acts: List<Act>, connected: Boolean = false, heft: Heft = Heft.Large, modifier: Modifier = Modifier) =
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (connected) ButtonGroupDefaults.ConnectedSpaceBetween else Space.S)) {
+        acts.forEachIndexed { i, a ->
+            val source = remember { MutableInteractionSource() }
+            val pressed by source.collectIsPressedAsState()
+            val share by animateFloatAsState(if (pressed) PRESSED_SHARE else 1f, Motion.fastSpatial(), label = "share")
+            ActionButton(
+                a.label, a.onClick, a.tone, Modifier.weight(share), heft, busy = a.busy, source = source,
+                index = if (connected) i else 0, count = if (connected) acts.size else 1,
+            )
+        }
+    }
+
+/**
+ * A sheet's buttons, sharing their row: Delete first when there is one, then Cancel, then the one primary (DESIGN.md: at most
+ * three, exactly one primary). Busy shows inside the primary, which waits rather than taking another press.
  */
 @Composable
 fun Actions(
     primary: String, onPrimary: () -> Unit, cancel: String? = null, onCancel: () -> Unit = {}, remove: String? = null, onRemove: () -> Unit = {},
     busy: Boolean = false,
-) = Row(Modifier.fillMaxWidth().padding(top = Space.S), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-    if (remove != null) ActionButton(remove, onRemove, Tone.Remove)
-    Spacer(Modifier.weight(1f))
-    if (cancel != null) ActionButton(cancel, onCancel, Tone.Plain)
-    // Busy shows inside the primary itself, which waits rather than taking another press.
-    if (busy) Button({}, Modifier.semantics { contentDescription = primary }) { Busy(Ink.onAccent, Modifier.size(Measure.IconSmall + Space.S)) }
-    else ActionButton(primary, onPrimary, Tone.Main)
-}
+) = ButtonRow(
+    listOfNotNull(
+        remove?.let { Act(it, onRemove, Tone.Remove) },
+        cancel?.let { Act(it, onCancel, Tone.Soft) },
+        Act(primary, onPrimary, Tone.Main, busy),
+    ),
+    modifier = Modifier.padding(top = Space.S),
+)
 
-/**
- * Up to three answers to a question, as one connected group: round at its ends, tight where they meet, the first the primary.
- * The pressed one grows and its neighbours give way (Material 3 Expressive's button group), with the spatial spring.
- */
+/** Up to three answers to a question, as one connected group, the first the primary. */
 @Composable
 fun Answers(options: List<String>, onPick: (Int) -> Unit) =
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        val haptic = rememberHaptics()
-        options.take(3).forEachIndexed { i, label ->
-            val source = remember { MutableInteractionSource() }
-            val pressed by source.collectIsPressedAsState()
-            val weight by animateFloatAsState(if (pressed) PRESSED_WEIGHT else 1f, Motion.fastSpatial(), label = "answer")
-            val shape = if (pressed) Corners.pressed else Corners.connected(i, options.size.coerceAtMost(3))
-            val click = { haptic(if (i == 0) Haptic.Commit else Haptic.Tick); onPick(i) }
-            if (i == 0) Button(click, Modifier.weight(weight), shape = shape, interactionSource = source) { Text(label, maxLines = 1) }
-            else FilledTonalButton(click, Modifier.weight(weight), shape = shape, interactionSource = source) { Text(label, maxLines = 1) }
-        }
-    }
+    ButtonRow(options.take(3).mapIndexed { i, label -> Act(label, { onPick(i) }, if (i == 0) Tone.Main else Tone.Tonal) }, connected = true)
 
-/** How much a pressed answer grows while its neighbours give way. */
-private const val PRESSED_WEIGHT = 1.25f
+/** An icon you can press, with its spoken label. */
+@Composable
+fun GlyphButton(label: String, glyph: Glyph, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val haptic = rememberHaptics()
+    IconButton({ haptic(Haptic.Tick); onClick() }, modifier.marksOrigin().semantics { contentDescription = label }) { GlyphIcon(glyph) }
+}
+
+/** How much a pressed button's label settles. */
+private const val PRESSED_SCALE = 0.94f
+/** How much wider a pressed button in a shared row grows while its neighbours make room. */
+private const val PRESSED_SHARE = 1.25f

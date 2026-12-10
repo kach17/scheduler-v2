@@ -2,7 +2,8 @@
 
 package sched.app.kit
 
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,136 +13,133 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import sched.engine.Look
 
 /**
- * The one screen frame (DESIGN.md, Kit): the top, the body, and the bottom area, in one column. The body takes what is left,
- * so whatever the bottom area holds (dock, notice, chip, a sheet) pushes it up and never covers it. While something else has
- * the focus the body dims, and `onBodyTap` makes a tap on it close that thing instead of acting. Every screen uses this frame.
+ * The one screen frame (DESIGN.md, The system): the top bar, the timeline, the dock, in one column. Nothing else is ever on
+ * screen and nothing lies over anything: when a container grows, the timeline gets less room. While one is grown the timeline
+ * steps back, and `onBodyTap` makes a tap on it close what is open instead of acting.
  */
 @Composable
 fun Frame(
     top: @Composable () -> Unit,
-    dimmed: Boolean,
+    stepBack: Boolean,
     onBodyTap: (() -> Unit)?,
     bottom: @Composable ColumnScope.() -> Unit,
     modifier: Modifier = Modifier,
-    overlay: @Composable BoxScope.() -> Unit = {},
     body: @Composable BoxScope.() -> Unit,
 ) {
-    val fade by animateFloatAsState(if (dimmed) DIMMED else 1f, label = "dim")
+    val fade by animateFloatAsState(if (stepBack) DIMMED else 1f, Motion.effects(), label = "stepBack")
     Column(modifier.fillMaxSize().background(Ink.ground).safeDrawingPadding()) {
-        top()
+        // The top bar draws its shadow over the timeline's edge when it grows, so it comes first in z, not only in order.
+        Box(Modifier.zIndex(1f)) { top() }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Box(Modifier.fillMaxSize().alpha(fade), content = body)
-            // While something is open over the body, a tap on it closes that and does nothing else (the zones table's rule).
             if (onBodyTap != null) Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onBodyTap))
-            // What drops from the top bar lies over the dimmed body, against the bar.
-            overlay()
         }
-        // The bottom area: one surface at a time (the dock or a sheet in its place), with the chip and the notice above it.
-        Column(
-            Modifier.fillMaxWidth().animateContentSize(),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.S), content = bottom,
-        )
+        Column(Modifier.fillMaxWidth().zIndex(1f), horizontalAlignment = Alignment.CenterHorizontally, content = bottom)
     }
 }
 
+/** The to-do button: the count of things with no time now, warm only while something from earlier waits for a decision. */
+data class ToDoButton(val count: Int, val warm: Boolean, val label: String, val onClick: () -> Unit)
+
 /**
- * The top of the day: the day in view with a chevron (it opens the month), one status line under it, and the one button at
- * the end, with a dot while something needs setting up. Never carries messages.
+ * The top bar (SCREENS.md, Top bar): where you are and what is waiting. The day in view with its chevron, one status line,
+ * Today when away from now, the to-do button and settings. It never carries a message. It grows down into what was opened
+ * from it ([panel], while [open]: the month from the title, the list from its button), turning into the overlay tone with a
+ * shadow, and folds back the way it came. A long panel scrolls inside its room, so the day keeps some of its own.
  */
 @Composable
 fun TopBar(
     title: String, status: String?, titleAction: String, onTitle: () -> Unit,
-    actionLabel: String, actionGlyph: Glyph, dot: Boolean, onAction: () -> Unit,
+    today: String?, onToday: () -> Unit,
+    todo: ToDoButton?,
+    settingsLabel: String, dot: Boolean, onSettings: () -> Unit,
+    open: Boolean, panel: @Composable ColumnScope.() -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(start = Space.S, end = Space.S, top = Space.S), verticalAlignment = Alignment.CenterVertically) {
-        Tap(onTitle, Modifier.weight(1f), base = Color.Transparent, label = titleAction) {
-            Column(Modifier.padding(horizontal = Space.S, vertical = Space.Xs)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Txt(title, Role.DayTitle, lines = 1, heading = true)
-                    ChevronIcon(Chevron.Down)
+    val tone by animateColorAsState(if (open) Ink.overlay else Ink.ground, Motion.effects(), label = "topTone")
+    val lift by animateDpAsState(if (open) Measure.Lift else 0.dp, Motion.spatial(), label = "topLift")
+    Surface(Modifier.fillMaxWidth(), shape = Corners.panel, color = tone, shadowElevation = lift) {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(start = Space.S, end = Space.S, top = Space.S), verticalAlignment = Alignment.CenterVertically) {
+                Tap(onTitle, Modifier.weight(1f), base = Color.Transparent, label = titleAction) {
+                    Column(Modifier.padding(horizontal = Space.S, vertical = Space.Xs)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Txt(title, Role.DayTitle, lines = 1, heading = true)
+                            ChevronIcon(Chevron.Down)
+                        }
+                        if (status != null) Txt(status, Role.Quiet, lines = 2)
+                    }
                 }
-                if (status != null) Txt(status, Role.Quiet, lines = 1)
+                Appear(today != null) { if (today != null) ActionButton(today, onToday, Tone.Tonal, Modifier.padding(horizontal = Space.Xxs)) }
+                if (todo != null && todo.count > 0) {
+                    val count = todo.count.toString()
+                    ActionButton(
+                        count, todo.onClick, if (todo.warm) Tone.Warm else Tone.Soft, Modifier.padding(horizontal = Space.Xxs).pulseOn(count),
+                        glyph = Glyph.LIST, spoken = todo.label,
+                    )
+                }
+                if (dot) BadgedBox(badge = { Badge() }) { GlyphButton(settingsLabel, Glyph.TUNE, onSettings) }
+                else GlyphButton(settingsLabel, Glyph.TUNE, onSettings)
+            }
+            Appear(open, fromTop = true, grow = true) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = Measure.PanelMax).verticalScroll(rememberScrollState())
+                        .padding(start = Space.L, end = Space.L, top = Space.S, bottom = Space.L).semantics { paneTitle = titleAction },
+                    verticalArrangement = Arrangement.spacedBy(Space.S), content = panel,
+                )
             }
         }
-        if (dot) BadgedBox(badge = { Badge() }) { GlyphButton(actionLabel, actionGlyph, onAction) }
-        else GlyphButton(actionLabel, actionGlyph, onAction)
     }
 }
 
 /**
- * A count with one tap target, in the row under the top bar: warm when something waits for the person, quiet otherwise. It
- * pulses when its count changes; it comes and goes with the one motion.
- */
-@Composable
-fun Pill(text: String, warm: Boolean, onClick: () -> Unit) =
-    Tap(onClick, Modifier.heightIn(min = Measure.Touch).pulseOn(text), if (warm) Look.NEEDS_YOU else Look.REST, shape = Corners.press) {
-        Box(Modifier.padding(horizontal = Space.L), contentAlignment = Alignment.Center) { Txt(text, Role.Label, ink = Color.Unspecified, lines = 1) }
-    }
-
-/**
- * A panel dropped from the top bar (the month, a list from a pill): it opens where it was tapped, against the bar, over the
- * dimmed day, in the one overlay tone with its shadow.
- */
-@Composable
-fun TopPanel(title: String?, content: @Composable ColumnScope.() -> Unit) =
-    Surface(Modifier.fillMaxWidth().semantics { paneTitle = title ?: "" }, shape = Corners.panel, color = Ink.overlay, shadowElevation = Measure.Lift) {
-        Column(Modifier.padding(start = Space.L, end = Space.L, top = Space.S, bottom = Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-            if (title != null) Txt(title, Role.Item, heading = true)
-            content()
-        }
-    }
-
-/** The row the pills sit in. It takes no room when it is empty. */
-@Composable
-fun PillRow(content: @Composable RowScope.() -> Unit) =
-    Row(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.S), horizontalArrangement = Arrangement.spacedBy(Space.S), content = content)
-
-/**
  * A screen of its own (settings, first run), in the same frame: Material's large top bar, which collapses as the content
- * scrolls, with a back arrow, and the same bottom area. `content` gets the modifier to put on whatever scrolls.
+ * scrolls, with a back arrow when there is somewhere to go back to, and the same bottom. `content` gets the modifier to put on
+ * whatever scrolls.
  */
 @Composable
-fun LayerScreen(title: String, back: String, onBack: () -> Unit, bottom: @Composable ColumnScope.() -> Unit = {}, content: @Composable (Modifier) -> Unit) {
+fun LayerScreen(title: String, back: String?, onBack: () -> Unit, bottom: @Composable ColumnScope.() -> Unit = {}, content: @Composable (Modifier) -> Unit) {
     val behavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Frame(
         top = {
             LargeFlexibleTopAppBar(
                 title = { Text(title, modifier = Modifier.semantics { heading() }) },
-                navigationIcon = { GlyphButton(back, Glyph.CHEVRON_BACK, onBack) },
+                navigationIcon = { if (back != null) GlyphButton(back, Glyph.CHEVRON_BACK, onBack) },
                 windowInsets = WindowInsets(0.dp),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Ink.ground, scrolledContainerColor = Ink.ground),
                 scrollBehavior = behavior,
             )
         },
-        dimmed = false, onBodyTap = null, bottom = bottom, modifier = Modifier.nestedScroll(behavior.nestedScrollConnection),
+        stepBack = false, onBodyTap = null, bottom = bottom, modifier = Modifier.nestedScroll(behavior.nestedScrollConnection),
     ) { content(Modifier.fillMaxSize()) }
 }

@@ -14,10 +14,10 @@ import java.time.YearMonth
 
 /**
  * Choosing a day (SCREENS.md, Month). Opens on the month of the day in view, that day selected. A day closes it and turns to
- * that day; Today closes it at the now-line (decision 11); Back or a tap on the dimmed day (the screen's one rule) closes it and nothing moves.
+ * that day; Today closes it at the now-line (decision 11); Back or a tap on the day below (the screen's one rule) closes it and nothing moves.
  */
 @Composable
-fun MonthOverlay(screen: Screen) {
+fun MonthPanelOf(screen: Screen) {
     var ym by remember { mutableStateOf(YearMonth.from(screen.day)) }
     val counts = screen.month(ym)
     val today = screen.today

@@ -34,7 +34,13 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     // The screenshot tests (src/test) run the real screen on the JVM with Robolectric, which needs the app's resources.
-    testOptions { unitTests { isIncludeAndroidResources = true } }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            // -Pshots=all draws every screenshot; without it, the few that matter now (DESIGN.md, Proof).
+            all { it.systemProperty("shots", project.findProperty("shots")?.toString() ?: "few") }
+        }
+    }
 }
 
 dependencies {

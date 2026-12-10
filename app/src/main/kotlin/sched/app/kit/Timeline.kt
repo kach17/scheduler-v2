@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.max
 import sched.engine.Look
@@ -56,7 +57,10 @@ fun TimelineSurface(
     val hour = Measure.Hour
     val hourPx = with(density) { hour.toPx() }
     val base = fromHour * 60
-    fun y(minute: Int): Dp = hour * (minute - base) / 60f
+    // Room above the first hour, so its label and a now-line at the very start never touch the header.
+    val top = Space.M
+    val topPx = with(density) { top.toPx() }
+    fun y(minute: Int): Dp = top + hour * (minute - base) / 60f
     fun px(minute: Int) = ((minute - base) * hourPx / 60).toInt().coerceAtLeast(0)
     LaunchedEffect(focus) { if (focus != null) scroll.animateScrollTo(px(focus - LEAD_MINUTES)) }
     LaunchedEffect(home) { if (home > 0) scroll.animateScrollTo(0) }
@@ -64,9 +68,9 @@ fun TimelineSurface(
     LaunchedEffect(away) { onAway(away) }
     Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
         BoxWithConstraints(
-            Modifier.fillMaxWidth().height(hour * (toHour - fromHour) + Space.Xl)
+            Modifier.fillMaxWidth().height(top + hour * (toHour - fromHour) + Space.Xl)
                 .pointerInput(fromHour) {
-                    detectTapGestures { p -> onEmpty(((base + p.y / hourPx * 60).toInt() / 15 * 15).coerceIn(0, 24 * 60 - 15)) }
+                    detectTapGestures { p -> onEmpty(((base + (p.y - topPx).coerceAtLeast(0f) / hourPx * 60).toInt() / 15 * 15).coerceIn(0, 24 * 60 - 15)) }
                 }
                 .semantics { customActions = listOf(CustomAccessibilityAction(emptyAction) { onEmpty(now?.let { (it + 14) / 15 * 15 } ?: base); true }) },
         ) {
@@ -78,13 +82,15 @@ fun TimelineSurface(
             for (h in fromHour until toHour) {
                 Txt(hourLabel(h), Role.Small, Modifier.offset(y = y(h * 60)).width(gutter).padding(start = Space.L, end = Space.S), lines = 1)
             }
+            // The now-line runs behind the blocks: it never strikes through a title, and a block happening now shows the time
+            // by its own fill. Its dot sits in front, at the edge of the hour column, so now is always findable.
+            if (now != null) Box(Modifier.offset(x = gutter, y = y(now) - Measure.NowLine / 2).width(area).height(Measure.NowLine).background(Ink.accent))
             for (p in items) {
                 val w = area / p.lanes
                 Box(Modifier.offset(x = gutter + w * p.lane, y = y(p.start)).width(w - Space.Xs).height(max(hour * p.minutes / 60f, Measure.BlockMin))) { block(p) }
             }
             if (now != null) {
                 val dot = Measure.NowDot
-                Box(Modifier.offset(x = gutter, y = y(now) - Measure.NowLine / 2).width(area).height(Measure.NowLine).background(Ink.accent))
                 Box(Modifier.offset(x = gutter - dot / 2, y = y(now) - dot / 2).size(dot).background(Ink.accent, CircleShape))
             }
         }
@@ -100,41 +106,62 @@ private const val AWAY_HOURS = 2
 enum class Emphasis { None, Next, Running }
 
 /**
- * One item on the timeline: its mark if it has one (a reminder's bell, a done tick), its title and time; its height is its length. Its state is a [Look] like everything
- * else's (selected while its form is open, a pulse when it has just changed, stepped back when past or done); the next thing
- * and the one happening now are tinted and larger, and one happening now fills as it goes. Too short for two lines, the
- * countdown (or else the time) joins the title's line. With [onFinish], holding it finishes it (the one hold); [hint] labels
- * that hold until it has been used once.
+ * One item on the timeline; its height is its length. Its state is a [Look] like everything else's; the next thing and the
+ * one happening now are tinted and larger, and one happening now fills as it goes. With [onFinish], holding it finishes it.
+ *
+ * Content decides what to drop (DESIGN.md, rule 4), never cutting a word while something less important can go: the mark goes
+ * first when the title would not fit beside it, then the countdown, then the time; the title wraps to a second line before
+ * any of that is given up for height. Only a title too long for two lines is cut.
  */
 @Composable
 fun Block(
     look: Look, emphasis: Emphasis, glyph: Glyph?, title: String, time: String, note: String?, progress: Float?, onClick: () -> Unit,
-    onFinish: (() -> Unit)? = null, finishLabel: String? = null, hint: String? = null,
+    onFinish: (() -> Unit)? = null, finishLabel: String? = null,
 ) {
     val marked = emphasis != Emphasis.None
-    val line = listOfNotNull(time, hint ?: note).joinToString(" · ")
+    val role = if (marked) Role.Next else Role.Item
+    val measurer = rememberTextMeasurer()
+    val titleStyle = role.style
+    val quietStyle = Role.Quiet.style
+    val density = LocalDensity.current
+    val iconPx = with(density) { (Measure.IconSmall + Space.S).roundToPx() }
+    val gapPx = with(density) { Space.Xxs.roundToPx() }
     Tap(
         onClick, Modifier.fillMaxSize(), look, base = if (marked) Ink.accentSoft else Ink.block, baseContent = if (marked) Ink.onAccentSoft else Ink.main,
-        label = "$title, $line", onHold = onFinish, holdLabel = finishLabel,
+        label = listOfNotNull(title, time, note).joinToString(", "), onHold = onFinish, holdLabel = finishLabel,
     ) {
         Box {
-            if (progress != null) Box(Modifier.fillMaxWidth().fillMaxHeight(progress.coerceIn(0f, 1f)).background(Ink.accent.copy(alpha = PROGRESS)))
+            if (progress != null) Box(Modifier.fillMaxWidth().fillMaxHeight(progress.coerceIn(0f, 1f)).background(Ink.accent.copy(alpha = FILL)))
             BoxWithConstraints(Modifier.padding(horizontal = Space.M, vertical = Space.S)) {
-                val role = if (marked) Role.Next else Role.Item
-                if (maxHeight >= Measure.Touch) Column(verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
+                val w = constraints.maxWidth
+                val h = constraints.maxHeight
+                fun oneLine(text: String, style: androidx.compose.ui.text.TextStyle, width: Int) =
+                    !measurer.measure(text, style, maxLines = 1, softWrap = false, constraints = Constraints(maxWidth = width.coerceAtLeast(0))).didOverflowWidth
+                val titleLine = measurer.measure(title, titleStyle, maxLines = 1).size.height
+                val quietLine = measurer.measure(time, quietStyle, maxLines = 1).size.height
+                // Width: the mark only when the title still fits on one line beside it.
+                val mark = glyph != null && oneLine(title, titleStyle, w - iconPx)
+                val titleWidth = if (mark) w - iconPx else w
+                // Height: the title's second line comes before the detail line.
+                val wraps = !oneLine(title, titleStyle, titleWidth)
+                val titleLines = if (wraps && h >= titleLine * 2) 2 else 1
+                val roomForDetail = h >= titleLine * titleLines + gapPx + quietLine
+                // The detail line drops whole pieces: the countdown first, then the time.
+                val detail = when {
+                    !roomForDetail -> null
+                    note != null && oneLine("$time · $note", quietStyle, w) -> "$time · $note"
+                    oneLine(time, quietStyle, w) -> time
+                    else -> null
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                        if (glyph != null) GlyphIcon(glyph, size = Measure.IconSmall)
-                        Txt(title, role, ink = Color.Unspecified, lines = 1)
+                        if (mark && glyph != null) GlyphIcon(glyph, size = Measure.IconSmall)
+                        Txt(title, role, ink = Color.Unspecified, lines = titleLines)
                     }
-                    Txt(line, Role.Quiet, ink = Color.Unspecified, lines = 1)
-                } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                    if (glyph != null) GlyphIcon(glyph, size = Measure.IconSmall)
-                    Txt("$title · ${hint ?: note ?: time}", Role.Item, ink = Color.Unspecified, lines = 1)
+                    if (detail != null) Txt(detail, Role.Quiet, ink = Color.Unspecified, lines = 1)
                 }
             }
         }
     }
 }
 
-/** How strongly the passed part of a running block is filled. */
-private const val PROGRESS = 0.14f

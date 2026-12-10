@@ -2,6 +2,7 @@ package sched.app.kit
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,20 +51,25 @@ fun <T> Group(label: String?, items: List<T>, modifier: Modifier = Modifier, row
     // A row that goes (a setup row once granted) folds away instead of vanishing.
     Column(modifier.fillMaxWidth().animateContentSize(Motion.spatial()), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
         if (label != null) Txt(label, Role.Label, Modifier.padding(start = Space.L, top = Space.L, bottom = Space.Xs), heading = true)
-        items.forEachIndexed { i, item -> row(item, groupShape(i, items.size)) }
+        items.forEachIndexed { i, item -> Box(Modifier.fillMaxWidth().staggerIn(i)) { row(item, groupShape(i, items.size)) } }
     }
 
 /**
  * One row: its label (and a quiet line under it), and on the right what it holds now, or a chevron when it opens something.
- * Its state is a [Look]: changed shows the value in the accent, needs-you is warm.
+ * Its state is a [Look]: changed shows the value in the accent, needs-you is warm. [glyph] leads it (a permission's icon);
+ * [done] ends it with the tick in place of a value (allowed).
  */
 @Composable
 fun ValueRow(
     label: String, value: String?, shape: Shape, onClick: () -> Unit, detail: String? = null, look: Look = Look.REST, chevron: Chevron? = null,
-    busy: Boolean = false,
+    busy: Boolean = false, glyph: Glyph? = null, done: Boolean = false,
 ) = Tap(onClick, Modifier.fillMaxWidth(), look, shape = shape) {
         val stacked = stacked()
-        Row(Modifier.heightIn(min = Measure.Touch + Space.S).padding(horizontal = Space.L, vertical = Space.S), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.heightIn(min = Measure.Touch + Space.S).padding(horizontal = Space.L, vertical = Space.S),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.M),
+        ) {
+            if (glyph != null) GlyphIcon(glyph, Ink.quiet)
             Column(Modifier.weight(1f)) {
                 Txt(label, Role.Body, ink = Color.Unspecified)
                 if (detail != null) Txt(detail, Role.Quiet, ink = if (look == Look.NEEDS_YOU) Ink.onWarm else Ink.quiet)
@@ -71,8 +77,27 @@ fun ValueRow(
             }
             // Busy shows in the row that was tapped, in the value's place, while the phone answers.
             if (busy) Busy(look.valueInk())
+            else if (done) GlyphIcon(Glyph.CHECK, Ink.accent)
             else if (!stacked && value != null) Txt(value, Role.Body, Modifier.padding(start = Space.M), ink = look.valueInk(), lines = 1)
             if (chevron != null && !busy) ChevronIcon(chevron)
+        }
+    }
+
+/**
+ * A to-do row: its title and quiet line (a tap opens its form), and at most one step that settles it, as a quiet button at
+ * the end. At large text sizes the step goes under the words, like a row's value.
+ */
+@Composable
+fun StepRow(label: String, detail: String?, step: String?, shape: Shape, onClick: () -> Unit, onStep: () -> Unit) =
+    Tap(onClick, Modifier.fillMaxWidth(), shape = shape) {
+        val stacked = stacked()
+        Row(Modifier.heightIn(min = Measure.Touch + Space.S).padding(start = Space.L, end = Space.S, top = Space.S, bottom = Space.S), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Txt(label, Role.Body, ink = Color.Unspecified)
+                if (detail != null) Txt(detail, Role.Quiet)
+                if (stacked && step != null) ActionButton(step, onStep, Tone.Quiet)
+            }
+            if (!stacked && step != null) ActionButton(step, onStep, Tone.Quiet)
         }
     }
 

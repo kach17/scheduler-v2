@@ -52,6 +52,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import sched.engine.Look
 
 /*
@@ -143,12 +151,12 @@ fun Tap(
     val tap by rememberUpdatedState(onClick)
     LaunchedEffect(done) { if (done) { delay(DONE_SHOWN_MS); hold?.invoke(); done = false; fill.snapTo(0f) } }
 
-    val outer = modifier.graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }.alpha(look.fade)
+    val outer = modifier.marksOrigin().graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }.alpha(look.fade)
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
     val inner: @Composable () -> Unit = {
         Box(Modifier.drawWithContent {
             drawContent()
-            if (fill.value > 0f) drawRect(ink.copy(alpha = FILL_ALPHA), size = size.copy(width = size.width * fill.value))
+            if (fill.value > 0f) drawRect(ink.copy(alpha = FILL), size = size.copy(width = size.width * fill.value))
         }) {
             Box(Modifier.alpha(if (done) 0f else 1f)) { content() }
             if (done) Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.CHECK) }
@@ -204,20 +212,59 @@ private const val HOLD_TICKS = 3
 private const val DRAIN_MS = 250
 /** How long the tick shows before the finished thing leaves. */
 private const val DONE_SHOWN_MS = 450L
-/** How strongly a hold fills what is held. */
-private const val FILL_ALPHA = 0.16f
+/**
+ * The one fill (DESIGN.md: a fill means progress): how strongly it tints whatever it fills, whether a hold, a block happening
+ * now, or the time left to undo.
+ */
+const val FILL = 0.16f
 
 /** How far a thing grows in its one pulse. */
 private const val PULSE = 1.04f
 
-/** Everything that comes and goes does it this one way: it fades and unfolds, and leaves the way it came. */
+/**
+ * Where the last press was, in the window. What opens next grows from there (DESIGN.md: things grow from where they were asked
+ * for). Plain, not state: it is read only when something opens, never drawn.
+ */
+object Origin { var point: Offset? = null }
+
+/** Records this thing's place, so a press on it becomes the [Origin] of whatever it opens. It takes nothing from the press. */
 @Composable
-fun Appear(visible: Boolean, fromTop: Boolean = false, content: @Composable () -> Unit) {
+fun Modifier.marksOrigin(): Modifier {
+    val box = remember { arrayOfNulls<Rect>(1) }
+    return onGloballyPositioned { box[0] = it.boundsInWindow() }
+        .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); box[0]?.let { Origin.point = it.center } } }
+}
+
+/** The point inside `box` nearest the last press: what grows there scales out from it. */
+private fun pivotOf(box: Rect?, fromTop: Boolean): TransformOrigin {
+    val edge = if (fromTop) 0f else 1f
+    val p = Origin.point
+    if (p == null || box == null || box.width <= 0f) return TransformOrigin(0.5f, edge)
+    val x = ((p.x - box.left) / box.width).coerceIn(0f, 1f)
+    val y = if (box.height <= 0f) edge else ((p.y - box.top) / box.height).coerceIn(0f, 1f)
+    return TransformOrigin(x, y)
+}
+
+/**
+ * Everything that comes and goes does it this one way: it fades and unfolds, and leaves the way it came. With [grow], it also
+ * scales out of where it was asked for ([Origin]) and back into it.
+ */
+@Composable
+fun Appear(visible: Boolean, fromTop: Boolean = false, grow: Boolean = false, content: @Composable () -> Unit) {
     val edge = if (fromTop) Alignment.Top else Alignment.Bottom
-    AnimatedVisibility(
-        visible, enter = fadeIn(Motion.effects()) + expandVertically(Motion.spatial(), expandFrom = edge),
-        exit = fadeOut(Motion.effects()) + shrinkVertically(Motion.spatial(), shrinkTowards = edge),
-    ) { content() }
+    val box = remember { arrayOfNulls<Rect>(1) }
+    val pivot = remember { arrayOf(TransformOrigin(0.5f, if (fromTop) 0f else 1f)) }
+    if (grow && visible) pivot[0] = pivotOf(box[0], fromTop)
+    val scaling = Motion.spatial<Float>()
+    val enter = fadeIn(Motion.effects()) + expandVertically(Motion.spatial(), expandFrom = edge)
+    val exit = fadeOut(Motion.effects()) + shrinkVertically(Motion.spatial(), shrinkTowards = edge)
+    Box(if (grow) Modifier.fillMaxWidth().onGloballyPositioned { box[0] = it.boundsInWindow() } else Modifier) {
+        AnimatedVisibility(
+            visible,
+            enter = if (grow) enter + scaleIn(scaling, GROW_FROM, pivot[0]) else enter,
+            exit = if (grow) exit + scaleOut(scaling, GROW_FROM, pivot[0]) else exit,
+        ) { content() }
+    }
 }
 
 /** One pulse whenever `key` changes after the first time: a count that changed, a pill that grew. */
@@ -230,15 +277,49 @@ fun Modifier.pulseOn(key: Any?): Modifier {
     return graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }
 }
 
-/** One thing in a place replaced by another (the dock by a sheet, one sheet by the next), with the same motion. */
+/**
+ * One thing in a place replaced by another (the dock by what it grows into), with the same motion. With [grow], the new one
+ * scales out of where it was asked for ([Origin]), and the old one back into where it came from.
+ */
 @Composable
-fun <T> Swap(target: T, key: (T) -> Any? = { it }, content: @Composable (T) -> Unit) {
+fun <T> Swap(target: T, key: (T) -> Any? = { it }, grow: Boolean = false, content: @Composable (T) -> Unit) {
     val fade = Motion.effects<Float>()
     val size = Motion.spatial<IntSize>()
-    AnimatedContent(target, contentKey = key, transitionSpec = { (fadeIn(fade) + expandVertically(size)) togetherWith (fadeOut(fade) + shrinkVertically(size)) }, label = "swap") {
-        content(it)
-    }
+    val scaling = Motion.spatial<Float>()
+    val box = remember { arrayOfNulls<Rect>(1) }
+    val pivots = remember { HashMap<Any?, TransformOrigin>() }
+    AnimatedContent(
+        target, if (grow) Modifier.fillMaxWidth().onGloballyPositioned { box[0] = it.boundsInWindow() } else Modifier,
+        contentKey = key,
+        transitionSpec = {
+            val enter = fadeIn(fade) + expandVertically(size)
+            val exit = fadeOut(fade) + shrinkVertically(size)
+            if (!grow) enter togetherWith exit
+            else {
+                val from = pivotOf(box[0], fromTop = false).also { pivots[key(targetState)] = it }
+                val back = pivots[key(initialState)] ?: from
+                (enter + scaleIn(scaling, GROW_FROM, from)) togetherWith (exit + scaleOut(scaling, GROW_FROM, back))
+            }
+        },
+        label = "swap",
+    ) { content(it) }
 }
+
+/**
+ * When a container opens, its rows come in one after another, once: the cause is the opening. Nothing comes in again on a
+ * later change.
+ */
+@Composable
+fun Modifier.staggerIn(index: Int): Modifier {
+    val shown = remember { Animatable(0f) }
+    val spring = Motion.spatial<Float>()
+    val lift = with(LocalDensity.current) { Space.S.toPx() }
+    LaunchedEffect(Unit) { delay(index.coerceAtMost(STAGGER_MAX) * STAGGER_MS); shown.animateTo(1f, spring) }
+    return graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * lift }
+}
+
+private const val STAGGER_MS = 30L
+private const val STAGGER_MAX = 8
 
 /** A refused press: the thing shakes once, sideways, whenever `key` changes (DESIGN.md: a refused press shakes). */
 @Composable

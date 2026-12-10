@@ -28,7 +28,11 @@ import sched.engine.New
 import sched.engine.Notice
 import sched.engine.Occurrence
 import sched.engine.Reply
+import sched.engine.Ring
+import sched.engine.Step
+import sched.engine.ToDoModel
 import sched.engine.Requirement
+import sched.engine.RequirementStatus
 import sched.engine.Setting
 import sched.engine.SettingsModel
 import sched.engine.Target
@@ -61,9 +65,9 @@ class Screen(val engine: Engine, private val platform: Platform) {
     var highlight by mutableStateOf<Long?>(null); private set
     /** The hold label stays in the dock until the first successful add (decision 12). */
     var learned by mutableStateOf(platform.flag(LEARNED)); private set
-    /** Today's timeline is scrolled away from now: the chip offers the way back. */
+    /** Today's timeline is scrolled away from now: the top bar offers the way back. */
     var scrolledAway by mutableStateOf(false); private set
-    /** Asks the open day to glide back to now; bumped by the chip. */
+    /** Asks the open day to glide back to now; bumped by Today. */
     var backToNow by mutableIntStateOf(0); private set
     /** Bumped when the mic refuses a press (no permission, no speech): the mic shakes. */
     var refused by mutableIntStateOf(0); private set
@@ -71,8 +75,8 @@ class Screen(val engine: Engine, private val platform: Platform) {
     var fixing by mutableStateOf<Requirement?>(null); private set
     /** Bumped each time the app comes back to the front, after a permission dialog or the phone's settings. */
     var resumes by mutableIntStateOf(0); private set
-    /** "Hold to finish" labels the first finishable block until a hold has been used once. */
-    var learnedFinish by mutableStateOf(platform.flag(LEARNED_FINISH)); private set
+    /** "Hold a block to finish it" is said once, the first time a block that can be finished is on screen. */
+    private var hintedFinish = platform.flag(HINTED_FINISH)
     /** Bumped whenever the engine's state changes; the reads below depend on it, so what uses them redraws by itself. */
     private var version by mutableIntStateOf(0)
 
@@ -87,6 +91,7 @@ class Screen(val engine: Engine, private val platform: Platform) {
     fun dayModel(date: LocalDate): DayModel { version; return engine.dayModel(date) }
     fun month(ym: YearMonth): Map<LocalDate, Int> { version; return engine.month(ym) }
     fun settingsModel(): SettingsModel { version; return engine.settingsModel() }
+    fun toDo(): ToDoModel { version; return engine.toDo() }
     fun formModel(): FormModel? {
         version
         val d = forms.draft ?: return null
@@ -99,6 +104,7 @@ class Screen(val engine: Engine, private val platform: Platform) {
     /** Dark, from the Theme setting; System follows the phone. */
     fun dark(system: Boolean): Boolean { version; return when (engine.settings()[Setting.THEME]) { Words.THEME_DARK -> true; Words.THEME_LIGHT -> false; else -> system } }
     val needsSetup: Boolean get() { version; return engine.requirements().any { !it.met } }
+    fun requirements(): List<RequirementStatus> { version; return engine.requirements() }
     /** The mic looks unavailable while the phone cannot listen; a press still says why and offers the fix. */
     val micLook: Look get() {
         version
@@ -119,15 +125,20 @@ class Screen(val engine: Engine, private val platform: Platform) {
             Button.TypeIt -> startTyping()
             is Button.SetUp -> fix(button.requirement)
             Button.Restore -> forms.restore()?.let { mode = Mode.Editing }
+            is Button.Done -> run(Complete(button.target))
         }
     }
 
     fun fix(r: Requirement) { fixing = r; platform.fix(r) }
 
-    /** Held to the end: the block is finished. The label is learned. */
-    fun finish(o: Occurrence) {
-        if (!learnedFinish) { learnedFinish = true; platform.setFlag(LEARNED_FINISH) }
-        run(Complete(Target.Id(o.id, o.at)))
+    /** Held to the end: the block is finished. */
+    fun finish(o: Occurrence) = run(Complete(Target.Id(o.id, o.at)))
+
+    /** A block that can be finished is on screen: the first time, the dock says how (a hint is a message like any other). */
+    fun finishable() {
+        if (hintedFinish || notice != null || mode != Mode.Day) return
+        hintedFinish = true; platform.setFlag(HINTED_FINISH)
+        local(Words.HINT_FINISH)
     }
 
     /** What any row's pick does, carried out in one place (choosing a file needs the screen, so settings does those two). */
@@ -182,30 +193,30 @@ class Screen(val engine: Engine, private val platform: Platform) {
 
     // ---------------------------------------------------------------- where the person is
 
-    /** The chip: today at now, gliding back if already on today. */
+    /** Today in the top bar: today at now, gliding back if already on today. */
     fun backToToday() { day = today; highlight = null; backToNow++ }
     /** The pager settled on a day. The one navigate rule: the day in view is this value (decision 10). */
     fun showDay(d: LocalDate) { if (d != day) { day = d; scrolledAway = false } }
     fun scrolled(away: Boolean) { if (away != scrolledAway) scrolledAway = away }
     fun clearHighlight() { highlight = null }
-    /** Something just happened to this block (a change, or its ring while the app is open): it pulses once, where it is. */
+    /** Something just happened to this block: it pulses once, where it is. */
     fun pulse(item: Long) { highlight = item }
+
+    /** A reminder rang while the app is open: its block pulses and the dock says it, with Done. */
+    fun rang(ring: Ring) {
+        highlight = ring.item
+        local(Words.ringing(ring.title), Button.Done(Target.Id(ring.item, ring.at)))
+    }
     fun openMonth() { mode = Mode.Month }
     fun openSettings() { mode = Mode.Settings }
     fun chooseDay(d: LocalDate) { day = d; mode = Mode.Day }
     fun monthToday() { mode = Mode.Day; backToToday() }
 
-    /** The warm pill: what is still on the list, as a list sheet. */
-    fun openWaiting() {
-        val entries = engine.attention().waitingEntries.map { it.occurrence }
-        mode = Mode.Reading(Focus.Reading(Words.MISSED, entries), fromTop = true)
-    }
+    /** The to-do button: the list grows from it. */
+    fun openToDo() { mode = Mode.ToDo }
 
-    /** The quiet pill: tasks with no time. */
-    fun openUntimed() {
-        val entries = engine.anytime().map { Occurrence(it, null, null, false, false) }
-        mode = Mode.Reading(Focus.Reading(Words.WITHOUT_TIME, entries), fromTop = true)
-    }
+    /** An Earlier row's one step: it runs; the list folds and the day shows where it went, with Undo. */
+    fun step(s: Step) = run(s.command)
 
     // ---------------------------------------------------------------- the form
 
@@ -287,6 +298,6 @@ class Screen(val engine: Engine, private val platform: Platform) {
     private companion object {
         const val LEARNED = "learned"
         const val FIRST_RUN_DONE = "firstRunDone"
-        const val LEARNED_FINISH = "learnedFinish"
+        const val HINTED_FINISH = "hintedFinish"
     }
 }

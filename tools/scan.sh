@@ -51,3 +51,10 @@ if ! python3 tools/lambdas.py app/src; then
     echo "FAIL  a trailing block lands on a parameter that is not a function"; exit 1
 fi
 echo "ok    trailing blocks reach a function parameter"
+
+# Two containers and one body: nothing else is drawn over the timeline (DESIGN.md, The system). No snackbars, floating
+# buttons, popups, menus or modal sheets; only the frame layers the containers; pickers are the kit's dialogs.
+if grep -rn "Snackbar\|ModalBottomSheet\|Popup(\|DropdownMenu\|FloatingActionButton\|zIndex(" app/src/main/kotlin --include=*.kt | grep -v "import \|kit/Frame.kt:"; then
+    echo "FAIL  something is drawn over the day outside the top bar and the dock"; exit 1
+fi
+echo "ok    only the two containers come over the day"

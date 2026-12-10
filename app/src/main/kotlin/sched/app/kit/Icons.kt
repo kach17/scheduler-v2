@@ -18,7 +18,7 @@ import sched.app.R
 enum class Glyph(val res: Int) {
     MIC(R.drawable.ic_mic), KEYBOARD(R.drawable.ic_keyboard), SEND(R.drawable.ic_send), CLOSE(R.drawable.ic_close),
     CHECK(R.drawable.ic_check), BELL(R.drawable.ic_bell),
-    CHEVRON(R.drawable.ic_chevron), CHEVRON_BACK(R.drawable.ic_chevron_back), TUNE(R.drawable.ic_tune);
+    CHEVRON(R.drawable.ic_chevron), CHEVRON_BACK(R.drawable.ic_chevron_back), TUNE(R.drawable.ic_tune), LIST(R.drawable.ic_list);
 
     companion object {
         /**

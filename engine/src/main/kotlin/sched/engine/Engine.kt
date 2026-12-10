@@ -13,6 +13,8 @@ data class State(val snapshot: Snapshot, val now: Moment, val attention: Attenti
 sealed interface Event {
     data class Speak(val line: String) : Event
     data class Pulse(val item: Long) : Event
+    /** A reminder rang: an open app pulses its block and says so in the dock, with Done. */
+    data class Rang(val ring: Ring) : Event
 }
 
 /**
@@ -95,7 +97,6 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
     fun month(ym: YearMonth): Map<LocalDate, Int> = monthView.get(snapshot, now(), ym)
     fun item(id: Long): Item? = snapshot.items[id]
     /** Tasks with no time that are not done: the "any time" list. */
-    fun anytime(): List<Item> = snapshot.openTasks()
     fun attention(): Attention = attentionView.get(snapshot, now(), Unit)
     fun next(): Occurrence? = Views.next(snapshot, now())
     fun freeSlots(date: LocalDate, minutes: Int): List<Span> = Views.freeSlots(snapshot, now(), date, minutes)
@@ -107,6 +108,8 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
 
     // Screen models: what each screen shows (DESIGN.md). Screens draw these and decide nothing.
     fun dayModel(date: LocalDate): DayModel = dayModelView.get(snapshot, now(), date)
+    /** Everything with no time now, behind the top bar's to-do button. */
+    fun toDo(): ToDoModel = toDoView.get(snapshot, now(), Unit)
     fun formModel(draft: FormDraft, opened: FormDraft, moreOpen: Boolean, tried: Boolean): FormModel = FormModel.of(draft, opened, moreOpen, tried, now())
     fun settingsModel(): SettingsModel = SettingsModel.of(snapshot.settings, requirements(), now())
     /** How a setting's value reads ("15 min", "Twice", "22:00"). */
@@ -125,9 +128,10 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
     /** What a ringing alarm shows, or null if there is nothing to ring for any more (deleted, done, skipped). */
     fun ring(item: Long, at: Moment?): Ring? {
         val o = occurrence(item, at)?.takeIf { it.open && it.start != null } ?: return null
-        // An open app answers the ring too: its block pulses where it is (the notification holds Done and Snooze).
-        emit(Event.Pulse(o.id))
-        return Ring(o.id, o.at, o.item.title, label(o.start!!), o.item.kind.glyph)
+        val ring = Ring(o.id, o.at, o.item.title, label(o.start!!), o.item.kind.glyph)
+        // An open app answers the ring too: its block pulses and the dock says it, with Done (the notification keeps Snooze).
+        emit(Event.Rang(ring))
+        return ring
     }
 
     /** "Today 15:00": how a time reads, with the phone's clock setting, for surfaces outside the engine's replies. */
@@ -147,7 +151,8 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
     private val dayView = Derived<LocalDate, List<Occurrence>>(usesClock = false) { s, _, d -> Views.day(s, d) }
     private val monthView = Derived<YearMonth, Map<LocalDate, Int>>(usesClock = false) { s, _, ym -> Views.month(s, ym) }
     private val attentionView = Derived<Unit, Attention>(usesClock = true) { s, c, _ -> Attention.of(Scene(s, c.moment, c)) }
-    private val dayModelView = Derived<LocalDate, DayModel>(usesClock = true) { s, c, d -> DayModel.of(s, c, d, attentionView.get(s, c, Unit)) }
+    private val dayModelView = Derived<LocalDate, DayModel>(usesClock = true) { s, c, d -> DayModel.of(s, c, d) }
+    private val toDoView = Derived<Unit, ToDoModel>(usesClock = true) { s, c, _ -> ToDoModel.of(s, c) }
     private val planView = Derived<Moment?, Plan>(usesClock = true) { s, c, since -> Plan.of(s, c, since) }
 
     private fun now() = context(clock.now())

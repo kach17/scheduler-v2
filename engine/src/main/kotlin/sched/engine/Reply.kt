@@ -44,6 +44,8 @@ sealed interface Button {
     data object TypeIt : Button { override val label get() = Words.TYPE_IT }
     data class SetUp(val requirement: Requirement) : Button { override val label get() = Words.SET_UP }
     data object Restore : Button { override val label get() = Words.RESTORE }
+    /** Finish what is ringing, from the dock's message while the app is open. */
+    data class Done(val target: Target.Id) : Button { override val label get() = Words.DONE }
 }
 
 /** One line with at most one button: the type cannot hold two. */

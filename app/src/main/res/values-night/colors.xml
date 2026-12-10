@@ -7,6 +7,7 @@
     <color name="ink_on_accent">@android:color/system_accent1_800</color>
     <color name="ink_accent_soft">@android:color/system_accent1_700</color>
     <color name="ink_on_accent_soft">@android:color/system_accent1_100</color>
+    <color name="ink_group">@android:color/system_neutral2_800</color>
     <color name="ink_warm">@android:color/system_accent3_700</color>
     <color name="ink_on_warm">@android:color/system_accent3_100</color>
     <color name="launcher_background">@android:color/system_accent1_800</color>

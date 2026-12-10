@@ -35,7 +35,7 @@ class Stage(unmet: Set<Requirement> = emptySet()) {
 }
 
 class FakePlatform : Platform {
-    private val flags = mutableSetOf("firstRunDone")
+    private val flags = mutableSetOf("firstRunDone", "hintedFinish")
     var hearing = "Dentist on Thursday at 3"
     override fun flag(name: String) = name in flags
     override fun setFlag(name: String) { flags += name }

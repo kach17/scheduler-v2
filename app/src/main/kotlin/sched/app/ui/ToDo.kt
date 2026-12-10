@@ -1,0 +1,23 @@
+package sched.app.ui
+
+import androidx.compose.runtime.Composable
+import sched.app.kit.Empty
+import sched.app.kit.Group
+import sched.app.kit.StepRow
+import sched.engine.ToDoModel
+import sched.engine.Words
+
+/**
+ * The to-do list, grown from its button in the top bar (SCREENS.md, Top bar). Earlier first, each row with its one step;
+ * then Anytime. A row opens its form, where anything else about it is settled.
+ */
+@Composable
+fun ToDoList(screen: Screen, m: ToDoModel) {
+    if (m.count == 0) return Empty(Words.NOTHING_PLANNED)
+    if (m.earlier.isNotEmpty()) Group(Words.EARLIER, m.earlier) { r, shape ->
+        StepRow(r.title, r.detail, r.step?.label, shape, { screen.openItem(r.occurrence) }, { r.step?.let(screen::step) })
+    }
+    if (m.anytime.isNotEmpty()) Group(Words.ANYTIME, m.anytime) { r, shape ->
+        StepRow(r.title, r.detail, null, shape, { screen.openItem(r.occurrence) }, {})
+    }
+}

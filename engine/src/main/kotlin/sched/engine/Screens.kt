@@ -1,5 +1,6 @@
 package sched.engine
 
+import sched.parser.When
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -24,7 +25,7 @@ data class BlockModel(
     val minutes: Int,
     val lane: Int,
     val lanes: Int,
-    /** "in 25 min" on the next thing, "ends in 20 min" on one happening now. */
+    /** "in 25 min" on the next thing. */
     val note: String?,
     /** How much of one happening now has passed, 0 to 1. */
     val progress: Float?,
@@ -33,8 +34,9 @@ data class BlockModel(
 )
 
 /**
- * One day. Today shows only what is still ahead: done things disappear, past ones leave (anything not done is counted in
- * `waiting`), and the hours start at now. Other days show their waking hours. `fromHour` to `toHour` are the hours drawn.
+ * One day. Today shows only what is still ahead: done things disappear, past ones leave (anything not done moves to the to-do
+ * list's Earlier), and the hours start at now. Other days show their waking hours. `fromHour` to `toHour` are the hours drawn.
+ * An empty day draws nothing extra: the status line says it.
  */
 data class DayModel(
     val date: LocalDate,
@@ -43,10 +45,6 @@ data class DayModel(
     val status: String,
     /** The status line in clock times ("Dentist at 11:00"), for surfaces that cannot redraw every minute: the widget. */
     val statusAt: String,
-    /** Still on the person's list, as one count; the label is null when there is nothing. */
-    val waiting: String?,
-    /** Tasks with no time, as one count; null when there are none. */
-    val untimed: String?,
     val fromHour: Int,
     val toHour: Int,
     val blocks: List<BlockModel>,
@@ -59,7 +57,7 @@ data class DayModel(
         /** The status line names the next thing when it is this close; further off it says how long you are free. */
         const val SOON_MINUTES = 60
 
-        fun of(s: Snapshot, c: Context, date: LocalDate, attention: Attention): DayModel {
+        fun of(s: Snapshot, c: Context, date: LocalDate): DayModel {
             val today = date == c.today
             val now = c.moment
             val all = Views.day(s, date).filter { !it.skipped && it.span != null }
@@ -77,8 +75,8 @@ data class DayModel(
                     !today && date < c.today -> BlockState.PAST
                     else -> BlockState.NORMAL
                 }
+                // One happening now shows its time by its fill; the status line says when it ends.
                 val note = when (state) {
-                    BlockState.RUNNING -> Words.endsInShort(span.end - now)
                     BlockState.NEXT -> (span.start - now).takeIf { it <= COUNTDOWN_MINUTES }?.let(Words::inMinutes)
                     else -> null
                 }
@@ -116,13 +114,50 @@ data class DayModel(
                 from = minOf(from, b.start / 60)
                 to = maxOf(to, minOf(24, (b.start + b.minutes + 59) / 60))
             }
-            val untimed = if (today) s.openTasks().size else 0
-            return DayModel(
-                date, today, Words.day(date, c), status, statusAt,
-                if (today && attention.waiting > 0) Words.needYou(attention.waiting) else null,
-                if (untimed > 0) Words.untimed(untimed) else null,
-                from, to, blocks, nowMinute,
-            )
+            return DayModel(date, today, Words.day(date, c), status, statusAt, from, to, blocks, nowMinute)
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ To do
+
+/** One step that settles an Earlier row: its label and the command it runs. */
+data class Step(val label: String, val command: Command)
+
+/** One row of the to-do list: the occurrence (a tap opens its form), its title, a quiet line, and its one step, if any. */
+data class ToDoRow(val occurrence: Occurrence, val title: String, val detail: String?, val step: Step?)
+
+/**
+ * Everything with no time now, behind the top bar's one button (SCREENS.md, Top bar). Earlier: timed things that passed
+ * unfinished, each with one step. Anytime: tasks with no time. The button shows `count`, and is warm only while Earlier is not
+ * empty: that is the one thing that waits for a decision.
+ */
+data class ToDoModel(val earlier: List<ToDoRow>, val anytime: List<ToDoRow>) {
+    val count: Int get() = earlier.size + anytime.size
+    val warm: Boolean get() = earlier.isNotEmpty()
+
+    companion object {
+        fun of(s: Snapshot, c: Context, attention: Attention = Attention.of(Scene(s, c.moment, c))): ToDoModel {
+            fun slot(minutes: Int) = Views.freeSlots(s, c, c.today, minutes).firstOrNull()?.start
+            val earlier = attention.waitingEntries.map { e ->
+                val o = e.occurrence
+                val was = o.start?.let { Words.was(it, c) } ?: e.reason
+                val target = Target.Id(o.id, o.at)
+                // A timed thing moves to the first free time later today, or to its own time tomorrow when today is full. A
+                // deadline with no time is settled in its form: moving it would give it a time it never had.
+                val free = slot(o.item.length)
+                val step = when {
+                    o.start == null -> null
+                    free != null -> Step(Words.LATER_TODAY, Move(target, Motion.To(When(free.date, free.time))))
+                    else -> Step(Words.TOMORROW, Move(target, Motion.To(When(c.today.plusDays(1)))))
+                }
+                ToDoRow(o, o.item.title, was, step)
+            }
+            val shown = earlier.map { it.occurrence.id }.toSet()
+            val anytime = s.openTasks().filter { it.id !in shown }.map { item ->
+                ToDoRow(Occurrence(item, null, null, false, false), item.title, null, null)
+            }
+            return ToDoModel(earlier, anytime)
         }
     }
 }

@@ -33,7 +33,7 @@ private const val PULSE_MS = 2_000L
 
 /**
  * The days, side by side: swiping turns the day, and the day in view is always [Screen.day] (decision 10). A change of day
- * from anywhere else (a reply, the chip, the month) turns the pager to it.
+ * from anywhere else (a reply, Today, the month) turns the pager to it.
  */
 @Composable
 fun Days(screen: Screen) {
@@ -65,8 +65,9 @@ private fun Day(screen: Screen, date: LocalDate) {
 
     fun minuteOf(t: LocalTime) = t.hour * 60 + t.minute
     val focus = model.blocks.firstOrNull { it.occurrence.id == (openId ?: screen.highlight) }?.start ?: ghost?.time?.let(::minuteOf)
-    // "Hold to finish" labels the first block that can be finished, until a hold has been used once.
-    val hinted = if (today && !screen.learnedFinish) model.blocks.firstOrNull { it.finishable }?.occurrence?.id else null
+    // The first time a block that can be finished is on screen, the dock says how to finish it.
+    val canFinish = today && model.blocks.any { it.finishable }
+    LaunchedEffect(canFinish) { if (canFinish) screen.finishable() }
     val placed = model.blocks.map { Placed(it, it.start, it.minutes, it.lane, it.lanes) } +
         listOfNotNull(ghost?.let { g -> Placed(g, minuteOf(g.time!!), g.length, 0, 1) })
     TimelineSurface(
@@ -79,6 +80,7 @@ private fun Day(screen: Screen, date: LocalDate) {
             is BlockModel -> Block(
                 look = when {
                     b.occurrence.id == openId -> Look.SELECTED
+                    draft != null -> Look.STEPPED_BACK
                     b.occurrence.id == screen.highlight -> Look.JUST_HAPPENED
                     b.state == BlockState.DONE || b.state == BlockState.PAST -> Look.STEPPED_BACK
                     else -> Look.REST
@@ -88,7 +90,6 @@ private fun Day(screen: Screen, date: LocalDate) {
                 title = b.title, time = b.time, note = b.note, progress = b.progress,
                 onClick = { screen.openItem(b.occurrence) },
                 onFinish = if (b.finishable) ({ screen.finish(b.occurrence) }) else null, finishLabel = Words.FINISH,
-                hint = Words.HOLD_TO_FINISH.takeIf { b.occurrence.id == hinted },
             )
             // The new item grows out of the point tapped.
             is FormDraft -> Box(Modifier.fillMaxSize().growIn()) {
