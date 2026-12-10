@@ -36,13 +36,6 @@ sealed class Setting<T : Any>(val key: String, val label: String, val default: T
         override fun show(value: Boolean, c: Context) = if (value) Words.ON else Words.OFF
     }
 
-    /** One of a few words, each its own label. */
-    class Choice(key: String, label: String, default: String, val choices: List<String>) : Setting<String>(key, label, default) {
-        override fun read(stored: String) = stored.takeIf { it in choices }
-        override fun allows(value: String) = value in choices
-        override fun show(value: String, c: Context) = value
-    }
-
     companion object {
         /** Nothing is planned and nothing rings inside it; the waking day is the rest. */
         val SLEEP = Hours("sleep", Words.SET_SLEEP, Stretch(LocalTime.of(23, 0), LocalTime.of(7, 0)))
@@ -51,8 +44,7 @@ sealed class Setting<T : Any>(val key: String, val label: String, val default: T
         /** An unanswered ring comes back [Settings.NAGS] more times, [NAG_GAP] minutes apart. */
         val RING_AGAIN = Switch("ring.again", Words.SET_RING_AGAIN, true)
         val SPOKEN = Switch("spoken", Words.SET_SPOKEN, true)
-        val THEME = Choice("theme", Words.SET_THEME, Words.THEME_SYSTEM, listOf(Words.THEME_SYSTEM, Words.THEME_LIGHT, Words.THEME_DARK))
-        val ALL: List<Setting<*>> = listOf(SLEEP, LEAD, RING_AGAIN, SPOKEN, THEME)
+        val ALL: List<Setting<*>> = listOf(SLEEP, LEAD, RING_AGAIN, SPOKEN)
     }
 }
 

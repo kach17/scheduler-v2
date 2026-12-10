@@ -118,6 +118,10 @@ object Measure {
     val Icon: Dp @Composable get() = dimensionResource(R.dimen.icon)
     val IconSmall: Dp @Composable get() = dimensionResource(R.dimen.icon_small)
     val Mic: Dp @Composable get() = dimensionResource(R.dimen.mic)
+    /** The dock's mic, centred: the main action, and the largest thing you press. */
+    val MicLarge: Dp @Composable get() = dimensionResource(R.dimen.mic_large)
+    /** The permission screen's hero shape. */
+    val Hero: Dp @Composable get() = dimensionResource(R.dimen.hero)
     val BarText: Dp @Composable get() = dimensionResource(R.dimen.bar_text)
     val Hour: Dp @Composable get() = dimensionResource(R.dimen.hour)
     val Gutter: Dp @Composable get() = dimensionResource(R.dimen.gutter)

@@ -8,7 +8,6 @@ import androidx.compose.runtime.setValue
 import sched.engine.Button
 import sched.engine.Command
 import sched.engine.Complete
-import sched.engine.Configure
 import sched.engine.DayModel
 import sched.engine.Delete
 import sched.engine.Edit
@@ -33,7 +32,6 @@ import sched.engine.Step
 import sched.engine.ToDoModel
 import sched.engine.Requirement
 import sched.engine.RequirementStatus
-import sched.engine.Setting
 import sched.engine.SettingsModel
 import sched.engine.Target
 import sched.engine.Undo
@@ -101,8 +99,6 @@ class Screen(val engine: Engine, private val platform: Platform) {
     fun hour(h: Int): String = clock(LocalTime.of(h, 0))
     fun clock(t: LocalTime): String = engine.clock(Moment.of(today, t))
     val clock24: Boolean get() = engine.clock24
-    /** Dark, from the Theme setting; System follows the phone. */
-    fun dark(system: Boolean): Boolean { version; return when (engine.settings()[Setting.THEME]) { Words.THEME_DARK -> true; Words.THEME_LIGHT -> false; else -> system } }
     val needsSetup: Boolean get() { version; return engine.requirements().any { !it.met } }
     fun requirements(): List<RequirementStatus> { version; return engine.requirements() }
     /** The mic looks unavailable while the phone cannot listen; a press still says why and offers the fix. */
@@ -117,7 +113,6 @@ class Screen(val engine: Engine, private val platform: Platform) {
     fun send(text: String) { if (text.isNotBlank()) show(engine.handle(Input.Text(Input.id(), text.trim()))) }
     fun pick(index: Int) = show(engine.handle(Input.Pick(Input.id(), index)))
     fun run(command: Command) = show(engine.handle(Input.Run(Input.id(), command)))
-    fun <T : Any> set(setting: Setting<T>, value: T) = run(Configure(setting, value))
 
     fun press(button: Button) {
         when (button) {
@@ -199,9 +194,6 @@ class Screen(val engine: Engine, private val platform: Platform) {
     fun showDay(d: LocalDate) { if (d != day) { day = d; scrolledAway = false } }
     fun scrolled(away: Boolean) { if (away != scrolledAway) scrolledAway = away }
     fun clearHighlight() { highlight = null }
-    /** Something just happened to this block: it pulses once, where it is. */
-    fun pulse(item: Long) { highlight = item }
-
     /** A reminder rang while the app is open: its block pulses and the dock says it, with Done. */
     fun rang(ring: Ring) {
         highlight = ring.item

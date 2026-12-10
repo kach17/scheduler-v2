@@ -34,7 +34,8 @@ sealed interface Input {
 sealed interface Focus {
     data class Day(val date: LocalDate) : Focus
     data class Asking(val question: String, val options: List<String>) : Focus
-    data class Reading(val title: String, val entries: List<Occurrence>) : Focus
+    /** A list to read; [day] is the one day it is about, if it is about one. */
+    data class Reading(val title: String, val entries: List<Occurrence>, val day: java.time.LocalDate? = null) : Focus
 }
 
 /** The only buttons a notice can carry. */

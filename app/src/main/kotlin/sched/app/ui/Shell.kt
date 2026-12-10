@@ -96,7 +96,7 @@ private fun ColumnScope.DockArea(screen: Screen) {
                 message = message,
                 hint = if (screen.learned) null else Words.HOLD_TO_TALK,
                 undo = screen.lastUndo?.label, onUndo = { screen.lastUndo?.let(screen::press) },
-                typeLabel = Words.TYPE, onType = screen::startTyping, mic = { Mic(screen) },
+                typeLabel = Words.TYPE, onType = screen::startTyping, mic = { Mic(screen, large = true) },
             )
             DockState.QUESTION -> z.question?.let { QuestionSheet(screen, it) }
             DockState.ANSWER -> z.reading?.let { ReadingSheet(screen, it) }
@@ -127,18 +127,21 @@ fun MessageArea(screen: Screen) {
     MessageBar(m, screen.lastUndo?.label?.takeIf { m == null }) { screen.lastUndo?.let(screen::press) }
 }
 
-/** The mic, wired once for wherever it appears: the dock and the question. */
+/** The mic, wired once for wherever it appears: large in the dock, its usual size at the foot of a question or the field. */
 @Composable
-private fun Mic(screen: Screen) {
+private fun Mic(screen: Screen, large: Boolean = false) {
     val l = screen.listening
     val state = when { l.busy -> MicState.Busy; l.active -> MicState.Listening; else -> MicState.Idle }
-    MicButton(Words.TALK, Words.LET_GO_TO_CANCEL, state, l.level, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled)
+    MicButton(
+        Words.TALK, Words.LET_GO_TO_CANCEL, state, l.level, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled,
+        large,
+    )
 }
 
 /** A detail is missing: the dock grows into the question, up to three answers (the first the primary), and the mic. */
 @Composable
 private fun QuestionSheet(screen: Screen, q: Focus.Asking) =
-    Sheet(q.question, onClose = screen::close, actions = { VoiceRow(screen) }) {
+    Sheet(q.question, onClose = screen::close, titleRole = Role.Title, actions = { VoiceRow(screen) }) {
         if (q.options.isNotEmpty()) Answers(q.options, screen::pick)
     }
 
@@ -160,7 +163,10 @@ private fun Typing(screen: Screen, q: Focus.Asking?) {
 private fun ReadingSheet(screen: Screen, r: Focus.Reading) =
     Sheet(r.title, onClose = screen::close, listRows = 3.5f, actions = { VoiceRow(screen) }) {
         if (r.entries.isEmpty()) Empty(Words.NOTHING_PLANNED)
-        else Group(null, r.entries) { o, shape -> ValueRow(o.item.title, screen.engine.timeOf(o, withDay = true), shape, { screen.openItem(o) }) }
+        // A list about one day says the day once, in its title; its rows say only the time.
+        else Group(null, r.entries) { o, shape ->
+            ValueRow(o.item.title, screen.engine.timeOf(o, withDay = r.day == null || o.start?.date != r.day), shape, { screen.openItem(o) })
+        }
     }
 
 /** The dock's two ways in, at the foot of what it grew into: what is heard so far, the keyboard and the mic. */

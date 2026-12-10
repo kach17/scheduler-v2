@@ -12,11 +12,13 @@
     <dimen name="icon">24dp</dimen>
     <dimen name="icon_small">16dp</dimen>
     <dimen name="mic">56dp</dimen>
+    <dimen name="mic_large">72dp</dimen>  <!-- the dock's centred mic -->
+    <dimen name="hero">96dp</dimen>       <!-- the permission screen's shape -->
     <dimen name="button">40dp</dimen>     <!-- a button in a bar or a row -->
     <dimen name="button_large">56dp</dimen> <!-- a sheet's own buttons -->
     <dimen name="outline">1dp</dimen>
     <dimen name="panel_max">420dp</dimen> <!-- the most a grown top bar takes; more scrolls inside it -->
-    <dimen name="bar_text">220dp</dimen>  <!-- text inside the dock: words heard, or the typing field -->
+    <dimen name="bar_text">220dp</dimen>  <!-- the typing field in the dock -->
     <dimen name="hour">90dp</dimen>       <!-- one hour of the timeline: 1.5 dp a minute -->
     <dimen name="gutter">84dp</dimen>     <!-- the screen margin and the hour labels' column: "10:00 PM" fits on one line -->
     <dimen name="block_min">32dp</dimen>  <!-- a five-minute item stays tappable -->
@@ -24,12 +26,11 @@
     <dimen name="now_dot">10dp</dimen>
     <dimen name="dot">4dp</dimen>         <!-- a busy day's mark in the month -->
     <dimen name="day_cell">36dp</dimen>   <!-- a day's disc in the month -->
-    <dimen name="lift">3dp</dimen>
+    <dimen name="lift">3dp</dimen>        <!-- the shadow under a grown container and the dock -->
     <dimen name="radius_content">16dp</dimen> <!-- the widget's copy of the one content radius (the theme's large shape) -->
-    <dimen name="radius_round">100dp</dimen>  <!-- fully round, for the widget's pill -->        <!-- the shadow under everything that comes over the screen -->
+    <dimen name="radius_round">100dp</dimen>  <!-- fully round, for the widget's pill -->
 
-    <!-- The type sizes of the theme's roles (title large, body large, body medium), for surfaces outside Compose. -->
-    <dimen name="text_title">22sp</dimen>
+    <!-- The type sizes of the theme's roles (body large, body medium), for the widget. -->
     <dimen name="text_body">16sp</dimen>
     <dimen name="text_small">14sp</dimen>
 </resources>

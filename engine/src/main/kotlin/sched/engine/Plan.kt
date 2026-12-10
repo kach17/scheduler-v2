@@ -6,8 +6,14 @@ package sched.engine
  */
 data class Alarm(val key: String, val at: Moment, val item: Long, val occurrence: Moment?, val title: String, val nag: Int)
 
-/** What the widget shows: the top bar (the day, its status line in clock times, the to-do count) and the next two things. */
-data class Widget(val title: String, val status: String, val next: List<Occurrence>, val todo: Int, val warm: Boolean)
+/**
+ * What the widget shows, each thing once: the [lead] line (what is happening now with its end, or the next thing with its
+ * time, or that nothing else is planned), up to [THEN] things [after] it, and the to-do count. Clock times, since a widget
+ * cannot redraw every minute. [leadItem] is what the lead line opens.
+ */
+data class Widget(val lead: String, val leadItem: Occurrence?, val after: List<Occurrence>, val todo: Int, val warm: Boolean) {
+    companion object { const val THEN = 3 }
+}
 
 /**
  * What the phone should look like now: every alarm to hold, the widget, and what was missed since the last run
@@ -44,11 +50,16 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val missed: List<Oc
                 .sortedBy { it.at }.take(MAX_ALARMS).toList()
 
             val look = Scene(s, now, c)
-            val today = s.occurrences(Span(now, Moment.startOf(c.today.plusDays(1)))).filter { it.open }
             val attention = Attention.of(look)
-            val status = DayModel.of(s, c, c.today).statusAt
+            val ahead = DayModel.of(s, c, c.today).blocks.filter { it.state == BlockState.RUNNING || it.state == BlockState.NEXT || it.state == BlockState.NORMAL }
+            val first = ahead.firstOrNull()
+            val lead = when {
+                first == null -> Words.NOTHING_ELSE
+                first.state == BlockState.RUNNING -> Words.until(first.title, first.occurrence.span!!.end.time, c)
+                else -> Words.entry(first.occurrence, c)
+            }
             val todo = ToDoModel.of(s, c, attention)
-            val widget = Widget(Words.day(c.today, c), status, today.take(2), todo.count, todo.warm)
+            val widget = Widget(lead, first?.occurrence, ahead.drop(1).take(Widget.THEN).map { it.occurrence }, todo.count, todo.warm)
 
             // Missed by the attention rule, and only what became missed since the last run.
             val missed = if (since == null) emptyList() else look.around.filter { o ->

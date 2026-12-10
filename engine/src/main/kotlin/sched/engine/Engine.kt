@@ -192,7 +192,7 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
     private fun run(command: Command, c: Context): Reply = when (val r = command.resolve(snapshot, c)) {
         is Resolution.NeedInfo -> ask(r.slot, { r.command.fill(it) }, c)
         is Resolution.Propose -> ask(ChoiceSlot.yesNo(r.question), { if (it == true) r.ifYes else null }, c)
-        is Resolution.Show -> Reply(Focus.Reading(r.title, r.entries), null, speak(r.line, c))
+        is Resolution.Show -> Reply(Focus.Reading(r.title, r.entries, r.day), null, speak(r.line, c))
         is Resolution.Fail -> failed(r.failure, r.detail, c)
         is Resolution.Say -> said(r.line, c)
         is Resolution.Apply -> commit(r, c)
@@ -214,7 +214,9 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
         snapshot = next
         r.highlight?.let { last = it }
         created = if (r.created && r.highlight != null) r.highlight to c.now else null
-        return Reply(r.day?.let { Focus.Day(it) }, Notice(r.line, push?.let { Button.Undo(it.token) }), speak(r.line, c), r.highlight)
+        // On screen the result is in view, so the notice leaves out what the screen shows; spoken, it says everything.
+        val shown = r.seen?.takeIf { c.source != Source.VOICE } ?: r.line
+        return Reply(r.day?.let { Focus.Day(it) }, Notice(shown, push?.let { Button.Undo(it.token) }), speak(r.line, c), r.highlight)
     }
 
     /** A failure while a question is open keeps the question showing: it is still waiting for an answer. */

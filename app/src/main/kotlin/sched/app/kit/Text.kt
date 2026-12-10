@@ -16,7 +16,7 @@ import androidx.compose.ui.text.style.TextOverflow
 
 /** What a piece of text is for (DESIGN.md, Type). The kit turns the role into a Material type role and a default ink. */
 enum class Role {
-    /** The day at the top. */ DayTitle,
+    /** A screen's or a question's own title: the day at the top, a question, the permission screen. */ Title,
     /** The next thing on the timeline. */ Next,
     /** A block, a row. */ Item,
     /** A sheet's or a panel's title: the item size, emphasized. */ Heading,
@@ -29,7 +29,7 @@ enum class Role {
     val style: TextStyle @Composable get() {
         val t = MaterialTheme.typography
         return when (this) {
-            DayTitle -> t.headlineSmallEmphasized
+            Title -> t.headlineSmallEmphasized
             Next -> t.titleLargeEmphasized
             Item -> t.titleMedium
             Heading, Action -> t.titleMediumEmphasized

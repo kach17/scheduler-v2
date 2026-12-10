@@ -58,8 +58,11 @@ sealed interface Resolution {
         val pop: Long? = null,
         /** It created [highlight], so a correction ("no, Thursday") may follow. */
         val created: Boolean = false,
+        /** The line for a screen that shows the result (its day turned to, its block pulsing): it leaves out what is in view. */
+        val seen: String? = null,
     ) : Resolution
-    data class Show(val title: String, val entries: List<Occurrence>, val line: String) : Resolution
+    /** A list to read. [day]: the one day it is about, so its rows need not repeat it. */
+    data class Show(val title: String, val entries: List<Occurrence>, val line: String, val day: LocalDate? = null) : Resolution
     /** Nothing to change; only this to say ("Gym is already done"). */
     data class Say(val line: String) : Resolution
     data class Fail(val failure: Failure, val detail: String = "") : Resolution

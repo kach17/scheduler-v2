@@ -53,7 +53,7 @@ private fun add(s: Snapshot, c: Context, accepted: Set<String>, accept: (String)
     if (item == null) return invalid!!
     val changes = listOf(Change(null, item))
     return settle(s, c, changes, accepted, accept) { notes ->
-        Resolution.Apply(changes, Words.added(item, notes, c), item.start?.date ?: c.today, id, seq = id, created = true)
+        Resolution.Apply(changes, Words.added(item, notes, c), item.start?.date ?: c.today, id, seq = id, created = true, seen = item.start?.let { Words.added(item, notes, c, seen = true) })
     }
 }
 
@@ -93,7 +93,7 @@ data class Edit(val target: Target.Id, val fields: Fields, val scope: Scope? = n
             s.mark(occ) { it.copy(movedTo = to) }.takeIf { moved && sc == Scope.ONE },
         )
         settle(s, c, changes, accepted, { copy(accepted = accepted + it) }) { notes ->
-            Resolution.Apply(changes, Words.saved(edited, notes, c), (to ?: start)?.date, item.id)
+            Resolution.Apply(changes, Words.saved(edited, notes, c), (to ?: start)?.date, item.id, seen = edited.start?.let { Words.saved(edited, notes, c, seen = true) })
         }
     }
 }
@@ -138,7 +138,7 @@ data class Move(
             else scopeOf(item, scope, dated || (m is Motion.To && m.at.date != null)) ?: return@withTarget Resolution.NeedInfo(ChoiceSlot.scope(), this)
         val change = if (sc == Scope.ONE || item.repeat == null || old == null) s.moveOne(occ, to) else Change(item, item.copy(start = seriesStart(occ, to)))
         settle(s, c, listOf(change), accepted, { copy(accepted = accepted + it) }) { notes ->
-            Resolution.Apply(listOf(change), Words.moved(item.title, to, notes, c), to.date, item.id)
+            Resolution.Apply(listOf(change), Words.moved(item.title, to, notes, c), to.date, item.id, seen = Words.moved(item.title, to, notes, c, seen = true))
         }
     }
 }
@@ -191,7 +191,7 @@ enum class View { DAY, TASKS, NEXT }
 /** A question about the plan: answered with a list to read, nothing changes. */
 data class Show(val view: View, val range: Span) : Command {
     override fun resolve(s: Snapshot, c: Context): Resolution = when (view) {
-        View.DAY -> s.occurrences(range).filter { !it.skipped }.let { Resolution.Show(Words.rangeTitle(range, c), it, Words.list(it, c)) }
+        View.DAY -> s.occurrences(range).filter { !it.skipped }.let { Resolution.Show(Words.rangeTitle(range, c), it, Words.list(it, c), range.oneDay) }
         View.TASKS -> {
             val open = s.openTasks().map { Occurrence(it, null, null, false, false) }
             val timed = s.occurrences(range).filter { it.open && it.item.kind == Kind.TASK }

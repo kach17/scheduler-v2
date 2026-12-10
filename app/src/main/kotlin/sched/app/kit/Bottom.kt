@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -96,38 +97,41 @@ import sched.engine.Look
 data class DockMessage(val text: String, val button: String?, val seconds: Int, val key: Int, val onButton: () -> Unit)
 
 /**
- * The dock at rest or listening. Who speaks, in order: the words being heard (the latest stay in view); else the app's
- * message with its one timed button; else the keyboard, with the hold label until the first add, or the last change's Undo.
- * The keyboard gives way while the dock listens or speaks.
+ * The dock at rest or listening: the mic, large and centred (the main action, in reach of either hand), the keyboard beside
+ * it, and one centred line above them. Who speaks on the line, in order: the words being heard (the latest stay in view); the
+ * app's message with its one timed button; the last change's Undo; the hold label until the first add. The keyboard gives way
+ * while the dock listens, and the mic stays exactly centred.
  */
 @Composable
 fun Dock(
     heard: String?, message: DockMessage?, hint: String?, undo: String?, onUndo: () -> Unit,
     typeLabel: String, onType: () -> Unit, mic: @Composable () -> Unit,
-) {
-    val says = when { heard != null -> 0; message != null -> 1; else -> 2 }
-    Bar(end = mic) {
-        Swap(says) { who ->
+) = Column(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.S), horizontalAlignment = Alignment.CenterHorizontally) {
+    val says = when { heard != null -> 0; message != null -> 1; undo != null -> 2; hint != null -> 3; else -> 4 }
+    Swap(says) { who ->
+        Box(Modifier.heightIn(min = Measure.Touch), contentAlignment = Alignment.Center) {
             when (who) {
-                0 -> Txt(heard.orEmpty(), Role.Body, Modifier.widthIn(max = Measure.BarText).padding(horizontal = Space.M), latest = true)
-                1 -> if (message != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Txt(
-                        message.text, Role.Body,
-                        Modifier.widthIn(max = Measure.BarText).padding(start = Space.M, end = Space.Xs).semantics { liveRegion = LiveRegionMode.Polite },
-                        lines = 2,
-                    )
-                    if (message.button != null) TimedButton(message.button, message.seconds, message.key, message.onButton)
-                }
-                else -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlyphButton(typeLabel, Glyph.KEYBOARD, onType)
-                    when {
-                        undo != null -> ActionButton(undo, onUndo, Tone.Plain)
-                        hint != null -> Txt(hint, Role.Label, Modifier.padding(end = Space.S), lines = 1)
-                    }
-                }
+                0 -> Txt(heard.orEmpty(), Role.Body, latest = true)
+                1 -> if (message != null) MessageLine(message)
+                2 -> if (undo != null) ActionButton(undo, onUndo, Tone.Plain)
+                3 -> if (hint != null) Txt(hint, Role.Label, lines = 1)
+                else -> {}
             }
         }
     }
+    Row(Modifier.padding(top = Space.Xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.L)) {
+        // Equal room on both sides, so the mic is centred whether or not the keyboard shows.
+        Box(Modifier.size(Measure.Touch), contentAlignment = Alignment.Center) { Appear(heard == null) { GlyphButton(typeLabel, Glyph.KEYBOARD, onType) } }
+        mic()
+        Box(Modifier.size(Measure.Touch))
+    }
+}
+
+/** A message: its line (two at most, announced politely) and its one timed button. The dock and settings say it the same way. */
+@Composable
+private fun MessageLine(message: DockMessage) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+    Txt(message.text, Role.Body, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite }, lines = 2)
+    if (message.button != null) TimedButton(message.button, message.seconds, message.key, message.onButton)
 }
 
 /**
@@ -156,24 +160,22 @@ fun TypingBar(value: String, onValue: (String) -> Unit, hint: String, sendLabel:
     }
 
 /**
- * A screen with no dock (settings) still answers in the same place and the same bar: the message with its timed button, or
- * the last change's Undo. Nothing when there is neither.
+ * A screen with no dock (settings) still answers in the same place and the same way: the message with its timed button, or
+ * the last change's Undo, centred at the foot. Nothing when there is neither.
  */
 @Composable
 fun MessageBar(message: DockMessage?, undo: String?, onUndo: () -> Unit) =
     Appear(message != null || undo != null) {
-        Bar(end = {}) {
-            if (message != null) {
-                Txt(message.text, Role.Body, Modifier.widthIn(max = Measure.BarText).padding(start = Space.M, end = Space.Xs).semantics { liveRegion = LiveRegionMode.Polite }, lines = 2)
-                if (message.button != null) TimedButton(message.button, message.seconds, message.key, message.onButton)
-            } else if (undo != null) ActionButton(undo, onUndo, Tone.Plain)
+        Box(Modifier.fillMaxWidth().heightIn(min = Measure.Touch).padding(horizontal = Space.L, vertical = Space.S), contentAlignment = Alignment.Center) {
+            if (message != null) MessageLine(message) else if (undo != null) ActionButton(undo, onUndo, Tone.Plain)
         }
     }
 
 /** The round bar, in the overlay tone with its shadow; it grows with its words at any text size, the mic at its end. */
 @Composable
 private fun Bar(end: @Composable () -> Unit, content: @Composable RowScope.() -> Unit) =
-    Surface(Modifier.padding(horizontal = Space.L, vertical = Space.S), shape = Corners.press, color = Ink.overlay, shadowElevation = Measure.Lift) {
+    // Only as wide as what it holds, centred, with the mic at its end, even inside a container that spans the screen.
+    Surface(Modifier.fillMaxWidth().wrapContentWidth().padding(horizontal = Space.L, vertical = Space.S), shape = Corners.press, color = Ink.overlay, shadowElevation = Measure.Lift) {
         Row(
             Modifier.heightIn(min = Measure.Mic + Space.S * 2).padding(Space.S),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Xs),
@@ -196,14 +198,14 @@ fun TimedButton(label: String, seconds: Int, key: Int, onClick: () -> Unit) {
 
 /**
  * The dock grown into a sheet: one task at a time (a question, an answer, the form), square against the bottom edge, the
- * overlay tone with its shadow. Sized by its content (a list by `listRows`); what does not fit scrolls, and its buttons stay
+ * overlay tone with its shadow. A question's title is the largest text in it ([titleRole]): the question is the point. Sized by its content (a list by `listRows`); what does not fit scrolls, and its buttons stay
  * in view under it. When it can be closed, its handle drags it down; Back and a tap on the timeline are the screen's one rule
  * for whatever is open. A screen reader is told its title when it opens and reads it as one group.
  */
 @Composable
 fun Sheet(
     title: String?, onClose: (() -> Unit)?, modifier: Modifier = Modifier, listRows: Float? = null, spoken: String? = title,
-    actions: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+    titleRole: Role = Role.Heading, actions: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
     // A list stops at three and a half rows: the half row shows there is more.
     val cap = listRows?.let { Modifier.heightIn(max = (Measure.Touch + Space.S + Space.Xxs) * it) } ?: Modifier
@@ -222,7 +224,7 @@ fun Sheet(
             Box(Modifier.fillMaxWidth().then(dragging), contentAlignment = Alignment.Center) {
                 if (onClose != null) BottomSheetDefaults.DragHandle() else Box(Modifier.padding(top = Space.L))
             }
-            if (title != null) Txt(title, Role.Heading, Modifier.padding(bottom = Space.S), heading = true)
+            if (title != null) Txt(title, titleRole, Modifier.padding(bottom = Space.S), heading = true)
             Column(Modifier.weight(1f, fill = false).then(cap).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S), content = content)
             if (actions != null) actions()
         }
@@ -245,14 +247,14 @@ private const val HOLD_MS = 350L
 @Composable
 fun MicButton(
     label: String, cancelLabel: String, state: MicState, level: Float, look: Look, refused: Int,
-    onPress: () -> Unit, onHoldEnd: () -> Unit, onTap: () -> Unit, onSlideAway: () -> Unit,
+    onPress: () -> Unit, onHoldEnd: () -> Unit, onTap: () -> Unit, onSlideAway: () -> Unit, large: Boolean = false,
 ) {
+    val size = if (large) Measure.MicLarge else Measure.Mic
     val haptic = rememberHaptics()
     val press by rememberUpdatedState(onPress)
     val holdEnd by rememberUpdatedState(onHoldEnd)
     val tap by rememberUpdatedState(onTap)
     val slide by rememberUpdatedState(onSlideAway)
-    val size = Measure.Mic
     val reach = with(LocalDensity.current) { size.toPx() * 1.5f }
     var away by remember { mutableStateOf(false) }
     // Round at rest; while listening it moves toward the cookie shape with the voice, so you can see it hears you.
@@ -266,7 +268,7 @@ fun MicButton(
     )
     val ink = when { away -> Ink.main; state == MicState.Idle -> Ink.onAccent; else -> Ink.onAccentSoft }
     Box(
-        Modifier.size(size).shake(refused).alpha(look.fade).clip(MorphShape(morph, amount)).background(container)
+        Modifier.marksOrigin().size(size).shake(refused).alpha(look.fade).clip(MorphShape(morph, amount)).background(container)
             .semantics { contentDescription = if (away) cancelLabel else label; role = SemanticsRole.Button; onClick(null) { tap(); true } }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -302,8 +304,8 @@ fun MicButton(
 /** How far toward the cookie the mic moves as soon as it listens, before any voice. */
 private const val LISTENING_SHAPE = 0.2f
 
-/** A shape between two of Material's shapes: [morph] at [progress], scaled to the size it is drawn in. */
-private class MorphShape(private val morph: Morph, private val progress: Float) : Shape {
+/** A shape between two of Material's shapes: [morph] at [progress], scaled to the size it is drawn in. The mic and the hero use it. */
+internal class MorphShape(private val morph: Morph, private val progress: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val path = morph.toPath(progress)
         path.transform(Matrix().apply { scale(size.width, size.height) })

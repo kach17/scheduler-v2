@@ -54,6 +54,7 @@ One vocabulary (`Look`), drawn once in `kit/States.kt`.
 - **Haptics:** start, tick, commit, reject. Nothing else vibrates.
 - **Motion:** the theme's springs. A container grows out of what was pressed and folds back into it; when it opens, its rows come in one after another, once; a state change morphs; a refused press shakes once. Only presses bounce.
 - **A fill means progress**, everywhere: a hold as it goes, a block happening now, the time left on a message's button. Nothing else fills.
+- **Say each thing once.** Nothing repeats what is already on screen: a message about a result in view leaves out its time, a list about one day gives the day once, and only the status line counts down.
 - **Messages:** one line, at most one button (Undo, Set up, Restore, Type it, Done), in the dock. The button's outline fills as its time runs out (6 s, or 10 s with a button). Afterwards a small Undo stays in the dock until the next change.
 
 ## The button
@@ -72,7 +73,7 @@ Tones: main (the one primary), tonal, soft, warm, quiet (outlined), plain, remov
 ## Tokens
 - **Theme:** Material 3 Expressive, dynamic colour, light and dark. Tests use one fixed seed.
 - **Colour, by meaning:** ground · overlay (containers grown open, with a shadow) · group (blocks, rows) · accent (now-line, next, selected, the one primary) · warm (needs you) · remove (Delete only) · ink.
-- **Type:** Material roles only (`Role`); emphasized for the day title, the next block, sheet titles and large buttons, regular elsewhere.
+- **Type:** Material roles only (`Role`). The largest is a screen's or a question's own title. Emphasized for titles, the next block and large buttons; regular elsewhere. Only the next block is in large type: one happening now shows itself by its fill.
 - **Space:** 4, 8, 12, 16, 24. Margin 16. Touch target 48.
 - **Shapes (`Corners`):** pressed things are round · content has one radius · a grown container is square against its edge, extra-large away from it.
 - **Marks:** tick = done · bell = reminder · nothing else.
@@ -90,12 +91,14 @@ Tones: main (the one primary), tonal, soft, warm, quiet (outlined), plain, remov
 |---|---|
 | Frame | top bar, timeline, dock; nothing else |
 | TopBar | title with chevron, status line, Today (when away from now), to-do button with count, settings; grows into a panel |
-| Timeline, Block, NowLine | the day; a block drops its mark, then countdown, then time before its title is cut |
-| Dock | keyboard and mic; listening; busy; message with a timed button; grows into a sheet. Settings uses its bar for messages |
+| Timeline, Block, NowLine | the day; a block drops its mark, then its time, and steps its title down a size, before the title is cut |
+| Dock | the centred mic with the keyboard beside it and one line above (hint, words heard, message with its timed button, Undo); grows into a sheet; opens into the typing field. Settings shows messages the same way |
 | Rows | every row, from `RowModel`; a to-do row with its one step |
 | ActionButton, ButtonRow | the one button; buttons sharing a row (a sheet's Actions, a question's Answers) |
 | Tap | every tappable thing that is not a button |
 | Appear, Swap | the one motion |
+| CentredScreen, Hero | a short screen as one centred group with its action at the foot (the permission screen); its one large shape |
+| LayerScreen | a long screen of its own with a collapsing title (settings) |
 | Dialogs, DayCell, Txt, Glyph, Empty | pickers, a month day, text, icons, the one empty line |
 
 ## Proof

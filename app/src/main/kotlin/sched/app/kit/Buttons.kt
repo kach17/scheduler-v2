@@ -88,7 +88,7 @@ fun ActionButton(
 private fun Tone.container(): Color = when (this) {
     Tone.Main -> Ink.accent
     Tone.Tonal -> Ink.accentSoft
-    Tone.Soft -> Ink.group
+    Tone.Soft -> Ink.block
     Tone.Warm -> Ink.warm
     Tone.Quiet, Tone.Plain, Tone.Remove -> Color.Transparent
 }

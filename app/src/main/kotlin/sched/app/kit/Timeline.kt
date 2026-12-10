@@ -84,7 +84,7 @@ fun TimelineSurface(
             }
             // The now-line runs behind the blocks: it never strikes through a title, and a block happening now shows the time
             // by its own fill. Its dot sits in front, at the edge of the hour column, so now is always findable.
-            if (now != null) Box(Modifier.offset(x = gutter, y = y(now) - Measure.NowLine / 2).width(area).height(Measure.NowLine).background(Ink.accent))
+            if (now != null) Box(Modifier.offset(x = gutter, y = y(now) - Measure.NowLine / 2).width(area - Space.Xs).height(Measure.NowLine).background(Ink.accent))
             for (p in items) {
                 val w = area / p.lanes
                 Box(Modifier.offset(x = gutter + w * p.lane, y = y(p.start)).width(w - Space.Xs).height(max(hour * p.minutes / 60f, Measure.BlockMin))) { block(p) }
@@ -110,25 +110,27 @@ enum class Emphasis { None, Next, Running }
  * one happening now are tinted and larger, and one happening now fills as it goes. With [onFinish], holding it finishes it.
  *
  * Content decides what to drop (DESIGN.md, rule 4), never cutting a word while something less important can go: the mark goes
- * first when the title would not fit beside it, then the countdown, then the time; the title wraps to a second line before
- * any of that is given up for height. Only a title too long for two lines is cut.
+ * first when the title would not fit beside it, then the time; the title wraps to a second line before the time is given up
+ * for height, and its size steps down before a line of it is cut. Only a title too long for two lines is cut. A block never
+ * counts down: the status line is the one place that says how long.
  */
 @Composable
 fun Block(
-    look: Look, emphasis: Emphasis, glyph: Glyph?, title: String, time: String, note: String?, progress: Float?, onClick: () -> Unit,
+    look: Look, emphasis: Emphasis, glyph: Glyph?, title: String, time: String, progress: Float?, onClick: () -> Unit,
     onFinish: (() -> Unit)? = null, finishLabel: String? = null,
 ) {
     val marked = emphasis != Emphasis.None
-    val role = if (marked) Role.Next else Role.Item
     val measurer = rememberTextMeasurer()
-    val titleStyle = role.style
     val quietStyle = Role.Quiet.style
+    // The title's size steps down before a line of it is cut: a short block at a large text size still shows its whole title.
+    // The next thing is the one in large type; one happening now shows itself by its fill and the now-line at its edge.
+    val sizes = listOf(if (emphasis == Emphasis.Next) Role.Next else Role.Item, Role.Item, Role.Body, Role.Quiet).distinct().map { it to it.style }
     val density = LocalDensity.current
     val iconPx = with(density) { (Measure.IconSmall + Space.S).roundToPx() }
     val gapPx = with(density) { Space.Xxs.roundToPx() }
     Tap(
         onClick, Modifier.fillMaxSize(), look, base = if (marked) Ink.accentSoft else Ink.block, baseContent = if (marked) Ink.onAccentSoft else Ink.main,
-        label = listOfNotNull(title, time, note).joinToString(", "), onHold = onFinish, holdLabel = finishLabel,
+        label = "$title, $time", onHold = onFinish, holdLabel = finishLabel,
     ) {
         Box {
             if (progress != null) Box(Modifier.fillMaxWidth().fillMaxHeight(progress.coerceIn(0f, 1f)).background(Ink.accent.copy(alpha = FILL)))
@@ -137,6 +139,7 @@ fun Block(
                 val h = constraints.maxHeight
                 fun oneLine(text: String, style: androidx.compose.ui.text.TextStyle, width: Int) =
                     !measurer.measure(text, style, maxLines = 1, softWrap = false, constraints = Constraints(maxWidth = width.coerceAtLeast(0))).didOverflowWidth
+                val (role, titleStyle) = sizes.firstOrNull { measurer.measure(title, it.second, maxLines = 1).size.height <= h } ?: sizes.last()
                 val titleLine = measurer.measure(title, titleStyle, maxLines = 1).size.height
                 val quietLine = measurer.measure(time, quietStyle, maxLines = 1).size.height
                 // Width: the mark only when the title still fits on one line beside it.
@@ -146,13 +149,8 @@ fun Block(
                 val wraps = !oneLine(title, titleStyle, titleWidth)
                 val titleLines = if (wraps && h >= titleLine * 2) 2 else 1
                 val roomForDetail = h >= titleLine * titleLines + gapPx + quietLine
-                // The detail line drops whole pieces: the countdown first, then the time.
-                val detail = when {
-                    !roomForDetail -> null
-                    note != null && oneLine("$time · $note", quietStyle, w) -> "$time · $note"
-                    oneLine(time, quietStyle, w) -> time
-                    else -> null
-                }
+                // The time goes whole or not at all.
+                val detail = time.takeIf { roomForDetail && oneLine(it, quietStyle, w) }
                 Column(verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                         if (mark && glyph != null) GlyphIcon(glyph, size = Measure.IconSmall)

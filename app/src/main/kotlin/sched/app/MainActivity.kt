@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         screen = Screen(App.of(this).engine, AndroidPlatform(this))
-        setContent { SchedTheme(dark = screen.dark(isSystemInDarkTheme())) { Shell(screen) } }
+        setContent { SchedTheme(dark = isSystemInDarkTheme()) { Shell(screen) } }
         opened(intent)
     }
 

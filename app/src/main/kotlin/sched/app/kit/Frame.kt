@@ -41,6 +41,11 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.graphics.shapes.Morph
 import sched.engine.Look
 
 /**
@@ -94,7 +99,7 @@ fun TopBar(
                 Tap(onTitle, Modifier.weight(1f), base = Color.Transparent, label = titleAction) {
                     Column(Modifier.padding(horizontal = Space.S, vertical = Space.Xs)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Txt(title, Role.DayTitle, lines = 1, heading = true)
+                            Txt(title, Role.Title, lines = 1, heading = true)
                             ChevronIcon(Chevron.Down)
                         }
                         if (status != null) Txt(status, Role.Quiet, lines = 2)
@@ -123,7 +128,29 @@ fun TopBar(
 }
 
 /**
- * A screen of its own (settings, first run), in the same frame: Material's large top bar, which collapses as the content
+ * A short screen of its own (the permission screen): its content as one centred group, so the space around it is balanced
+ * rather than left over below, and its action at the foot. It scrolls if the text is very large.
+ */
+@Composable
+fun CentredScreen(bottom: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) =
+    Frame(top = {}, stepBack = false, onBodyTap = null, bottom = bottom) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.L),
+            verticalArrangement = Arrangement.spacedBy(Space.L, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally, content = content,
+        )
+    }
+
+/** The one large shape at the head of a short screen: Material's cookie, in the soft accent, with its icon. */
+@Composable
+fun Hero(glyph: Glyph) {
+    val cookie = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
+    Box(Modifier.size(Measure.Hero).clip(MorphShape(cookie, 1f)).background(Ink.accentSoft), contentAlignment = Alignment.Center) {
+        GlyphIcon(glyph, Ink.onAccentSoft, size = Measure.Touch)
+    }
+}
+
+/**
+ * A screen of its own (settings), in the same frame: Material's large top bar, which collapses as the content
  * scrolls, with a back arrow when there is somewhere to go back to, and the same bottom. `content` gets the modifier to put on
  * whatever scrolls.
  */

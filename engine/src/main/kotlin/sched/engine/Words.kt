@@ -36,14 +36,10 @@ object Words {
     const val SET_LEAD = "Heads-up"
     const val SET_RING_AGAIN = "Ring again"
     const val SET_SPOKEN = "Spoken replies"
-    const val SET_THEME = "Theme"
     const val WHY_SLEEP = "Nothing is planned or rings then"
     const val WHY_LEAD = "Before appointments"
     const val WHY_RING_AGAIN = "Up to 3 more times, 10 min apart"
     const val WHY_SPOKEN = "After you speak"
-    const val THEME_SYSTEM = "System"
-    const val THEME_LIGHT = "Light"
-    const val THEME_DARK = "Dark"
     const val GROUP_SETUP = "Needs setting up"
     const val GROUP_DAY = "Your day"
     const val GROUP_APP = "The app"
@@ -139,9 +135,10 @@ object Words {
     fun askDuplicate(title: String, m: Moment?, c: Context) = "You already have $title${m?.let { " " + at(it, c) } ?: ""}. Add it again?"
     fun askFull(date: LocalDate, part: DayPart?, c: Context) = "${day(date, c)}${part?.let { " " + it.name.lowercase() } ?: ""} is full. When instead?"
 
-    fun added(item: Item, notes: List<String>, c: Context) = line("Added", item.title, whenOf(item, c), notes)
-    fun saved(item: Item, notes: List<String>, c: Context) = line("Saved", item.title, whenOf(item, c), notes)
-    fun moved(title: String, to: Moment, notes: List<String>, c: Context) = line("Moved", title, at(to, c), notes)
+    /** With `seen`, the result is on screen (its day turned to, its block pulsing), so the line leaves out when: it is in view. */
+    fun added(item: Item, notes: List<String>, c: Context, seen: Boolean = false) = line("Added", item.title, whenOf(item, c).takeUnless { seen }, notes)
+    fun saved(item: Item, notes: List<String>, c: Context, seen: Boolean = false) = line("Saved", item.title, whenOf(item, c).takeUnless { seen }, notes)
+    fun moved(title: String, to: Moment, notes: List<String>, c: Context, seen: Boolean = false) = line("Moved", title, at(to, c).takeUnless { seen }, notes)
     fun deleted(title: String, one: Moment?, c: Context) = line("Deleted", title, one?.let { at(it, c) }, emptyList())
     fun done(title: String) = "Done, $title"
     fun alreadyDone(title: String) = "$title is already done"
@@ -168,21 +165,19 @@ object Words {
     fun was(m: Moment, c: Context) = "was " + if (m.date == c.today) time(m.time, c) else at(m, c)
     /** A reminder ringing while the app is open. */
     fun ringing(title: String) = "$title, now"
-    /** How full another day is. */
+    /** How full a day is, for the month's spoken days. */
     fun things(n: Int) = when (n) { 0 -> NOTHING_PLANNED; 1 -> "1 thing"; else -> "$n things" }
+    /** Another day's status line: how it starts. */
+    fun first(title: String, t: LocalTime, c: Context) = "First: $title at ${time(t, c)}"
     /** The status line under the day. */
     fun endsIn(title: String, m: Int) = "$title, ends in ${minutes(m)}"
     fun startsSoon(title: String, m: Int) = "$title in ${minutes(m)}"
     fun freeUntil(t: LocalTime, c: Context) = "Free until ${time(t, c)}"
-    fun startsAt(title: String, t: LocalTime, c: Context) = "$title at ${time(t, c)}"
     fun until(title: String, t: LocalTime, c: Context) = "$title until ${time(t, c)}"
-    /** The countdown on a block. */
-    fun inMinutes(m: Int) = "in ${minutes(m)}"
     /** "23:00 – 07:00". */
     fun stretch(from: LocalTime, to: LocalTime, c: Context) = "${time(from, c)} – ${time(to, c)}"
     /** A lead time: "15 min before", "At the time". */
     fun before(m: Int) = if (m == 0) "At the time" else "${minutes(m)} before"
-    fun times(n: Int) = when (n) { 0 -> "Never"; 1 -> "Once"; 2 -> "Twice"; else -> "$n times" }
     fun imported(items: Int) = "Imported, $items ${if (items == 1) "item" else "items"}"
     fun minutes(m: Int) = when {
         m < 60 -> "$m min"
@@ -226,6 +221,13 @@ object Words {
 
     /** "Today 15:00", "Thu 15:00", "Thu 17 Dec 15:00". */
     fun at(m: Moment, c: Context) = "${day(m.date, c)} ${time(m.time, c)}"
+
+    /** The date itself, "Thu 10 Dec": the day title on today, where "Today" would say nothing. */
+    fun date(d: LocalDate): String =
+        "${d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)}"
+
+    /** The day title: the date on today, the near word or the date on any other day. */
+    fun dayTitle(d: LocalDate, c: Context): String = if (d == c.today) date(d) else day(d, c)
 
     fun day(d: LocalDate, c: Context): String {
         val diff = ChronoUnit.DAYS.between(c.today, d)

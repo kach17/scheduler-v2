@@ -25,8 +25,6 @@ data class BlockModel(
     val minutes: Int,
     val lane: Int,
     val lanes: Int,
-    /** "in 25 min" on the next thing. */
-    val note: String?,
     /** How much of one happening now has passed, 0 to 1. */
     val progress: Float?,
     /** It can be finished by holding it (a task or a reminder still open). */
@@ -43,8 +41,6 @@ data class DayModel(
     val today: Boolean,
     val title: String,
     val status: String,
-    /** The status line in clock times ("Dentist at 11:00"), for surfaces that cannot redraw every minute: the widget. */
-    val statusAt: String,
     val fromHour: Int,
     val toHour: Int,
     val blocks: List<BlockModel>,
@@ -52,8 +48,6 @@ data class DayModel(
     val now: Int?,
 ) {
     companion object {
-        /** The next thing gets its countdown when it is this close. */
-        const val COUNTDOWN_MINUTES = 180
         /** The status line names the next thing when it is this close; further off it says how long you are free. */
         const val SOON_MINUTES = 60
 
@@ -75,31 +69,18 @@ data class DayModel(
                     !today && date < c.today -> BlockState.PAST
                     else -> BlockState.NORMAL
                 }
-                // One happening now shows its time by its fill; the status line says when it ends.
-                val note = when (state) {
-                    BlockState.NEXT -> (span.start - now).takeIf { it <= COUNTDOWN_MINUTES }?.let(Words::inMinutes)
-                    else -> null
-                }
                 BlockModel(
                     o, o.item.title, Words.span(o, c), o.item.kind.glyph, state,
-                    span.start.minutes - Moment.startOf(date).minutes, minOf(span.minutes, Moment.DAY), lane.index, lane.of, note,
+                    span.start.minutes - Moment.startOf(date).minutes, minOf(span.minutes, Moment.DAY), lane.index, lane.of,
                     if (state == BlockState.RUNNING) (now - span.start).toFloat() / span.minutes else null,
                     o.open && o.item.kind.finishable,
                 )
             }
 
             val status = when {
-                !today -> Words.things(all.count { it.open })
+                !today -> all.firstOrNull { it.open }?.let { Words.first(it.item.title, it.start!!.time, c) } ?: Words.NOTHING_PLANNED
                 running.isNotEmpty() -> Words.endsIn(running.first().item.title, running.first().span!!.end - now)
                 next != null && next.start!! - now <= SOON_MINUTES -> Words.startsSoon(next.item.title, next.start!! - now)
-                next != null -> Words.freeUntil(next.start!!.time, c)
-                else -> Words.NOTHING_ELSE
-            }
-
-            val statusAt = when {
-                !today -> status
-                running.isNotEmpty() -> Words.until(running.first().item.title, running.first().span!!.end.time, c)
-                next != null && next.start!! - now <= SOON_MINUTES -> Words.startsAt(next.item.title, next.start!!.time, c)
                 next != null -> Words.freeUntil(next.start!!.time, c)
                 else -> Words.NOTHING_ELSE
             }
@@ -114,7 +95,7 @@ data class DayModel(
                 from = minOf(from, b.start / 60)
                 to = maxOf(to, minOf(24, (b.start + b.minutes + 59) / 60))
             }
-            return DayModel(date, today, Words.day(date, c), status, statusAt, from, to, blocks, nowMinute)
+            return DayModel(date, today, Words.dayTitle(date, c), status, from, to, blocks, nowMinute)
         }
     }
 }
@@ -356,7 +337,6 @@ data class SettingsModel(val groups: List<RowGroup>, val footer: String) {
             }
             val sleep = settings.sleep
             val lead = Setting.LEAD
-            val theme = Setting.THEME
             val unmet = requirements.filter { !it.met }.map { st ->
                 RowModel("fix:${st.requirement.name}", st.requirement.label, Words.SET_UP, st.requirement.why, Look.NEEDS_YOU, Picker.Action) { Effect.Fix(st.requirement) }
             }
@@ -374,13 +354,7 @@ data class SettingsModel(val groups: List<RowGroup>, val footer: String) {
                     },
                     switch(Setting.RING_AGAIN, Words.WHY_RING_AGAIN),
                 )))
-                add(RowGroup(Words.GROUP_APP, listOf(
-                    switch(Setting.SPOKEN, Words.WHY_SPOKEN),
-                    RowModel(theme.key, theme.label, settings[theme], null, Look.REST,
-                        Picker.Choice(theme.label, theme.choices, theme.choices.indexOf(settings[theme]))) { p ->
-                        configure(theme, theme.choices[(p as Picked.Choice).index])
-                    },
-                )))
+                add(RowGroup(Words.GROUP_APP, listOf(switch(Setting.SPOKEN, Words.WHY_SPOKEN))))
                 add(RowGroup(Words.GROUP_DATA, listOf(
                     RowModel("export", Words.EXPORT, null, Words.EXPORT_WHY, Look.REST, Picker.Action) { Effect.Export },
                     RowModel("import", Words.IMPORT, null, Words.IMPORT_WHY, Look.REST, Picker.Action) { Effect.Import },

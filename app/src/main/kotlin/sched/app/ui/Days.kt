@@ -87,13 +87,13 @@ private fun Day(screen: Screen, date: LocalDate) {
                 },
                 emphasis = when (b.state) { BlockState.NEXT -> Emphasis.Next; BlockState.RUNNING -> Emphasis.Running; else -> Emphasis.None },
                 glyph = Glyph.markOf(b.glyph, b.state == BlockState.DONE),
-                title = b.title, time = b.time, note = b.note, progress = b.progress,
+                title = b.title, time = b.time, progress = b.progress,
                 onClick = { screen.openItem(b.occurrence) },
                 onFinish = if (b.finishable) ({ screen.finish(b.occurrence) }) else null, finishLabel = Words.FINISH,
             )
             // The new item grows out of the point tapped.
             is FormDraft -> Box(Modifier.fillMaxSize().growIn()) {
-                Block(Look.SELECTED, Emphasis.None, Glyph.markOf(b.kind.glyph, false), b.title.ifBlank { Words.NEW_ITEM }, screen.clock(b.time!!), null, null, {})
+                Block(Look.SELECTED, Emphasis.None, Glyph.markOf(b.kind.glyph, false), b.title.ifBlank { Words.NEW_ITEM }, screen.clock(b.time!!), null, {})
             }
             else -> {}
         }

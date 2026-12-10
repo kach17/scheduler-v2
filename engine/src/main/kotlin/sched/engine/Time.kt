@@ -32,6 +32,8 @@ data class Span(val start: Moment, val end: Moment) {
     init { require(end >= start) { "a span cannot end before it starts" } }
 
     val minutes: Int get() = end - start
+    /** The one day this span covers, if it covers one day at most. */
+    val oneDay: java.time.LocalDate? get() = start.date.takeIf { java.time.temporal.ChronoUnit.DAYS.between(it, end.date) <= 1 }
     fun overlaps(o: Span) = start < o.end && o.start < end
     operator fun contains(m: Moment) = m >= start && m < end
 
