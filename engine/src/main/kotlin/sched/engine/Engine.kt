@@ -100,7 +100,15 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
     fun next(): Occurrence? = Views.next(snapshot, now())
     fun freeSlots(date: LocalDate, minutes: Int): List<Span> = Views.freeSlots(snapshot, now(), date, minutes)
     fun search(text: String): List<Item> = Views.search(snapshot, text)
+    /** Today, by the engine's clock: screens never read the system clock. */
+    fun today(): LocalDate = clock.now().toLocalDate()
+    fun time(): LocalDateTime = clock.now()
     fun settings(): Settings = snapshot.settings
+
+    // Screen models: what each screen shows (DESIGN.md). Screens draw these and decide nothing.
+    fun dayModel(date: LocalDate): DayModel = dayModelView.get(snapshot, now(), date)
+    fun formModel(draft: FormDraft, opened: FormDraft, moreOpen: Boolean, tried: Boolean): FormModel = FormModel.of(draft, opened, moreOpen, tried, now())
+    fun settingsModel(): SettingsModel = SettingsModel.of(snapshot.settings, requirements(), now())
     /** How a setting's value reads ("15 min", "Twice", "22:00"). */
     fun <T : Any> show(setting: Setting<T>, value: T): String = setting.show(value, now())
     /** Everything stored, as the text of one file to keep. [Import] reads it back. */
@@ -136,7 +144,8 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
 
     private val dayView = Derived<LocalDate, List<Occurrence>>(usesClock = false) { s, _, d -> Views.day(s, d) }
     private val monthView = Derived<YearMonth, Map<LocalDate, Int>>(usesClock = false) { s, _, ym -> Views.month(s, ym) }
-    private val attentionView = Derived<Unit, Attention>(usesClock = true) { s, c, _ -> Attention.of(Look(s, c.moment, c)) }
+    private val attentionView = Derived<Unit, Attention>(usesClock = true) { s, c, _ -> Attention.of(Scene(s, c.moment, c)) }
+    private val dayModelView = Derived<LocalDate, DayModel>(usesClock = true) { s, c, d -> DayModel.of(s, c, d, attentionView.get(s, c, Unit)) }
     private val planView = Derived<Moment?, Plan>(usesClock = true) { s, c, since -> Plan.of(s, c, since) }
 
     private fun now() = context(clock.now())

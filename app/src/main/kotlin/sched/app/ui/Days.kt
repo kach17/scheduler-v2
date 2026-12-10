@@ -1,0 +1,89 @@
+package sched.app.ui
+
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
+import sched.app.kit.Block
+import sched.app.kit.Emphasis
+import sched.app.kit.Glyph
+import sched.app.kit.Placed
+import sched.app.kit.TimelineSurface
+import sched.engine.BlockModel
+import sched.engine.BlockState
+import sched.engine.FormDraft
+import sched.engine.Look
+import sched.engine.Mode
+import sched.engine.Words
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
+
+private const val PAGES = 20_001
+private const val TODAY_PAGE = PAGES / 2
+private const val PULSE_MS = 2_000L
+
+/**
+ * The days, side by side: swiping turns the day, and the day in view is always [Screen.day] (decision 10). A change of day
+ * from anywhere else (a reply, the chip, the month) turns the pager to it.
+ */
+@Composable
+fun Days(screen: Screen) {
+    val base = remember { screen.today }
+    fun pageOf(d: LocalDate) = (TODAY_PAGE + ChronoUnit.DAYS.between(base, d)).toInt().coerceIn(0, PAGES - 1)
+    val pager = rememberPagerState(initialPage = pageOf(screen.day)) { PAGES }
+    LaunchedEffect(screen.day) {
+        val target = pageOf(screen.day)
+        if (pager.currentPage == target) return@LaunchedEffect
+        if (abs(pager.currentPage - target) > 3) pager.scrollToPage(target) else pager.animateScrollToPage(target)
+    }
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { screen.showDay(base.plusDays((it - TODAY_PAGE).toLong())) } }
+    HorizontalPager(pager, beyondViewportPageCount = 1) { page -> Day(screen, base.plusDays((page - TODAY_PAGE).toLong())) }
+}
+
+/**
+ * One day, from its screen model: only what is still ahead on today, starting at now; another day's waking hours. Each block's
+ * state is the shared [Look]: selected while its form is open (or the slot a new item will take), a pulse when it has just
+ * changed, stepped back when past or done. The timeline scrolls a focused block into view itself.
+ */
+@Composable
+private fun Day(screen: Screen, date: LocalDate) {
+    val model = screen.dayModel(date)
+    val draft = screen.forms.draft.takeIf { screen.mode == Mode.Editing }
+    val openId = draft?.id
+    val ghost = draft?.takeIf { it.id == null && it.date == date && it.time != null }
+    val today = date == screen.today
+    LaunchedEffect(screen.highlight) { if (screen.highlight != null) { delay(PULSE_MS); screen.clearHighlight() } }
+
+    fun minuteOf(t: LocalTime) = t.hour * 60 + t.minute
+    val focus = model.blocks.firstOrNull { it.occurrence.id == (openId ?: screen.highlight) }?.start ?: ghost?.time?.let(::minuteOf)
+    val placed = model.blocks.map { Placed(it, it.start, it.minutes, it.lane, it.lanes) } +
+        listOfNotNull(ghost?.let { g -> Placed(g, minuteOf(g.time!!), g.length, 0, 1) })
+    TimelineSurface(
+        model.fromHour, model.toHour, screen::hour, model.now, model.empty.takeIf { ghost == null },
+        focus = focus, home = if (today) screen.backToNow else 0, onAway = { if (today) screen.scrolled(it) },
+        emptyAction = Words.NEW_ITEM, onEmpty = { minute -> screen.openNew(date, LocalTime.of(minute / 60, minute % 60)) },
+        items = placed,
+    ) { p ->
+        when (val b = p.key) {
+            is BlockModel -> Block(
+                look = when {
+                    b.occurrence.id == openId -> Look.SELECTED
+                    b.occurrence.id == screen.highlight -> Look.JUST_HAPPENED
+                    b.state == BlockState.DONE || b.state == BlockState.PAST -> Look.STEPPED_BACK
+                    else -> Look.REST
+                },
+                emphasis = when (b.state) { BlockState.NEXT -> Emphasis.Next; BlockState.RUNNING -> Emphasis.Running; else -> Emphasis.None },
+                glyph = if (b.state == BlockState.DONE) Glyph.CHECK else Glyph.ofKind(b.glyph),
+                title = b.title, time = b.time, note = b.note, progress = b.progress,
+                onClick = { screen.openItem(b.occurrence) },
+            )
+            is FormDraft -> Block(Look.SELECTED, Emphasis.None, Glyph.ofKind(b.kind.glyph), b.title.ifBlank { Words.NEW_ITEM }, screen.clock(b.time!!), null, null, {})
+            else -> {}
+        }
+    }
+}

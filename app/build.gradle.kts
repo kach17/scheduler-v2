@@ -33,6 +33,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    // The screenshot tests (src/test) run the real screen on the JVM with Robolectric, which needs the app's resources.
+    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
 dependencies {
@@ -46,4 +48,12 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3:1.5.0-alpha17")
     implementation("androidx.activity:activity-compose:1.9.3")
+
+    // Screenshot tests: every state in SCREENS.md, rendered on the JVM (DESIGN.md, Proof).
+    testImplementation(platform("androidx.compose:compose-bom:2026.03.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    debugImplementation(platform("androidx.compose:compose-bom:2026.03.01"))
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

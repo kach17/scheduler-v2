@@ -1,0 +1,341 @@
+package sched.engine
+
+import java.time.LocalDate
+import java.time.LocalTime
+
+/*
+ * Screen models: what each screen shows, picked from the engine for the person's load (DESIGN.md, the load check). A screen
+ * draws one of these and decides nothing. Being plain data, each load rule that can be counted is a check (EngineChecks).
+ */
+
+// ------------------------------------------------------------------------------------------------ Day
+
+/** How a block looks: the next thing stands out, one happening now shows its progress, past and done ones step back. */
+enum class BlockState { NORMAL, NEXT, RUNNING, DONE, PAST }
+
+/** One item on the timeline. `start` and `minutes` place it; `lane` of `lanes` sets it beside what overlaps it. */
+data class BlockModel(
+    val occurrence: Occurrence,
+    val title: String,
+    val time: String,
+    val glyph: String,
+    val state: BlockState,
+    val start: Int,
+    val minutes: Int,
+    val lane: Int,
+    val lanes: Int,
+    /** "in 25 min" on the next thing, "ends in 20 min" on one happening now. */
+    val note: String?,
+    /** How much of one happening now has passed, 0 to 1. */
+    val progress: Float?,
+)
+
+/**
+ * One day. Today shows only what is still ahead: done things disappear, past ones leave (anything not done is counted in
+ * `waiting`), and the hours start at now. Other days show their waking hours. `fromHour` to `toHour` are the hours drawn.
+ */
+data class DayModel(
+    val date: LocalDate,
+    val today: Boolean,
+    val title: String,
+    val status: String,
+    /** Still on the person's list, as one count; the label is null when there is nothing. */
+    val waiting: String?,
+    /** Tasks with no time, as one count; null when there are none. */
+    val untimed: String?,
+    val fromHour: Int,
+    val toHour: Int,
+    val blocks: List<BlockModel>,
+    /** Minutes since midnight of now, on today only. */
+    val now: Int?,
+    /** The one line shown when nothing is drawn. */
+    val empty: String?,
+) {
+    companion object {
+        /** The next thing gets its countdown when it is this close. */
+        const val COUNTDOWN_MINUTES = 180
+        /** The status line names the next thing when it is this close; further off it says how long you are free. */
+        const val SOON_MINUTES = 60
+
+        fun of(s: Snapshot, c: Context, date: LocalDate, attention: Attention): DayModel {
+            val today = date == c.today
+            val now = c.moment
+            val all = Views.day(s, date).filter { !it.skipped && it.span != null }
+            val shown = if (today) all.filter { !it.done && it.span!!.end > now } else all
+            val running = if (today) shown.filter { now in it.span!! } else emptyList()
+            val next = if (today) shown.firstOrNull { it.start!! > now } else null
+
+            val blocks = Views.lanes(shown).map { lane ->
+                val o = lane.occurrence
+                val span = o.span!!
+                val state = when {
+                    o.done -> BlockState.DONE
+                    o in running -> BlockState.RUNNING
+                    o == next -> BlockState.NEXT
+                    !today && date < c.today -> BlockState.PAST
+                    else -> BlockState.NORMAL
+                }
+                val note = when (state) {
+                    BlockState.RUNNING -> Words.endsInShort(span.end - now)
+                    BlockState.NEXT -> (span.start - now).takeIf { it <= COUNTDOWN_MINUTES }?.let(Words::inMinutes)
+                    else -> null
+                }
+                BlockModel(
+                    o, o.item.title, Words.span(o, c), o.item.kind.glyph, state,
+                    span.start.minutes - Moment.startOf(date).minutes, minOf(span.minutes, Moment.DAY), lane.index, lane.of, note,
+                    if (state == BlockState.RUNNING) (now - span.start).toFloat() / span.minutes else null,
+                )
+            }
+
+            val status = when {
+                !today -> Words.things(all.count { it.open })
+                running.isNotEmpty() -> Words.endsIn(running.first().item.title, running.first().span!!.end - now)
+                next != null && next.start!! - now <= SOON_MINUTES -> Words.startsSoon(next.item.title, next.start!! - now)
+                next != null -> Words.freeUntil(next.start!!.time, c)
+                else -> Words.NOTHING_ELSE
+            }
+
+            // The waking day, widened to whatever is planned outside it; today starts at the hour now is in.
+            val st = s.settings
+            val nowMinute = if (today) now.time.hour * 60 + now.time.minute else null
+            var from = st.dayStart.hour
+            var to = if (st.dayEnd == LocalTime.of(23, 59)) 24 else st.dayEnd.hour + if (st.dayEnd.minute > 0) 1 else 0
+            if (nowMinute != null) { from = nowMinute / 60; to = maxOf(to, from + 1) }
+            for (b in blocks) {
+                from = minOf(from, b.start / 60)
+                to = maxOf(to, minOf(24, (b.start + b.minutes + 59) / 60))
+            }
+            val untimed = if (today) s.openTasks().size else 0
+            return DayModel(
+                date, today, Words.day(date, c), status,
+                if (today && attention.waiting > 0) Words.needYou(attention.waiting) else null,
+                if (untimed > 0) Words.untimed(untimed) else null,
+                from, to, blocks, nowMinute,
+                if (blocks.isEmpty()) Words.NOTHING_PLANNED else null,
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ Form
+
+/** What the one form holds. Plain data: the form draws it, the app saves it as one command. */
+data class FormDraft(
+    val id: Long?,
+    /** For a repeating item: which occurrence was opened. */
+    val at: Moment?,
+    val kind: Kind,
+    val title: String,
+    val date: LocalDate,
+    val time: LocalTime?,
+    val minutes: Int?,
+    val repeat: Repeat?,
+    val deadline: Moment?,
+    val remindBefore: Int?,
+    val done: Boolean = false,
+) {
+    /** What stops it being saved, marked in place on the form. */
+    fun problem(): String? = when {
+        title.isBlank() -> Words.NEEDS_TITLE
+        time == null && (kind.needsTime || repeat != null) -> Words.NEEDS_TIME
+        else -> null
+    }
+
+    fun fields() = Fields(kind, title.trim(), time?.let { Moment.of(date, it) }, minutes, deadline, repeat, remindBefore)
+
+    /** The length it will have: the one given, or its kind's. Said on the form, never asked. */
+    val length: Int get() = minutes ?: kind.defaultMinutes
+
+    companion object {
+        /** A tap on empty time: that time, a task of its usual length, the title to type. */
+        fun new(date: LocalDate, time: LocalTime?) = FormDraft(null, null, Kind.TASK, "", date, time, Kind.TASK.defaultMinutes, null, null, null)
+
+        /** An existing item; one with no time takes `day` as its date until it is given one. */
+        fun of(o: Occurrence, day: LocalDate) = FormDraft(
+            o.id, if (o.item.repeat != null) o.at else null, o.item.kind, o.item.title, o.start?.date ?: day,
+            o.start?.time, o.item.minutes, o.item.repeat, o.item.deadline, o.item.remindBefore, o.done,
+        )
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ Rows, shared by every screen
+
+/**
+ * The state a thing is in, one vocabulary for every element (DESIGN.md, States). The kit decides how each looks, once, so a
+ * selected block, a selected day and a selected choice look the same.
+ */
+enum class Look { REST, SELECTED, CHANGED, JUST_HAPPENED, NEEDS_YOU, STEPPED_BACK, UNAVAILABLE }
+
+/** What tapping a row opens. The app has one host that draws each kind. */
+sealed interface Picker {
+    /** Times in steps (start then end, bedtime then wake-up); the second starts at the first plus `gap` minutes. */
+    data class Times(val titles: List<String>, val first: LocalTime, val gap: Int) : Picker
+    data class Choice(val title: String, val options: List<String>, val selected: Int) : Picker
+    data class Date(val initial: LocalDate) : Picker
+    data class Switch(val on: Boolean) : Picker
+    /** Opens more rows in place: the form's More. */
+    data class Expand(val open: Boolean) : Picker
+    /** Does something at once: a fix, saving a copy. */
+    data object Action : Picker
+}
+
+/** What the person picked, from whichever picker it was. */
+sealed interface Picked {
+    data class Times(val times: List<LocalTime>) : Picked
+    data class Choice(val index: Int) : Picked
+    data class Date(val date: LocalDate) : Picked
+    data class Switch(val on: Boolean) : Picked
+    data object Press : Picked
+}
+
+/** What a pick does. The app carries out each kind in one place. */
+sealed interface Effect {
+    data class Draft(val draft: FormDraft) : Effect
+    data class Run(val command: Command) : Effect
+    data class Fix(val requirement: Requirement) : Effect
+    data object ToggleMore : Effect
+    data object Export : Effect
+    data object Import : Effect
+    data object None : Effect
+}
+
+/**
+ * One row, the same for the form and for settings: its label, what it holds now, a quiet line, its state, what it opens, and
+ * what a pick does. A new row anywhere is one more of these; the app draws and wires them all the same way.
+ */
+class RowModel(
+    val key: String,
+    val label: String,
+    val value: String?,
+    val detail: String?,
+    val look: Look,
+    val picker: Picker,
+    val pick: (Picked) -> Effect,
+)
+
+data class RowGroup(val label: String?, val rows: List<RowModel>)
+
+/** The time arithmetic every time row needs: the first time, and the minutes to the second, across midnight. */
+fun gapOf(from: LocalTime, to: LocalTime): Int = Math.floorMod(to.toSecondOfDay() / 60 - from.toSecondOfDay() / 60, 24 * 60)
+
+/** The next quarter hour from `t`. */
+fun nextQuarter(t: LocalTime): LocalTime = t.withSecond(0).withNano(0).plusMinutes((15 - t.minute % 15).toLong())
+
+// ------------------------------------------------------------------------------------------------ Form
+
+/** The form's one primary button, as what it does; its label is in the model. */
+enum class FormAction(val label: String) { ADD(Words.ADD), SAVE(Words.SAVE), DONE(Words.DONE), CLOSE(Words.CLOSE) }
+
+/**
+ * The form as drawn: the title, a few rows, and one row of buttons with exactly one primary. Closed, it is Title, Date, Time
+ * and More; More opens in place with the rarely used ones.
+ */
+data class FormModel(
+    val heading: String,
+    val title: String,
+    val titleProblem: String?,
+    val rows: List<RowModel>,
+    val moreOpen: Boolean,
+    val primary: FormAction,
+    val cancel: String?,
+    val canDelete: Boolean,
+) {
+    /** Every button the sheet shows: Delete only while More is open. */
+    val actions: List<String> get() = listOfNotNull(cancel, primary.label) + if (moreOpen && canDelete) listOf(Words.DELETE) else emptyList()
+
+    companion object {
+        fun of(draft: FormDraft, opened: FormDraft, moreOpen: Boolean, tried: Boolean, c: Context): FormModel {
+            val problem = if (tried) draft.problem() else null
+            fun look(changed: Boolean, needs: Boolean = false) = if (needs) Look.NEEDS_YOU else if (changed) Look.CHANGED else Look.REST
+            fun edit(change: (FormDraft) -> FormDraft) = Effect.Draft(change(draft))
+
+            val time = draft.time?.let { t ->
+                if (draft.kind.blocksTime) Words.stretch(t, t.plusMinutes(draft.length.toLong()), c) else Words.time(t, c)
+            } ?: Words.ANY_TIME
+            val presets = Repeat.Preset.entries.filter { it != Repeat.Preset.AS_IT_IS || Repeat.Preset.of(draft.repeat) == it }
+            val leads = Setting.LEAD.choices
+            val rows = buildList {
+                if (draft.repeat == null) add(RowModel(
+                    "date", Words.DATE, Words.day(draft.date, c), null, look(draft.date != opened.date), Picker.Date(draft.date),
+                ) { p -> edit { it.copy(date = (p as Picked.Date).date) } })
+                add(RowModel(
+                    "time", Words.TIME, time, problem.takeIf { it == Words.NEEDS_TIME },
+                    look(draft.time != opened.time || draft.minutes != opened.minutes, problem == Words.NEEDS_TIME),
+                    Picker.Times(if (draft.kind.blocksTime) listOf(Words.STARTS, Words.ENDS) else listOf(Words.AT), draft.time ?: nextQuarter(c.now.toLocalTime()), draft.length),
+                ) { p ->
+                    val t = (p as Picked.Times).times
+                    edit { it.copy(time = t[0], minutes = t.getOrNull(1)?.let { end -> gapOf(t[0], end).takeIf { g -> g > 0 } } ?: it.minutes) }
+                })
+                add(RowModel("more", Words.MORE, null, null, Look.REST, Picker.Expand(moreOpen)) { Effect.ToggleMore })
+                if (moreOpen) {
+                    add(RowModel(
+                        "repeats", Words.REPEATS, Repeat.Preset.of(draft.repeat).label, null, look(draft.repeat != opened.repeat),
+                        Picker.Choice(Words.REPEATS, presets.map { it.label }, presets.indexOf(Repeat.Preset.of(draft.repeat))),
+                    ) { p -> edit { it.copy(repeat = presets[(p as Picked.Choice).index].repeat(it.date, it.repeat)) } })
+                    add(RowModel(
+                        "heads-up", Words.HEADS_UP, Words.before(draft.remindBefore ?: 0), null, look(draft.remindBefore != opened.remindBefore),
+                        Picker.Choice(Words.HEADS_UP, leads.map(Words::before), leads.indexOf(draft.remindBefore ?: 0)),
+                    ) { p -> edit { it.copy(remindBefore = leads[(p as Picked.Choice).index]) } })
+                    add(RowModel(
+                        "kind", Words.KIND, Words.kind(draft.kind), null, look(draft.kind != opened.kind),
+                        Picker.Choice(Words.KIND, Kind.ALL.map(Words::kind), Kind.ALL.indexOf(draft.kind)),
+                    ) { p -> edit { it.copy(kind = Kind.ALL[(p as Picked.Choice).index]) } })
+                }
+            }
+            val (primary, cancel) = when {
+                draft.id == null -> FormAction.ADD to Words.CANCEL
+                draft != opened -> FormAction.SAVE to Words.CANCEL
+                draft.done -> FormAction.CLOSE to null
+                else -> FormAction.DONE to null
+            }
+            return FormModel(Words.day(draft.date, c), draft.title, problem.takeIf { it == Words.NEEDS_TITLE }, rows, moreOpen, primary, cancel, draft.id != null)
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ Settings
+
+/** Settings as shown: what needs setting up only while it does, then a few rows, each showing its value. */
+data class SettingsModel(val groups: List<RowGroup>, val footer: String) {
+    companion object {
+        fun of(settings: Settings, requirements: List<RequirementStatus>, c: Context): SettingsModel {
+            fun <T : Any> configure(s: Setting<T>, v: T) = Effect.Run(Configure(s, v))
+            fun switch(s: Setting.Switch, why: String?) = RowModel(s.key, s.label, null, why, Look.REST, Picker.Switch(settings[s])) { p ->
+                configure(s, (p as Picked.Switch).on)
+            }
+            val sleep = settings.sleep
+            val lead = Setting.LEAD
+            val theme = Setting.THEME
+            val unmet = requirements.filter { !it.met }.map { st ->
+                RowModel("fix:${st.requirement.name}", st.requirement.label, Words.SET_UP, st.requirement.why, Look.NEEDS_YOU, Picker.Action) { Effect.Fix(st.requirement) }
+            }
+            val groups = buildList {
+                if (unmet.isNotEmpty()) add(RowGroup(Words.GROUP_SETUP, unmet))
+                add(RowGroup(Words.GROUP_DAY, listOf(
+                    RowModel(Setting.SLEEP.key, Setting.SLEEP.label, Setting.SLEEP.show(sleep, c), Words.WHY_SLEEP, Look.REST,
+                        Picker.Times(listOf(Words.BEDTIME, Words.WAKE_UP), sleep.from, gapOf(sleep.from, sleep.to))) { p ->
+                        val t = (p as Picked.Times).times
+                        configure(Setting.SLEEP, Stretch(t[0], t[1]))
+                    },
+                    RowModel(lead.key, lead.label, lead.show(settings[lead], c), Words.WHY_LEAD, Look.REST,
+                        Picker.Choice(lead.label, lead.choices.map(Words::before), lead.choices.indexOf(settings[lead]))) { p ->
+                        configure(lead, lead.choices[(p as Picked.Choice).index])
+                    },
+                    switch(Setting.RING_AGAIN, Words.WHY_RING_AGAIN),
+                )))
+                add(RowGroup(Words.GROUP_APP, listOf(
+                    switch(Setting.SPOKEN, Words.WHY_SPOKEN),
+                    RowModel(theme.key, theme.label, settings[theme], null, Look.REST,
+                        Picker.Choice(theme.label, theme.choices, theme.choices.indexOf(settings[theme]))) { p ->
+                        configure(theme, theme.choices[(p as Picked.Choice).index])
+                    },
+                )))
+                add(RowGroup(Words.GROUP_DATA, listOf(
+                    RowModel("export", Words.EXPORT, null, Words.EXPORT_WHY, Look.REST, Picker.Action) { Effect.Export },
+                    RowModel("import", Words.IMPORT, null, Words.IMPORT_WHY, Look.REST, Picker.Action) { Effect.Import },
+                )))
+            }
+            return SettingsModel(groups, Words.ON_THIS_PHONE)
+        }
+    }
+}

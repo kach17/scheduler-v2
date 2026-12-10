@@ -1,90 +1,41 @@
 package sched.app.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import sched.app.kit.ActionButton
-import sched.app.kit.Glyph
-import sched.app.kit.GlyphButton
-import sched.app.kit.Ink
-import sched.app.kit.Measure
-import sched.app.kit.Layer
-import sched.app.kit.Role
-import sched.app.kit.Space
-import sched.app.kit.Tone
-import sched.app.kit.Txt
+import sched.app.kit.Cell
+import sched.app.kit.MonthPanel
 import sched.engine.Words
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * Choosing a day. Opens on the month of the day in view, that day selected. A day closes it and turns to that day; Today in the
- * header closes it and shows today at the now-line (decision 11); Back or close leaves it and nothing moves.
+ * Choosing a day (SCREENS.md, Month). Opens on the month of the day in view, that day selected. A day closes it and turns to
+ * that day; Today closes it at the now-line (decision 11); Back (the screen's one rule) or a tap outside closes it and nothing moves.
  */
 @Composable
-fun Month(screen: Screen) {
+fun MonthOverlay(screen: Screen) {
     var ym by remember { mutableStateOf(YearMonth.from(screen.day)) }
     val counts = screen.month(ym)
-    val today = LocalDate.now()
-    Layer(Words.month(ym), onClose = screen::close, actions = {
-        GlyphButton(Words.PREVIOUS, Glyph.CHEVRON_BACK, { ym = ym.minusMonths(1) })
-        GlyphButton(Words.NEXT_MONTH, Glyph.CHEVRON, { ym = ym.plusMonths(1) })
-        if (screen.day != today) ActionButton(Words.TODAY, screen::monthToday, Tone.Plain)
-    }) {
-        Row(Modifier.fillMaxWidth().padding(top = Space.L)) {
-            DayOfWeek.entries.forEach { d -> Txt(Words.weekdayLetter(d), Role.Small, Modifier.weight(1f).padding(start = Space.S), Ink.muted) }
-        }
-        // Weeks start on Monday; the grid shows whole weeks.
-        val first = ym.atDay(1)
-        val start = first.minusDays((first.dayOfWeek.value - 1).toLong())
-        val weeks = ((first.dayOfWeek.value - 1) + ym.lengthOfMonth() + 6) / 7
-        Column(verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
-            for (w in 0 until weeks) Row(Modifier.fillMaxWidth()) {
-                for (i in 0 until 7) {
-                    val d = start.plusDays((w * 7 + i).toLong())
-                    DayCell(d, inMonth = YearMonth.from(d) == ym, selected = d == screen.day, isToday = d == today,
-                        marks = counts[d] ?: 0, onClick = { screen.chooseDay(d) }, modifier = Modifier.weight(1f))
-                }
-            }
-        }
+    val today = screen.today
+    // Weeks start on Monday; the grid shows whole weeks.
+    val first = ym.atDay(1)
+    val start = first.minusDays((first.dayOfWeek.value - 1).toLong())
+    val weeks = ((first.dayOfWeek.value - 1) + ym.lengthOfMonth() + 6) / 7
+    val cells = (0 until weeks * 7).map { i ->
+        val d: LocalDate = start.plusDays(i.toLong())
+        val n = counts[d] ?: 0
+        Cell(
+            d.dayOfMonth.toString(), "${screen.label(d)}, ${Words.things(n)}", YearMonth.from(d) == ym, d == screen.day, d == today, d < today,
+            n.coerceAtMost(3), onClick = { screen.chooseDay(d) },
+        )
     }
-}
-
-@Composable
-private fun DayCell(d: LocalDate, inMonth: Boolean, selected: Boolean, isToday: Boolean, marks: Int, onClick: () -> Unit, modifier: Modifier) {
-    val shape = CircleShape
-    Box(modifier.aspectRatio(1f).padding(Space.Xs), contentAlignment = Alignment.Center) {
-        var cell = Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).clickable(onClick = onClick)
-        if (selected) cell = cell.background(Ink.accent)
-        else if (isToday) cell = cell.border(Measure.Hairline, Ink.accent, shape)
-        Box(cell, contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Txt(d.dayOfMonth.toString(), Role.Body, color = when {
-                    selected -> Ink.onAccent
-                    inMonth -> Ink.main
-                    else -> Ink.muted
-                })
-                // Days with something open carry a dot; colour is not the only sign (the dot is there or not).
-                Box(Modifier.size(Space.Xs).clip(CircleShape).background(if (marks > 0) (if (selected) Ink.onAccent else Ink.accent) else Ink.accent.copy(alpha = 0f)))
-            }
-        }
-    }
+    MonthPanel(
+        Words.month(ym), Words.PREVIOUS, Words.NEXT_MONTH, { by -> ym = ym.plusMonths(by.toLong()) },
+        if (screen.day != today) Words.TODAY else null, screen::monthToday,
+        DayOfWeek.entries.map(Words::weekdayLetter), cells, onOutside = screen::close,
+    )
 }

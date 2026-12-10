@@ -6,8 +6,8 @@ package sched.engine
  */
 data class Alarm(val key: String, val at: Moment, val item: Long, val occurrence: Moment?, val title: String, val nag: Int)
 
-/** What the widget shows: the day, what is next today, and how many things need the person. */
-data class Widget(val title: String, val next: List<Occurrence>, val attention: Int, val empty: String?)
+/** What the widget shows: the day, the same status line as the app, the next two things, and what is still on the list. */
+data class Widget(val title: String, val status: String, val next: List<Occurrence>, val attention: Int, val empty: String?)
 
 /**
  * What the phone should look like now: every alarm to hold, the widget, and what was missed since the last run
@@ -31,7 +31,7 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val missed: List<Oc
         fun of(s: Snapshot, c: Context, since: Moment?): Plan {
             val now = c.moment
             val settings = s.settings
-            val nags = settings[Setting.NAGS]
+            val nags = settings.nags
             val window = Span(now - (nags * NAG_GAP + Moment.DAY), now + DAYS_AHEAD * Moment.DAY)
             val alarms = s.occurrences(window).asSequence()
                 .filter { it.open && it.item.kind.alerts && it.start != null }
@@ -43,10 +43,11 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val missed: List<Oc
                 }
                 .sortedBy { it.at }.take(MAX_ALARMS).toList()
 
-            val look = Look(s, now, c)
+            val look = Scene(s, now, c)
             val today = s.occurrences(Span(now, Moment.startOf(c.today.plusDays(1)))).filter { it.open }
             val attention = Attention.of(look)
-            val widget = Widget(Words.day(c.today, c), today.take(3), attention.total, if (today.isEmpty()) Words.NOTHING_PLANNED else null)
+            val status = DayModel.of(s, c, c.today, attention).status
+            val widget = Widget(Words.day(c.today, c), status, today.take(2), attention.waiting, if (today.isEmpty()) Words.NOTHING_PLANNED else null)
 
             // Missed by the attention rule, and only what became missed since the last run.
             val missed = if (since == null) emptyList() else look.around.filter { o ->

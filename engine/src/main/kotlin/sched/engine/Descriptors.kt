@@ -4,41 +4,64 @@ import java.time.LocalTime
 import java.time.format.DateTimeParseException
 
 /**
- * A typed setting: its stored key, its label, its default and what values are allowed. The settings screen is drawn from
- * [Setting.ALL], so a new setting is one more object here and nothing else.
+ * A typed setting: its stored key, its label, its default and what values are allowed. Which settings the person sees, and in
+ * what order, is the settings screen model's decision ([SettingsModel]): a setting existing does not put it on screen.
  */
-sealed class Setting<T : Any>(val key: String, val label: String, val section: Section, val default: T) {
+sealed class Setting<T : Any>(val key: String, val label: String, val default: T) {
     abstract fun read(stored: String): T?
     open fun write(value: T): String = value.toString()
     open fun allows(value: T): Boolean = true
     abstract fun show(value: T, c: Context): String
 
-    /** Where a setting is shown, in this order. */
-    enum class Section(val label: String) { DAY(Words.SECTION_DAY), QUIET(Words.SECTION_QUIET), REMINDERS(Words.SECTION_REMINDERS) }
-
-    class Time(key: String, label: String, section: Section, default: LocalTime) : Setting<LocalTime>(key, label, section, default) {
-        override fun read(stored: String) = try { LocalTime.parse(stored) } catch (e: DateTimeParseException) { null }
-        override fun show(value: LocalTime, c: Context) = Words.time(value, c)
+    /** A stretch of the day from one time to another, which may run past midnight. */
+    class Hours(key: String, label: String, default: Stretch) : Setting<Stretch>(key, label, default) {
+        override fun read(stored: String): Stretch? {
+            val parts = stored.split('-')
+            if (parts.size != 2) return null
+            return try { Stretch(LocalTime.parse(parts[0]), LocalTime.parse(parts[1])) } catch (e: DateTimeParseException) { null }
+        }
+        override fun write(value: Stretch) = "${value.from}-${value.to}"
+        override fun show(value: Stretch, c: Context) = Words.stretch(value.from, value.to, c)
     }
 
-    /** A whole number, offered as a few `choices`; `minutes` says whether it reads as a length or a count. */
-    class Number(key: String, label: String, section: Section, default: Int, val choices: List<Int>, private val minutes: Boolean) :
-        Setting<Int>(key, label, section, default) {
-        private val range = choices.min()..choices.max()
-        override fun read(stored: String) = stored.toIntOrNull()?.takeIf { it in range }
-        override fun allows(value: Int) = value in range
-        override fun show(value: Int, c: Context) = if (minutes) Words.minutes(value) else Words.times(value)
+    /** A length in minutes, offered as a few `choices`. */
+    class Minutes(key: String, label: String, default: Int, val choices: List<Int>) : Setting<Int>(key, label, default) {
+        override fun read(stored: String) = stored.toIntOrNull()?.takeIf { it in choices }
+        override fun allows(value: Int) = value in choices
+        override fun show(value: Int, c: Context) = Words.before(value)
+    }
+
+    class Switch(key: String, label: String, default: Boolean) : Setting<Boolean>(key, label, default) {
+        override fun read(stored: String) = stored.toBooleanStrictOrNull()
+        override fun show(value: Boolean, c: Context) = if (value) Words.ON else Words.OFF
+    }
+
+    /** One of a few words, each its own label. */
+    class Choice(key: String, label: String, default: String, val choices: List<String>) : Setting<String>(key, label, default) {
+        override fun read(stored: String) = stored.takeIf { it in choices }
+        override fun allows(value: String) = value in choices
+        override fun show(value: String, c: Context) = value
     }
 
     companion object {
-        val DAY_START = Time("day.start", Words.SET_DAY_START, Section.DAY, LocalTime.of(7, 0))
-        val DAY_END = Time("day.end", Words.SET_DAY_END, Section.DAY, LocalTime.of(22, 0))
-        val QUIET_FROM = Time("quiet.from", Words.SET_QUIET_FROM, Section.QUIET, LocalTime.of(22, 0))
-        val QUIET_TO = Time("quiet.to", Words.SET_QUIET_TO, Section.QUIET, LocalTime.of(7, 0))
-        val LEAD = Number("lead", Words.SET_LEAD, Section.REMINDERS, 15, listOf(0, 5, 10, 15, 30, 60, 120), minutes = true)
-        val SNOOZE = Number("snooze", Words.SET_SNOOZE, Section.REMINDERS, 10, listOf(5, 10, 15, 30, 60), minutes = true)
-        val NAGS = Number("nags", Words.SET_NAGS, Section.REMINDERS, 3, listOf(0, 1, 2, 3, 5), minutes = false)
-        val ALL: List<Setting<*>> = listOf(DAY_START, DAY_END, QUIET_FROM, QUIET_TO, LEAD, SNOOZE, NAGS)
+        /** Nothing is planned and nothing rings inside it; the waking day is the rest. */
+        val SLEEP = Hours("sleep", Words.SET_SLEEP, Stretch(LocalTime.of(23, 0), LocalTime.of(7, 0)))
+        /** How long before an appointment it rings, unless the item says otherwise. */
+        val LEAD = Minutes("lead", Words.SET_LEAD, 15, listOf(0, 5, 10, 15, 30, 60))
+        /** An unanswered ring comes back [Settings.NAGS] more times, [NAG_GAP] minutes apart. */
+        val RING_AGAIN = Switch("ring.again", Words.SET_RING_AGAIN, true)
+        val SPOKEN = Switch("spoken", Words.SET_SPOKEN, true)
+        val THEME = Choice("theme", Words.SET_THEME, Words.THEME_SYSTEM, listOf(Words.THEME_SYSTEM, Words.THEME_LIGHT, Words.THEME_DARK))
+        val ALL: List<Setting<*>> = listOf(SLEEP, LEAD, RING_AGAIN, SPOKEN, THEME)
+    }
+}
+
+/** From one time of day to another; past midnight when `to` is not after `from`. */
+data class Stretch(val from: LocalTime, val to: LocalTime) {
+    operator fun contains(t: LocalTime) = when {
+        from == to -> false
+        from < to -> t >= from && t < to
+        else -> t >= from || t < to
     }
 }
 
@@ -52,12 +75,17 @@ data class SettingRow(val name: String, val value: String) : Row {
 class Settings(private val stored: Map<String, String> = emptyMap()) {
     operator fun <T : Any> get(s: Setting<T>): T = stored[s.key]?.let { s.read(it) } ?: s.default
 
-    val dayStart get() = this[Setting.DAY_START]
-    val dayEnd get() = this[Setting.DAY_END]
-    val quietFrom get() = this[Setting.QUIET_FROM]
-    val quietTo get() = this[Setting.QUIET_TO]
+    val sleep get() = this[Setting.SLEEP]
+    /** The waking day: from the end of sleep to its start (to the end of the day when sleep starts after midnight). */
+    val dayStart: LocalTime get() = sleep.to
+    val dayEnd: LocalTime get() = if (sleep.from > sleep.to) sleep.from else LocalTime.of(23, 59)
+    val quietTo: LocalTime get() = sleep.to
+    /** How many times an unanswered ring comes back. */
+    val nags get() = if (this[Setting.RING_AGAIN]) NAGS else 0
 
-    fun isQuiet(t: LocalTime) = if (quietFrom <= quietTo) t >= quietFrom && t < quietTo else t >= quietFrom || t < quietTo
+    fun isQuiet(t: LocalTime) = t in sleep
+
+    companion object { const val NAGS = 3 }
 }
 
 /** Change one setting, from the settings screen. */

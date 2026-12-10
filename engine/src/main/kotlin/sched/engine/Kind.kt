@@ -31,7 +31,7 @@ class Kind private constructor(
         val TASK = Kind("task", "t", "check", needsTime = false, blocksTime = true, alerts = true, defaultMinutes = 30) { o, _ -> o.span!!.end }
         /** A reminder is missed when its last nag has rung unanswered. */
         val REMINDER = Kind("reminder", "r", "bell", needsTime = true, blocksTime = false, alerts = true, defaultMinutes = 5) { o, s ->
-            alertOf(o) + s[Setting.NAGS] * NAG_GAP + 1
+            alertOf(o) + s.nags * NAG_GAP + 1
         }
         val ALL = listOf(APPOINTMENT, TASK, REMINDER)
         fun of(code: String) = ALL.first { it.code == code }
@@ -40,6 +40,9 @@ class Kind private constructor(
 
 /** Minutes between one nag and the next. */
 const val NAG_GAP = 10
+
+/** A snooze is always this long: one tap, nothing to choose. */
+const val SNOOZE_MINUTES = 10
 
 /** When an occurrence rings: its start, less the item's lead time. */
 fun alertOf(o: Occurrence): Moment = o.start!! - (o.item.remindBefore ?: 0)

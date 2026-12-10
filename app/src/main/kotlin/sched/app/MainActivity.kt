@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import sched.app.kit.SchedTheme
 import sched.app.ui.Screen
 import sched.app.ui.Shell
@@ -23,8 +24,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        screen = Screen(this, App.of(this).engine)
-        setContent { SchedTheme { Shell(screen) } }
+        screen = Screen(App.of(this).engine, AndroidPlatform(this))
+        setContent { SchedTheme(dark = screen.dark(isSystemInDarkTheme())) { Shell(screen) } }
         opened(intent)
     }
 

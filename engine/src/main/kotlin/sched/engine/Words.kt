@@ -28,27 +28,33 @@ object Words {
     const val NOTHING_PLANNED = "Nothing planned"
     const val NEXT = "Next"
     const val TASKS = "Tasks"
-    const val MISSED = "Missed"
+    const val MISSED = "Still on your list"
     const val NOW = "Now"
     const val ON = "On"
     const val OFF = "Off"
-    const val SET_DAY_START = "Day starts"
-    const val SET_DAY_END = "Day ends"
-    const val SET_QUIET_FROM = "Quiet from"
-    const val SET_QUIET_TO = "Quiet until"
-    const val SET_LEAD = "Ring before appointments"
-    const val SET_SNOOZE = "Snooze for"
-    const val SET_NAGS = "Ring again if not answered"
-    const val SECTION_DAY = "Your day"
-    const val SECTION_QUIET = "Quiet hours"
-    const val SECTION_REMINDERS = "Reminders"
-    const val SECTION_PHONE = "On this phone"
-    const val SECTION_DATA = "Your data"
+    const val SET_SLEEP = "Sleep hours"
+    const val SET_LEAD = "Heads-up"
+    const val SET_RING_AGAIN = "Ring again"
+    const val SET_SPOKEN = "Spoken replies"
+    const val SET_THEME = "Theme"
+    const val WHY_SLEEP = "Nothing is planned or rings then"
+    const val WHY_LEAD = "Before appointments"
+    const val WHY_RING_AGAIN = "Up to 3 more times, 10 min apart"
+    const val WHY_SPOKEN = "After you speak"
+    const val THEME_SYSTEM = "System"
+    const val THEME_LIGHT = "Light"
+    const val THEME_DARK = "Dark"
+    const val GROUP_SETUP = "Needs setting up"
+    const val GROUP_DAY = "Your day"
+    const val GROUP_APP = "The app"
+    const val GROUP_DATA = "Your data"
+    const val ON_THIS_PHONE = "Everything stays on this phone"
     const val SETTINGS = "Settings"
-    const val EXPORT = "Export"
-    const val IMPORT = "Import"
-    const val EXPORT_WHY = "Save everything to a file you keep"
-    const val IMPORT_WHY = "Replace everything with a saved file"
+    const val SETTINGS_SETUP = "Settings, something needs setting up"
+    const val EXPORT = "Save a copy"
+    const val IMPORT = "Restore a copy"
+    const val EXPORT_WHY = "Everything, to a file you keep"
+    const val IMPORT_WHY = "Replaces everything with the file"
     const val NOT_A_BACKUP = "that is not a saved file from this app"
     const val EXPORTED = "Saved to your file"
     const val NOT_NOW = "Not now"
@@ -63,11 +69,11 @@ object Words {
     const val WHY_NOTIFY = "So reminders can reach you"
     const val WHY_ALARMS = "So reminders ring on the minute"
     const val DONE = "Done"
-    const val SNOOZE = "Snooze"
+    const val SNOOZE = "Snooze 10 min"
     const val CHANNEL_RINGS = "Reminders"
     const val CHANNEL_NOTICES = "Results"
-    const val CHANNEL_MISSED = "Missed while off"
-    const val MISSED_TITLE = "Missed while your phone was off"
+    const val CHANNEL_MISSED = "While your phone was off"
+    const val MISSED_TITLE = "While your phone was off"
     // The app's own labels, kept here too so every surface uses one wording source.
     const val HOLD_TO_TALK = "Hold to talk"
     const val LISTENING = "Listening…"
@@ -78,6 +84,27 @@ object Words {
     const val CLOSE = "Close"
     const val TODAY = "Today"
     const val SAVE = "Save"
+    const val ADD = "Add"
+    const val CANCEL = "Cancel"
+    const val TITLE = "Title"
+    const val DATE = "Date"
+    const val TIME = "Time"
+    const val MORE = "More"
+    const val KIND = "Kind"
+    const val HEADS_UP = "Heads-up"
+    const val NOTHING_ELSE = "Nothing else today"
+    const val WITHOUT_TIME = "Without a time"
+    const val BACK_TO_TODAY = "Back to today"
+    const val BACK_TO_NOW = "Back to now"
+    const val BACK = "Back"
+    const val OK = "OK"
+    const val STEP_NEXT = "Next"
+    const val STARTS = "Starts"
+    const val ENDS = "Ends"
+    const val AT = "At"
+    const val BEDTIME = "Bedtime"
+    const val WAKE_UP = "Wake up"
+    const val NEW_ITEM = "New"
     const val DELETE = "Delete"
     const val DISCARDED = "Discarded"
     const val ANY_TIME = "Any time"
@@ -123,7 +150,7 @@ object Words {
     fun ringsAt(t: LocalTime, c: Context) = "rings at ${time(t, c)}"
     fun noTime(title: String) = "$title has no time to move"
     fun snoozed(title: String, until: Moment, c: Context) = "Snoozed, $title, until ${time(until.time, c)}"
-    fun overdue(deadline: Moment, c: Context) = "Overdue since ${day(deadline.date, c)}"
+    fun overdue(deadline: Moment, c: Context) = "Was due ${day(deadline.date, c).lowercase().takeIf { isNear(deadline.date, c) } ?: day(deadline.date, c)}"
     fun startsIn(minutes: Int) = "In ${minutes(minutes)}"
     fun cannotRing(r: Requirement) = "won't ring: ${r.label.lowercase()} off"
     fun setTo(label: String, value: String) = "$label: $value"
@@ -135,7 +162,22 @@ object Words {
     /** "M", "T", ... for the month grid's header. */
     fun weekdayLetter(d: java.time.DayOfWeek) = d.getDisplayName(TextStyle.NARROW, Locale.ENGLISH)
     /** The widget's count of what needs the person; nothing when nothing does. */
-    fun needYou(n: Int) = when (n) { 0 -> ""; 1 -> "1 thing needs you"; else -> "$n things need you" }
+    fun needYou(n: Int) = if (n == 0) "" else "$MISSED · $n"
+    /** Tasks with no time, as a count. */
+    fun untimed(n: Int) = "$n without a time"
+    /** How full another day is. */
+    fun things(n: Int) = when (n) { 0 -> NOTHING_PLANNED; 1 -> "1 thing"; else -> "$n things" }
+    /** The status line under the day. */
+    fun endsIn(title: String, m: Int) = "$title, ends in ${minutes(m)}"
+    fun startsSoon(title: String, m: Int) = "$title in ${minutes(m)}"
+    fun freeUntil(t: LocalTime, c: Context) = "Free until ${time(t, c)}"
+    /** The countdown on a block. */
+    fun inMinutes(m: Int) = "in ${minutes(m)}"
+    fun endsInShort(m: Int) = "ends in ${minutes(m)}"
+    /** "23:00 – 07:00". */
+    fun stretch(from: LocalTime, to: LocalTime, c: Context) = "${time(from, c)} – ${time(to, c)}"
+    /** A lead time: "15 min before", "At the time". */
+    fun before(m: Int) = if (m == 0) "At the time" else "${minutes(m)} before"
     fun times(n: Int) = when (n) { 0 -> "Never"; 1 -> "Once"; 2 -> "Twice"; else -> "$n times" }
     fun imported(items: Int) = "Imported, $items ${if (items == 1) "item" else "items"}"
     fun minutes(m: Int) = when {
@@ -164,6 +206,12 @@ object Words {
     /** When an occurrence is: "15:00", or with its day ("Thu 15:00") where the day is not already clear. Null with no time. */
     fun timeOf(o: Occurrence, c: Context, withDay: Boolean = false): String? = o.start?.let { if (withDay) at(it, c) else time(it.time, c) }
 
+    /** When an occurrence is, as a block shows it: "17:45–18:30" for something that takes time, "17:45" for a reminder. */
+    fun span(o: Occurrence, c: Context): String {
+        val sp = o.span ?: return ANY_TIME
+        return if (o.item.kind.blocksTime) "${time(sp.start.time, c)}–${time(sp.end.time, c)}" else time(sp.start.time, c)
+    }
+
     /** One occurrence as a line: "15:00  Dentist", or "Thu 15:00  Dentist". Every list, widget and notification uses this. */
     fun entry(o: Occurrence, c: Context, withDay: Boolean = false): String = listOfNotNull(timeOf(o, c, withDay), o.item.title).joinToString("  ")
 
@@ -190,7 +238,7 @@ object Words {
 
     fun time(t: LocalTime, c: Context): String = t.format(if (c.clock24) H24 else H12)
 
-    private fun isNear(d: LocalDate, c: Context) = ChronoUnit.DAYS.between(c.today, d) in -1..1
+    internal fun isNear(d: LocalDate, c: Context) = ChronoUnit.DAYS.between(c.today, d) in -1..1
     private fun whenOf(item: Item, c: Context): String? = item.start?.let { at(it, c) }
         ?: item.deadline?.let { d -> "due ${day(d.date, c)}" + if (d.time == END_OF_DAY) "" else " ${time(d.time, c)}" }
     private fun line(verb: String, title: String, whenText: String?, notes: List<String>) =

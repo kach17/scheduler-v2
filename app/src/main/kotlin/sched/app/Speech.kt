@@ -1,5 +1,6 @@
 package sched.app
 
+import sched.app.ui.VoiceControl
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -18,7 +19,7 @@ import java.util.UUID
  * Speech to text, kept on the phone where it can be. It hands over the words as they are heard, for the listening bar, and one [Input] at the end:
  * the text, or the failure. It never decides what the words mean. Create and use it on the main thread.
  */
-class Voice(private val context: Context, private val listener: Listener) {
+class Voice(private val context: Context, private val listener: Listener) : VoiceControl {
     interface Listener {
         fun hearing(words: String)
         fun heard(input: Input)
@@ -26,7 +27,7 @@ class Voice(private val context: Context, private val listener: Listener) {
 
     private var recognizer: SpeechRecognizer? = null
 
-    fun start() {
+    override fun start() {
         cancel()
         if (!available(context)) { listener.heard(fault(Failure.PERMISSION_MISSING, Requirement.SPEECH_PACK)); return }
         // Starting can still fail on some phones (a recognizer that will not bind, a service that throws): that is the one
@@ -69,10 +70,10 @@ class Voice(private val context: Context, private val listener: Listener) {
     }
 
     /** Stop listening and use what was heard. */
-    fun stop() { recognizer?.stopListening() }
+    override fun stop() { recognizer?.stopListening() }
 
     /** Stop and drop it: slid away, nothing is said. */
-    fun cancel() {
+    override fun cancel() {
         recognizer?.cancel()
         recognizer?.destroy()
         recognizer = null

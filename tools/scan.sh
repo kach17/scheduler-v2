@@ -1,0 +1,35 @@
+#!/bin/sh
+# The structural rules, as text scans: fast, no build needed. Run by tools/check.sh and by CI.
+set -e
+cd "$(dirname "$0")/.."
+
+# Module boundaries beyond what the build enforces: the parser knows nothing of the engine, and neither knows Android.
+if grep -rn "import sched.engine\|import android" parser/src engine/src | grep -v "^engine/src.*import sched.engine"; then
+    echo "FAIL  a module imports something it must not"; exit 1
+fi
+echo "ok    module boundaries"
+
+# Only the kit touches Material: screens ask the kit, so the look changes in one place.
+if grep -rln "import androidx.compose.material3" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/"; then
+    echo "FAIL  Material imported outside the kit"; exit 1
+fi
+echo "ok    only the kit imports Material"
+
+# Screens draw models with kit components and decide nothing about looks or time (DESIGN.md, Layers): no styling, colours,
+# click or gesture handling, raw text, sizes in dp, or the system clock outside the kit.
+if grep -rnE 'MaterialTheme\.|Color\(|clickable|pointerInput|LocalDate\.now|LocalTime\.now|LocalDateTime\.now|[^a-zA-Z.]Text\(|[0-9]\.dp' app/src/main/kotlin/sched/app/ui; then
+    echo "FAIL  a screen styles, handles a gesture or reads the clock itself; use the kit"; exit 1
+fi
+echo "ok    screens use only the kit"
+
+# One Back rule, in one place: only the shell handles Back (DESIGN.md, Behaviour).
+if grep -rln "BackHandler" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/ui/Shell.kt$"; then
+    echo "FAIL  Back is handled outside the shell"; exit 1
+fi
+echo "ok    one Back rule"
+
+# One motion: things come and go only through the kit's Appear and Swap.
+if grep -rln "AnimatedVisibility\|AnimatedContent" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/States.kt$"; then
+    echo "FAIL  something appears or swaps its own way; use Appear or Swap"; exit 1
+fi
+echo "ok    one way to appear and swap"

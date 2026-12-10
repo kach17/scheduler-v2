@@ -8,17 +8,7 @@ java -cp /tmp/parser-checks.jar sched.parser.ParserChecksKt
 kotlinc parser/src/main/kotlin engine/src/main/kotlin engine/src/test/kotlin -include-runtime -d /tmp/engine-checks.jar
 java -cp /tmp/engine-checks.jar sched.engine.EngineChecksKt
 
-# Module boundaries beyond what the build enforces: the parser knows nothing of the engine, and neither knows Android.
-if grep -rn "import sched.engine\|import android" parser/src engine/src | grep -v "^engine/src.*import sched.engine"; then
-    echo "FAIL  a module imports something it must not"; exit 1
-fi
-echo "ok    module boundaries"
-
-# Only the kit touches Material: screens ask the kit, so the look changes in one place.
-if grep -rln "import androidx.compose.material3" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/"; then
-    echo "FAIL  Material imported outside the kit"; exit 1
-fi
-echo "ok    only the kit imports Material"
+sh tools/scan.sh
 
 # Optional: type-check the app against an Android platform jar, with the parser hidden from it as Gradle hides it.
 # Not a build (no resources, no dexing), but it catches most compile errors before CI. Set ANDROID_JAR to use it.

@@ -222,7 +222,7 @@ data class Snooze(val target: Target.Id) : Command {
     override fun resolve(s: Snapshot, c: Context): Resolution = withTarget(s, c, target) { occ, _ ->
         val item = occ.item
         if (occ.start == null) return@withTarget Resolution.Fail(Failure.INVALID, Words.noTime(item.title))
-        val until = maxOf(c.moment, alertOf(occ)) + s.settings[Setting.SNOOZE]
+        val until = maxOf(c.moment, alertOf(occ)) + SNOOZE_MINUTES
         val to = until + (item.remindBefore ?: 0)
         val changes = if (to == occ.start) emptyList() else listOf(s.moveOne(occ, to))
         Resolution.Apply(changes, Words.snoozed(item.title, until, c), to.date, item.id)

@@ -1,28 +1,27 @@
 package sched.app.ui
 
-import android.Manifest
-import android.app.Activity
-import android.content.Context
-import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import sched.app.Fixes
-import sched.engine.Attention
 import sched.engine.Button
 import sched.engine.Command
 import sched.engine.Complete
+import sched.engine.Configure
+import sched.engine.DayModel
 import sched.engine.Delete
 import sched.engine.Edit
+import sched.engine.Effect
 import sched.engine.Engine
 import sched.engine.Failure
+import sched.engine.Focus
+import sched.engine.FormAction
+import sched.engine.FormDraft
+import sched.engine.FormModel
 import sched.engine.Import
 import sched.engine.Input
-import sched.engine.Item
+import sched.engine.Look
 import sched.engine.Mode
 import sched.engine.Moment
 import sched.engine.New
@@ -30,8 +29,8 @@ import sched.engine.Notice
 import sched.engine.Occurrence
 import sched.engine.Reply
 import sched.engine.Requirement
-import sched.engine.RequirementStatus
-import sched.engine.Settings
+import sched.engine.Setting
+import sched.engine.SettingsModel
 import sched.engine.Target
 import sched.engine.Undo
 import sched.engine.Words
@@ -41,17 +40,15 @@ import java.time.LocalTime
 import java.time.YearMonth
 
 /**
- * What the screen shows, made from the engine's replies. It decides nothing about meaning: it sends input to the engine,
- * keeps the one [Mode] the app is in (UX rule 1), and the zone table says what each part of the screen shows for it.
+ * The screen's state, made from the engine's replies. It decides nothing about meaning: it sends input to the engine, keeps
+ * the one [Mode] the app is in (UX rule 1), and hands each screen its model. The zone table says what each part shows.
  */
-class Screen(private val activity: Activity, val engine: Engine) {
-    private val prefs = activity.getSharedPreferences("screen", Context.MODE_PRIVATE)
-    private val fixes = Fixes(activity)
-    val listening = Listening(activity) { input -> leaveListening(); show(engine.handle(input)) }
+class Screen(val engine: Engine, private val platform: Platform) {
+    val listening = Listening(platform) { input -> leaveListening(); show(engine.handle(input)) }
     val forms = FormHolder()
 
-    var mode by mutableStateOf<Mode>(if (prefs.getBoolean(FIRST_RUN_DONE, false)) Mode.Day else Mode.FirstRun); private set
-    var day by mutableStateOf(LocalDate.now()); private set
+    var mode by mutableStateOf<Mode>(if (platform.flag(FIRST_RUN_DONE)) Mode.Day else Mode.FirstRun); private set
+    var day by mutableStateOf(engine.today()); private set
     var notice by mutableStateOf<Notice?>(null); private set
     /** Bumped for each new notice, so the same words twice still restart its timer. */
     var noticeCount by mutableIntStateOf(0); private set
@@ -59,32 +56,49 @@ class Screen(private val activity: Activity, val engine: Engine) {
     var lastUndo by mutableStateOf<Button.Undo?>(null); private set
     var highlight by mutableStateOf<Long?>(null); private set
     /** The hold label stays in the dock until the first successful add (decision 12). */
-    var learned by mutableStateOf(prefs.getBoolean(LEARNED, false)); private set
-    /** The height the bottom stack takes, measured, so the timeline and settings keep their last lines clear of it. */
-    var stackHeight by mutableStateOf(0.dp); private set
+    var learned by mutableStateOf(platform.flag(LEARNED)); private set
+    /** Today's timeline is scrolled away from now: the chip offers the way back. */
+    var scrolledAway by mutableStateOf(false); private set
+    /** Asks the open day to glide back to now; bumped by the chip. */
+    var backToNow by mutableIntStateOf(0); private set
     /** Bumped whenever the engine's state changes; the reads below depend on it, so what uses them redraws by itself. */
     private var version by mutableIntStateOf(0)
 
-    val zones: Zones get() = Zones.of(mode, day != LocalDate.now())
+    val today: LocalDate get() { version; return engine.today() }
+    val zones: Zones get() = Zones.of(mode, day != today || scrolledAway)
 
     fun changed() { version++ }
-    fun measuredStack(height: Dp) { stackHeight = height }
 
-    // ---------------------------------------------------------------- reads that redraw by themselves
+    // ---------------------------------------------------------------- what each screen draws
 
-    fun day(date: LocalDate): List<Occurrence> { version; return engine.day(date) }
-    fun anytime(): List<Item> { version; return engine.anytime() }
+    fun dayModel(date: LocalDate): DayModel { version; return engine.dayModel(date) }
     fun month(ym: YearMonth): Map<LocalDate, Int> { version; return engine.month(ym) }
-    fun attention(): Attention { version; return engine.attention() }
-    fun settings(): Settings { version; return engine.settings() }
-    fun requirements(): List<RequirementStatus> { version; return engine.requirements() }
+    fun settingsModel(): SettingsModel { version; return engine.settingsModel() }
+    fun formModel(): FormModel? {
+        version
+        val d = forms.draft ?: return null
+        return engine.formModel(d, forms.opened ?: d, forms.moreOpen, forms.tried)
+    }
     fun label(d: LocalDate): String { version; return engine.label(d) }
+    fun hour(h: Int): String = clock(LocalTime.of(h, 0))
+    fun clock(t: LocalTime): String = engine.clock(Moment.of(today, t))
+    val clock24: Boolean get() = engine.clock24
+    /** Dark, from the Theme setting; System follows the phone. */
+    fun dark(system: Boolean): Boolean { version; return when (engine.settings()[Setting.THEME]) { Words.THEME_DARK -> true; Words.THEME_LIGHT -> false; else -> system } }
+    val needsSetup: Boolean get() { version; return engine.requirements().any { !it.met } }
+    /** The mic looks unavailable while the phone cannot listen; a press still says why and offers the fix. */
+    val micLook: Look get() {
+        version
+        val ok = platform.micAllowed && engine.requirements().none { !it.met && (it.requirement == Requirement.MICROPHONE || it.requirement == Requirement.SPEECH_PACK) }
+        return if (ok) Look.REST else Look.UNAVAILABLE
+    }
 
     // ---------------------------------------------------------------- input
 
     fun send(text: String) { if (text.isNotBlank()) show(engine.handle(Input.Text(Input.id(), text.trim()))) }
     fun pick(index: Int) = show(engine.handle(Input.Pick(Input.id(), index)))
     fun run(command: Command) = show(engine.handle(Input.Run(Input.id(), command)))
+    fun <T : Any> set(setting: Setting<T>, value: T) = run(Configure(setting, value))
 
     fun press(button: Button) {
         when (button) {
@@ -95,17 +109,31 @@ class Screen(private val activity: Activity, val engine: Engine) {
         }
     }
 
-    fun fix(r: Requirement) = fixes.apply(r)
+    fun fix(r: Requirement) = platform.fix(r)
+
+    /** What any row's pick does, carried out in one place (choosing a file needs the screen, so settings does those two). */
+    fun apply(e: Effect) {
+        when (e) {
+            is Effect.Draft -> forms.set(e.draft)
+            is Effect.Run -> run(e.command)
+            is Effect.Fix -> fix(e.requirement)
+            Effect.ToggleMore -> forms.toggleMore()
+            Effect.Export, Effect.Import, Effect.None -> {}
+        }
+    }
 
     fun startTyping() {
         listening.cancel()
         mode = Mode.Typing((mode as? Mode.Asking)?.question ?: (mode as? Mode.Listening)?.let { (it.over as? Mode.Asking)?.question })
     }
 
-    /** Back to the day from a sheet or layer; first run is remembered as done. */
+    /**
+     * The one way to close what is on top, whatever it is: Back, a tap outside, a sheet dragged down, Cancel. A form with changes
+     * offers them back; first run is remembered as done; closing the keyboard over a question goes back to the question.
+     */
     fun close() {
-        if (mode == Mode.FirstRun) prefs.edit().putBoolean(FIRST_RUN_DONE, true).apply()
-        if (mode == Mode.Editing) forms.close()
+        if (mode == Mode.Editing) return dismissForm()
+        if (mode == Mode.FirstRun) platform.setFlag(FIRST_RUN_DONE)
         listening.cancel()
         // Closing the keyboard while it answers a question goes back to the question, which is still waiting.
         mode = (mode as? Mode.Typing)?.question?.let { Mode.Asking(it) } ?: Mode.Day
@@ -115,7 +143,7 @@ class Screen(private val activity: Activity, val engine: Engine) {
 
     /** Pressed: listen now. The microphone is asked for here, at the press, with the reason shown first. */
     fun micPressed() {
-        if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if (!platform.micAllowed) {
             show(engine.handle(Input.Fault(Input.id(), Failure.PERMISSION_MISSING, Requirement.MICROPHONE)))
             return
         }
@@ -134,19 +162,33 @@ class Screen(private val activity: Activity, val engine: Engine) {
 
     // ---------------------------------------------------------------- where the person is
 
-    fun today() { day = LocalDate.now(); highlight = null }
+    /** The chip: today at now, gliding back if already on today. */
+    fun backToToday() { day = today; highlight = null; backToNow++ }
     /** The pager settled on a day. The one navigate rule: the day in view is this value (decision 10). */
-    fun showDay(d: LocalDate) { if (d != day) day = d }
+    fun showDay(d: LocalDate) { if (d != day) { day = d; scrolledAway = false } }
+    fun scrolled(away: Boolean) { if (away != scrolledAway) scrolledAway = away }
     fun clearHighlight() { highlight = null }
     fun openMonth() { mode = Mode.Month }
     fun openSettings() { mode = Mode.Settings }
     fun chooseDay(d: LocalDate) { day = d; mode = Mode.Day }
-    fun monthToday() { today(); mode = Mode.Day }
+    fun monthToday() { mode = Mode.Day; backToToday() }
+
+    /** The warm pill: what is still on the list, as a list sheet. */
+    fun openWaiting() {
+        val entries = engine.attention().waitingEntries.map { it.occurrence }
+        mode = Mode.Reading(Focus.Reading(Words.MISSED, entries))
+    }
+
+    /** The quiet pill: tasks with no time. */
+    fun openUntimed() {
+        val entries = engine.anytime().map { Occurrence(it, null, null, false, false) }
+        mode = Mode.Reading(Focus.Reading(Words.WITHOUT_TIME, entries))
+    }
 
     // ---------------------------------------------------------------- the form
 
     fun openNew(date: LocalDate, time: LocalTime?) = openForm(FormDraft.new(date, time))
-    fun openItem(o: Occurrence) = openForm(FormDraft.of(o))
+    fun openItem(o: Occurrence) = openForm(FormDraft.of(o, day))
 
     /** From a notification: the item's day with its form open; if it is gone, the day and a notice. */
     fun openItem(id: Long, at: Moment?) {
@@ -157,18 +199,26 @@ class Screen(private val activity: Activity, val engine: Engine) {
 
     private fun openForm(d: FormDraft) { listening.cancel(); forms.open(d); mode = Mode.Editing }
 
-    /** Dragged down, Back or closed: if anything changed, say so and offer it back. */
+    /** Dragged down, Back, a tap on the timeline or Cancel: if anything changed, say so and offer it back. */
     fun dismissForm() {
         mode = Mode.Day
         if (forms.dismiss()) local(Words.DISCARDED, Button.Restore)
     }
 
-    fun saveForm() {
-        val f = forms.validated() ?: return
-        submit(if (f.id == null) New(f.fields()) else Edit(Target.Id(f.id, f.at), f.fields()))
+    /** The form's one primary button, by what the model says it does. */
+    fun primary() {
+        val f = forms.draft ?: return
+        val m = formModel() ?: return
+        when (m.primary) {
+            FormAction.DONE -> f.id?.let { submit(Complete(Target.Id(it, f.at))) }
+            FormAction.CLOSE -> { forms.close(); mode = Mode.Day }
+            FormAction.ADD, FormAction.SAVE -> {
+                val ok = forms.validated() ?: return
+                submit(if (ok.id == null) New(ok.fields()) else Edit(Target.Id(ok.id, ok.at), ok.fields()))
+            }
+        }
     }
 
-    fun doneForm() { forms.draft?.let { f -> f.id?.let { submit(Complete(Target.Id(it, f.at))) } } }
     fun deleteForm() { forms.draft?.let { f -> f.id?.let { submit(Delete(Target.Id(it, f.at))) } } }
 
     /** The form closes when the engine took it or asks a question; a failure keeps it open, with the notice. */
@@ -180,29 +230,25 @@ class Screen(private val activity: Activity, val engine: Engine) {
 
     // ---------------------------------------------------------------- your data
 
-    /** Writes everything to the file the person chose. */
-    fun exportTo(uri: Uri) {
-        val ok = try { activity.contentResolver.openOutputStream(uri)?.use { it.write(engine.export().toByteArray()) } != null } catch (e: Exception) { false }
-        local(if (ok) Words.EXPORTED else Words.failure(Failure.STORAGE_FAILED, ""))
-    }
+    fun exportTo(uri: Uri) = local(if (platform.write(uri, engine.export())) Words.EXPORTED else Words.failure(Failure.STORAGE_FAILED, ""))
 
     /** Replaces everything with the chosen file, as one change the notice can undo. */
     fun importFrom(uri: Uri) {
-        val text = try { activity.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } } catch (e: Exception) { null }
+        val text = platform.read(uri)
         if (text == null) local(Words.failure(Failure.STORAGE_FAILED, "")) else run(Import(text))
     }
 
     // ---------------------------------------------------------------- the reply, into its zones
 
     private fun show(r: Reply) {
-        (r.focus as? sched.engine.Focus.Day)?.let { day = it.date }
+        (r.focus as? Focus.Day)?.let { day = it.date }
         mode = mode.after(r)
         r.notice?.let { n ->
             local(n.text, n.button)
             when (val b = n.button) {
                 is Button.Undo -> {
                     lastUndo = b
-                    if (!learned) { learned = true; prefs.edit().putBoolean(LEARNED, true).apply() }
+                    if (!learned) { learned = true; platform.setFlag(LEARNED) }
                 }
                 else -> if (n.text == Words.UNDONE) lastUndo = null
             }

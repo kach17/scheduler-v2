@@ -1,10 +1,8 @@
 package sched.app.ui
 
-import android.app.Activity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import sched.app.Voice
 import sched.engine.Input
 
 /**
@@ -12,8 +10,8 @@ import sched.engine.Input
  * a tap keeps listening until silence or the next press; sliding away cancels and nothing is said.
  * What was heard goes to `onInput` as one [Input], the same as typed text.
  */
-class Listening(activity: Activity, private val onInput: (Input) -> Unit) : Voice.Listener {
-    private val voice = Voice(activity, this)
+class Listening(platform: Platform, private val onInput: (Input) -> Unit) {
+    private val voice = platform.voice({ words -> if (active) heard = words }, { input -> heard = null; onInput(input) })
 
     /** Null when not listening; otherwise the words heard so far. */
     var heard by mutableStateOf<String?>(null); private set
@@ -31,7 +29,4 @@ class Listening(activity: Activity, private val onInput: (Input) -> Unit) : Voic
     fun holdEnded() { if (active) voice.stop() }
     fun tapped() { if (active && pressedAgain) voice.stop() }
     fun cancel() { voice.cancel(); heard = null }
-
-    override fun hearing(words: String) { if (active) heard = words }
-    override fun heard(input: Input) { heard = null; onInput(input) }
 }

@@ -15,7 +15,7 @@ class WidgetProvider : AppWidgetProvider() {
 }
 
 /**
- * Draws the engine's widget content: today, what is next, how many things need you, and the mic. The mic opens the app
+ * Draws the engine's widget content: today, its status line, the next two things, what is still on your list, and the mic. The mic opens the app
  * straight into listening, so the widget has no voice session of its own (one voice session, one notice contract).
  */
 object Widgets {
@@ -27,7 +27,7 @@ object Widgets {
         val ids = manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java))
         if (ids.isEmpty()) return
         val engine = App.of(context).engine
-        val lines = widget.next.map { engine.line(it) }.ifEmpty { listOfNotNull(widget.empty) }
+        val lines = listOf(widget.status) + widget.next.map { engine.line(it) }
         val content = (listOf(widget.title, widget.attention.toString()) + lines).joinToString("\n")
         val prefs = context.getSharedPreferences("widget", Context.MODE_PRIVATE)
         if (!force && prefs.getString(SHOWN, null) == content) return

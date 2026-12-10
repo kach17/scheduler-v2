@@ -5,6 +5,7 @@ import android.content.Context
 import sched.engine.Clock
 import sched.engine.Engine
 import sched.engine.Event
+import sched.engine.Setting
 import sched.engine.TableStore
 import java.time.LocalDateTime
 
@@ -24,7 +25,8 @@ class App : Application() {
         speaker = Speaker(this)
         // After every change and every new minute: bring the alarms in line with the plan.
         engine.observe { phone.reconcile() }
-        engine.events { if (it is Event.Speak) speaker.say(it.line) }
+        // Spoken replies only after a spoken command, and only while the setting is on.
+        engine.events { if (it is Event.Speak && engine.settings()[Setting.SPOKEN]) speaker.say(it.line) }
     }
 
     companion object {

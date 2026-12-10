@@ -42,6 +42,8 @@ data class Zones(
     val notice: Boolean,
     val chip: Boolean,
     val dimmed: Boolean,
+    /** While something is open over the day (a question, a list, the keyboard, the form), a tap on the timeline closes it and does nothing else. */
+    val tapCloses: Boolean = false,
     val reading: Focus.Reading? = null,
     val layer: Layer? = null,
     /** The question the bottom sheet or the keyboard shows, if any. */
@@ -56,10 +58,10 @@ data class Zones(
                 is Mode.Asking -> Zones(Bottom.QUESTION, notice = false, chip = false, dimmed = true, question = over.question)
                 else -> Zones(Bottom.LISTENING_BAR, notice = false, chip = false, dimmed = true)
             }
-            is Mode.Asking -> Zones(Bottom.QUESTION, notice = true, chip = false, dimmed = false, question = mode.question)
-            is Mode.Reading -> Zones(Bottom.DOCK, notice = true, chip = false, dimmed = false, reading = mode.list)
-            is Mode.Typing -> Zones(Bottom.KEYBOARD, notice = true, chip = false, dimmed = false, question = mode.question)
-            Mode.Editing -> Zones(Bottom.FORM, notice = true, chip = false, dimmed = true)
+            is Mode.Asking -> Zones(Bottom.QUESTION, notice = true, chip = false, dimmed = false, tapCloses = true, question = mode.question)
+            is Mode.Reading -> Zones(Bottom.DOCK, notice = true, chip = false, dimmed = false, tapCloses = true, reading = mode.list)
+            is Mode.Typing -> Zones(Bottom.KEYBOARD, notice = true, chip = false, dimmed = false, tapCloses = true, question = mode.question)
+            Mode.Editing -> Zones(Bottom.FORM, notice = true, chip = false, dimmed = true, tapCloses = true)
             // Choosing a day: the dock is hidden under the overlay; the chip is not needed there.
             Mode.Month -> Zones(Bottom.NONE, notice = true, chip = false, dimmed = false, layer = Layer.MONTH)
             Mode.Settings -> Zones(Bottom.NONE, notice = true, chip = false, dimmed = false, layer = Layer.SETTINGS)

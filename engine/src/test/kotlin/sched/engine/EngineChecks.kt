@@ -222,16 +222,17 @@ fun main() {
         val q = Focus.Asking("What time?", emptyList())
         val list = Focus.Reading("Today", emptyList())
         fun row(m: Mode, away: Boolean = true) = Zones.of(m, away).let { z ->
-            "${z.bottom} notice=${z.notice} chip=${z.chip} dim=${z.dimmed} layer=${z.layer}" + (if (z.question != null) " q" else "") + (if (z.reading != null) " read" else "")
+            "${z.bottom} notice=${z.notice} chip=${z.chip} dim=${z.dimmed} layer=${z.layer}" + (if (z.tapCloses) " tapCloses" else "") +
+                (if (z.question != null) " q" else "") + (if (z.reading != null) " read" else "")
         }
         eq(row(Mode.Day), "DOCK notice=true chip=true dim=false layer=null")
         eq(row(Mode.Day, away = false), "DOCK notice=true chip=false dim=false layer=null", "no chip on today")
         eq(row(Mode.Listening(Mode.Day)), "LISTENING_BAR notice=false chip=false dim=true layer=null", "listening: notice and chip step aside")
         eq(row(Mode.Listening(Mode.Asking(q))), "QUESTION notice=false chip=false dim=true layer=null q", "answering by voice keeps the question")
-        eq(row(Mode.Asking(q)), "QUESTION notice=true chip=false dim=false layer=null q", "asking: the mic is how it is answered")
-        eq(row(Mode.Reading(list)), "DOCK notice=true chip=false dim=false layer=null read")
-        eq(row(Mode.Typing(null)), "KEYBOARD notice=true chip=false dim=false layer=null", "the keyboard takes the dock's place")
-        eq(row(Mode.Editing), "FORM notice=true chip=false dim=true layer=null", "the form takes the dock's place")
+        eq(row(Mode.Asking(q)), "QUESTION notice=true chip=false dim=false layer=null tapCloses q", "asking: the mic is how it is answered")
+        eq(row(Mode.Reading(list)), "DOCK notice=true chip=false dim=false layer=null tapCloses read")
+        eq(row(Mode.Typing(null)), "KEYBOARD notice=true chip=false dim=false layer=null tapCloses", "the keyboard takes the dock's place")
+        eq(row(Mode.Editing), "FORM notice=true chip=false dim=true layer=null tapCloses", "the form takes the dock's place")
         eq(row(Mode.Month), "NONE notice=true chip=false dim=false layer=MONTH", "the dock is hidden under the month")
         eq(row(Mode.Settings), "NONE notice=true chip=false dim=false layer=SETTINGS")
         eq(row(Mode.FirstRun), "NONE notice=false chip=false dim=false layer=FIRST_RUN")
@@ -269,13 +270,13 @@ fun main() {
         fun line() = s.engine.attention().entries.joinToString("; ") { "${it.occurrence.item.title}: ${it.reason}" }
         eq(line(), "Take pills: In 10 min; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
         s.now = START.withHour(8).withMinute(50)
-        eq(line(), "Take pills: Missed; Call mom: In 10 min; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
+        eq(line(), "Take pills: Still on your list; Call mom: In 10 min; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
         s.now = START.withHour(10)
-        eq(line(), "Take pills: Missed; Call mom: Missed; Submit the form: Overdue since Today; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
+        eq(line(), "Take pills: Still on your list; Call mom: Still on your list; Submit the form: Was due today; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
         s.say("done with call mom"); s.say("done with pills")
-        eq(line(), "Submit the form: Overdue since Today; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
+        eq(line(), "Submit the form: Was due today; Meeting: overlaps Lunch; Lunch: overlaps Meeting")
         s.now = START.withHour(11).withMinute(15)
-        eq(line(), "Submit the form: Overdue since Today; Meeting: Now; Lunch: In 15 min")
+        eq(line(), "Submit the form: Was due today; Meeting: Now; Lunch: In 15 min")
         eq(s.engine.attention().total, 3)
     }
 
@@ -289,7 +290,7 @@ fun main() {
         eq(rings().substringBefore(" Lock"), "Dent@14:55#1 Dent@15:05#2 Dent@15:15#3")
         s.say("done with dentist")
         eq(rings().contains("Dent"), false, "done stops the nags")
-        s.send(Input.Run("c1", Configure(Setting.NAGS, 0)))
+        s.send(Input.Run("c1", Configure(Setting.RING_AGAIN, false)))
         eq(rings(), "Lock@07:00#0")
     }
 
@@ -341,17 +342,19 @@ fun main() {
 
     check("settings: typed, validated, stored as rows, undoable; they change behaviour") {
         val s = Session()
-        eq(brief(s.send(Input.Run("c1", Configure(Setting.QUIET_FROM, LocalTime.of(23, 30))))), "- | Quiet from: 23:30 [Undo]")
-        eq(brief(s.say("remind me to lock the door at 11pm")), "day 12-07 | Added, Lock the door, Today 23:00 [Undo]")
-        eq(brief(s.send(Input.Run("c2", Configure(Setting.SNOOZE, 500)))), "- | That doesn't work: Snooze for can't be set to that")
+        eq(brief(s.send(Input.Run("c1", Configure(Setting.SLEEP, Stretch(LocalTime.of(22, 30), LocalTime.of(7, 0)))))), "- | Sleep hours: 22:30 – 07:00 [Undo]")
+        eq(brief(s.say("remind me to lock the door at 11pm")), "day 12-07 | Added, Lock the door, Today 23:00, rings at 07:00 [Undo]", "inside sleep hours it waits")
+        eq(brief(s.send(Input.Run("c2", Configure(Setting.LEAD, 500)))), "- | That doesn't work: Heads-up can't be set to that")
         s.twentyFour = false
         eq(brief(s.say("call mom at 5pm")), "day 12-07 | Added, Call mom, Today 5:00 PM [Undo]", "the clock follows the phone")
         s.twentyFour = true
         s.send(Input.Run("c4", Undo())); s.send(Input.Run("c5", Undo())); s.send(Input.Run("c5b", Undo()))
-        eq(s.engine.settings().quietFrom, LocalTime.of(22, 0), "a setting change is undone like any other")
-        eq(brief(s.send(Input.Run("c6", Configure(Setting.QUIET_FROM, LocalTime.of(22, 0))))), "- | Quiet from is unchanged")
+        eq(s.engine.settings().sleep.from, LocalTime.of(23, 0), "a setting change is undone like any other")
+        eq(brief(s.send(Input.Run("c6", Configure(Setting.SLEEP, Stretch(LocalTime.of(23, 0), LocalTime.of(7, 0)))))), "- | Sleep hours is unchanged")
         eq(Setting.ALL.size, Setting.ALL.map { it.key }.toSet().size, "setting keys are unique")
-        eq(Settings(mapOf("snooze" to "banana"))[Setting.SNOOZE], 10, "a broken stored value falls back to the default")
+        eq(Settings(mapOf("lead" to "banana"))[Setting.LEAD], 15, "a broken stored value falls back to the default")
+        eq(Settings(mapOf("sleep" to "01:00-08:00")).dayEnd, LocalTime.of(23, 59), "sleep after midnight leaves the whole evening awake")
+        eq(Settings(mapOf("sleep" to "01:00-08:00")).isQuiet(LocalTime.of(2, 0)), true)
     }
 
     check("requirements: reported by the app; something that should ring says when it cannot") {
@@ -401,7 +404,7 @@ fun main() {
         s.say("gym every day at 9am"); s.say("dentist appointment on december 20 at 3pm"); s.say("I need to call the bank")
         val month = s.engine.month(YearMonth.of(2026, 12))
         eq(month[LocalDate.of(2026, 12, 20)], 2); eq(month[LocalDate.of(2026, 12, 6)], null); eq(month.size, 25)
-        eq(s.engine.freeSlots(LocalDate.of(2026, 12, 20), 60).map { "${it.start.time}-${it.end.time}" }, listOf("07:00-09:00", "09:30-15:00", "16:00-22:00"))
+        eq(s.engine.freeSlots(LocalDate.of(2026, 12, 20), 60).map { "${it.start.time}-${it.end.time}" }, listOf("07:00-09:00", "09:30-15:00", "16:00-23:00"))
         eq(s.engine.freeSlots(START.toLocalDate(), 60).first().start.time, LocalTime.of(8, 0))
         eq(s.engine.search("den").map { it.title }, listOf("Dentist appointment")); eq(s.engine.search("").size, 0)
     }
@@ -418,9 +421,9 @@ fun main() {
             var r = engine.handle(Input.Text("s$i", t))
             if (r.focus is Focus.Asking) r = engine.handle(Input.Text("s$i-a", "all"))
         }
-        engine.handle(Input.Run("cfg", Configure(Setting.SNOOZE, 15)))
+        engine.handle(Input.Run("cfg", Configure(Setting.LEAD, 30)))
         engine.handle(Input.Run("undo", Undo()))
-        engine.handle(Input.Run("cfg2", Configure(Setting.NAGS, 1)))
+        engine.handle(Input.Run("cfg2", Configure(Setting.RING_AGAIN, false)))
         val reopened = TableStore(tables).load()
         val s = engine.snapshot
         eq(reopened.items, s.items); eq(reopened.oneOffs, s.oneOffs); eq(reopened.settingRows, s.settingRows)
@@ -428,7 +431,7 @@ fun main() {
         // And a second engine on the reopened tables carries on where the first stopped: Undo still works.
         val again = Engine(TableStore(tables), { now })
         eq(brief(again.handle(Input.Run("u", Undo()))), "- | Undone")
-        eq(again.settings()[Setting.NAGS], 3)
+        eq(again.settings().nags, 3)
     }
 
     check("storage: a write that fails halfway leaves the tables and the snapshot as they were") {
@@ -459,7 +462,7 @@ fun main() {
             Item(8, Kind.TASK, "Buy milk"),
             OneOff(7, Moment(29_000_000), Moment(29_000_010), true, Moment(29_000_500)),
             OneOff(7, Moment(29_001_440), skipped = true),
-            SettingRow("quiet.from", "23:30"),
+            SettingRow("sleep", "23:30-07:00"),
         )
         for (r in rows) eq(Rows.decode(Rows.encode(r)), r, r.key)
         eq(Rows.decode(Rows.encode(Item(9, Kind.TASK, "tab\there"))), Item(9, Kind.TASK, "tab here"), "control characters become spaces")
@@ -469,10 +472,10 @@ fun main() {
     check("backup: export then import restores everything; Undo takes the import back; other files are refused") {
         val s = Session()
         s.say("dentist appointment tomorrow at 3pm"); s.say("gym every day at 9am"); s.say("skip gym tomorrow")
-        s.send(Input.Run("c", Configure(Setting.SNOOZE, 15)))
+        s.send(Input.Run("c", Configure(Setting.LEAD, 30)))
         val saved = s.engine.export()
         val before = s.engine.snapshot
-        s.say("cancel the dentist"); s.say("call mom at 5pm"); s.send(Input.Run("c2", Configure(Setting.SNOOZE, 30)))
+        s.say("cancel the dentist"); s.say("call mom at 5pm"); s.send(Input.Run("c2", Configure(Setting.LEAD, 60)))
         eq(brief(s.send(Input.Run("i", Import(saved)))), "- | Imported, 2 items [Undo]")
         eq(s.engine.snapshot.items, before.items); eq(s.engine.snapshot.oneOffs, before.oneOffs); eq(s.engine.snapshot.settingRows, before.settingRows)
         s.say("water plants at 6pm")
@@ -488,6 +491,97 @@ fun main() {
         val item = Item(1, Kind.TASK, "X")
         eq(Rows.columns(item).keys, Schema.ITEMS.columns.map { it.name }.toSet())
         eq(Rows.columns(OneOff(1, Moment(0), skipped = true)).keys, Schema.ONE_OFFS.columns.map { it.name }.toSet())
+    }
+
+    // ---------------------------------------------------------------- screen models: the load check, where it can be counted
+
+    check("screens: today shows only what is ahead; the status line says now and next; what is still on your list is one count") {
+        val s = Session()
+        s.say("call mom at 9am"); s.say("dentist appointment at 11am"); s.say("buy milk")
+        val today = START.toLocalDate()
+        fun day() = s.engine.dayModel(today)
+        fun blocks() = day().blocks.joinToString(" ") { "${it.title}:${it.state}" + (it.note?.let { n -> "($n)" } ?: "") }
+        eq(day().status, "Call mom in 1 h"); eq(day().untimed, "1 without a time"); eq(day().waiting, null)
+        s.now = START.withHour(9).withMinute(10)
+        eq(day().status, "Call mom, ends in 20 min")
+        eq(blocks(), "Call mom:RUNNING(ends in 20 min) Dentist appointment:NEXT(in 1 h 50 min)")
+        eq(day().fromHour, 9, "today starts at the hour now is in")
+        s.now = START.withHour(9).withMinute(45)
+        eq(blocks(), "Dentist appointment:NEXT(in 1 h 15 min)", "past and not done leaves the timeline")
+        eq(day().waiting, "Still on your list · 1"); eq(day().status, "Free until 11:00")
+        s.say("done with call mom")
+        eq(day().waiting, null, "done takes it off the list")
+        s.now = START.withHour(10).withMinute(30)
+        eq(day().status, "Dentist appointment in 30 min")
+        s.now = START.withHour(12)
+        eq(day().status, "Nothing else today"); eq(day().empty, "Nothing planned")
+        eq(s.engine.dayModel(today.plusDays(1)).status, "Nothing planned"); eq(s.engine.dayModel(today.plusDays(1)).waiting, null)
+        eq(s.engine.dayModel(today.plusDays(1)).fromHour, 7, "another day shows its waking hours")
+        eq(s.engine.dayModel(today.plusDays(1)).toHour, 23)
+    }
+
+    check("screens: the form starts small, says its defaults, and every state has at most three buttons and one primary") {
+        val c = Context(START)
+        val new = FormDraft.new(START.toLocalDate(), LocalTime.of(14, 0))
+        val m = FormModel.of(new, new, moreOpen = false, tried = false, c)
+        eq(m.rows.map { it.label }, listOf("Date", "Time", "More")); eq(m.rows[1].value, "14:00 – 14:30", "the length is said, not asked")
+        eq(m.actions, listOf("Cancel", "Add"))
+        eq(FormModel.of(new, new, false, tried = true, c).titleProblem, "Give it a title")
+        val item = Item(1, Kind.APPOINTMENT, "Dentist", Moment.of(START.withHour(15)), 45)
+        val open = FormDraft.of(Occurrence(item, null, item.start, false, false), START.toLocalDate())
+        eq(FormModel.of(open, open, false, false, c).actions, listOf("Done"), "an unchanged item: Done first, nothing else")
+        val edited = open.copy(title = "Dentist, bring card")
+        eq(FormModel.of(edited, open, false, false, c).actions, listOf("Cancel", "Save"))
+        eq(FormModel.of(edited, open, true, false, c).actions, listOf("Cancel", "Save", "Delete"))
+        val repeating = open.copy(repeat = Repeat.Preset.DAILY.repeat(START.toLocalDate(), null))
+        eq(FormModel.of(repeating, repeating, false, false, c).rows.map { it.label }, listOf("Time", "More"), "a repeating item keeps its day")
+        for (d in listOf(new, open, edited, repeating, open.copy(done = true))) for (more in listOf(false, true)) {
+            val f = FormModel.of(d, open, more, false, c)
+            eq(f.actions.size <= 3, true, "at most three buttons: ${f.actions}")
+            eq(f.actions.count { it == f.primary.label }, 1, "exactly one primary: ${f.actions}")
+            eq(f.rows.takeWhile { it.key != "more" }.size <= 2, true, "closed, the form is at most Date and Time above More")
+        }
+    }
+
+    check("screens: rows are one model; a pick turns into one effect, the arithmetic in the engine") {
+        val c = Context(START)
+        val item = Item(1, Kind.APPOINTMENT, "Dentist", Moment.of(START.withHour(15)), 45)
+        val open = FormDraft.of(Occurrence(item, null, item.start, false, false), START.toLocalDate())
+        val time = FormModel.of(open, open, false, false, c).rows.first { it.key == "time" }
+        eq((time.picker as Picker.Times).gap, 45, "the end starts at the start plus the length")
+        val late = (time.pick(Picked.Times(listOf(LocalTime.of(23, 30), LocalTime.of(0, 15)))) as Effect.Draft).draft
+        eq(late.time to late.minutes, LocalTime.of(23, 30) to 45, "an end past midnight still gives the length")
+        val m2 = FormModel.of(late, open, false, false, c)
+        eq(m2.rows.first { it.key == "time" }.look, Look.CHANGED, "a changed row says so"); eq(m2.primary, FormAction.SAVE)
+        eq(FormModel.of(open, open, false, false, c).rows.first { it.key == "more" }.pick(Picked.Press), Effect.ToggleMore)
+        val kind = FormModel.of(open, open, true, false, c).rows.first { it.key == "kind" }
+        eq((kind.pick(Picked.Choice(1)) as Effect.Draft).draft.kind, Kind.TASK)
+        val tried = FormModel.of(FormDraft.new(START.toLocalDate(), null).copy(kind = Kind.APPOINTMENT, title = "X"), open, false, true, c)
+        eq(tried.rows.first { it.key == "time" }.look, Look.NEEDS_YOU, "a missing time needs you, in place")
+        val lead = SettingsModel.of(Settings(), Requirement.entries.map { RequirementStatus(it, true) }, c).groups[0].rows[1]
+        eq(lead.pick(Picked.Choice(4)), Effect.Run(Configure(Setting.LEAD, 30)), "settings rows pick the same way")
+    }
+
+    check("screens: settings list what needs setting up only while it does, and each setting is one row with its value") {
+        val s = Session()
+        val all = s.engine.settingsModel()
+        eq(all.groups.map { it.label }, listOf("Your day", "The app", "Your data"))
+        eq(all.groups.flatMap { it.rows }.map { it.label }, listOf("Sleep hours", "Heads-up", "Ring again", "Spoken replies", "Theme", "Save a copy", "Restore a copy"))
+        eq(all.groups[0].rows[0].value, "23:00 – 07:00")
+        eq((all.groups[0].rows[0].picker as Picker.Times).gap, 8 * 60, "wake-up starts eight hours after bedtime")
+        s.unmet = setOf(Requirement.NOTIFICATIONS)
+        val missing = s.engine.settingsModel()
+        eq(missing.groups[0].label, "Needs setting up"); eq(missing.groups[0].rows.map { it.label }, listOf("Notifications"))
+        eq(missing.groups[0].rows[0].look, Look.NEEDS_YOU)
+        eq(missing.groups.flatMap { it.rows }.size <= 9, true, "settings stay few")
+    }
+
+    check("words: nothing any surface says blames the person") {
+        val banned = Regex("""\b(overdue|late|failed|failure|error|missed)\b""", RegexOption.IGNORE_CASE)
+        val said = Words::class.java.declaredFields.filter { it.type == String::class.java && java.lang.reflect.Modifier.isStatic(it.modifiers) }
+            .map { it.isAccessible = true; it.get(null) as String } + Failure.entries.map { Words.failure(it, "x") }
+        val bad = said.filter { banned.containsMatchIn(it) }
+        eq(bad, emptyList<String>())
     }
 
     println("\n${total - failures}/$total checks passed")
