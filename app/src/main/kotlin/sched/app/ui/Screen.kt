@@ -214,7 +214,8 @@ class Screen(val engine: Engine, private val platform: Platform) {
             FormAction.CLOSE -> { forms.close(); mode = Mode.Day }
             FormAction.ADD, FormAction.SAVE -> {
                 val ok = forms.validated() ?: return
-                submit(if (ok.id == null) New(ok.fields()) else Edit(Target.Id(ok.id, ok.at), ok.fields()))
+                val id = ok.id
+                submit(if (id == null) New(ok.fields()) else Edit(Target.Id(id, ok.at), ok.fields()))
             }
         }
     }

@@ -16,3 +16,4 @@ out/
 .build-outputs/
 debug.keystore
 debug.keystore.base64
+*.patch
