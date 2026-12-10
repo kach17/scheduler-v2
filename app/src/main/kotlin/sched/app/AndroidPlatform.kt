@@ -20,8 +20,9 @@ class AndroidPlatform(private val activity: Activity) : Platform {
     override val micAllowed get() = activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     override fun fix(r: Requirement) = fixes.apply(r)
 
-    override fun voice(hearing: (String) -> Unit, heard: (Input) -> Unit): VoiceControl = Voice(activity, object : Voice.Listener {
+    override fun voice(hearing: (String) -> Unit, level: (Float) -> Unit, heard: (Input) -> Unit): VoiceControl = Voice(activity, object : Voice.Listener {
         override fun hearing(words: String) = hearing(words)
+        override fun level(level: Float) = level(level)
         override fun heard(input: Input) = heard(input)
     })
 

@@ -2,20 +2,16 @@ package sched.app.kit
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -38,37 +34,35 @@ import sched.engine.Look
 data class Cell(val number: String, val spoken: String, val inMonth: Boolean, val selected: Boolean, val today: Boolean, val past: Boolean, val dots: Int, val onClick: () -> Unit)
 
 /**
- * The month, dropped down under the top bar over the timeline. Header: previous, the month, next, and Today when not on today.
- * Weekday letters sit on the same grid as the days. A sideways swipe turns the month, left is later; a tap outside it closes it.
+ * The month, dropped down from the top bar like every panel opened from there ([TopPanel]). Header: previous, the month, next,
+ * and Today when not on today. Weekday letters sit on the same grid as the days. A sideways swipe turns the month, left is
+ * later; a tap on the dimmed day around it closes it (the screen's one rule).
  */
 @Composable
 fun MonthPanel(
     title: String, previous: String, next: String, onTurn: (Int) -> Unit, today: String?, onToday: () -> Unit,
-    weekdays: List<String>, cells: List<Cell>, onOutside: () -> Unit,
-) = Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onOutside)) {
+    weekdays: List<String>, cells: List<Cell>,
+) {
     val turn by rememberUpdatedState(onTurn)
     var dragged by remember { mutableFloatStateOf(0f) }
     val swipe = with(LocalDensity.current) { Measure.Touch.toPx() }
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = Space.L).pointerInput(Unit) {
-            detectHorizontalDragGestures(
-                onDragEnd = { if (dragged < -swipe) turn(1) else if (dragged > swipe) turn(-1); dragged = 0f },
-                onHorizontalDrag = { _, d -> dragged += d },
-            )
-        },
-        shape = MaterialTheme.shapes.extraLarge, color = Ink.raised,
-    ) {
-        Column(Modifier.padding(Space.M)) {
+    Box(Modifier.pointerInput(Unit) {
+        detectHorizontalDragGestures(
+            onDragEnd = { if (dragged < -swipe) turn(1) else if (dragged > swipe) turn(-1); dragged = 0f },
+            onHorizontalDrag = { _, d -> dragged += d },
+        )
+    }) {
+        TopPanel(null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlyphButton(previous, Glyph.CHEVRON_BACK, { turn(-1) })
                 Txt(title, Role.Item, Modifier.weight(1f), align = TextAlign.Center, heading = true)
                 GlyphButton(next, Glyph.CHEVRON, { turn(1) })
                 if (today != null) ActionButton(today, onToday, Tone.Plain)
             }
-            Row(Modifier.fillMaxWidth().padding(top = Space.S)) {
+            Row(Modifier.fillMaxWidth()) {
                 weekdays.forEach { Txt(it, Role.Small, Modifier.weight(1f), align = TextAlign.Center, lines = 1) }
             }
-            cells.chunked(7).forEach { week -> Row(Modifier.fillMaxWidth()) { week.forEach { DayCell(it, Modifier.weight(1f)) } } }
+            Column { cells.chunked(7).forEach { week -> Row(Modifier.fillMaxWidth()) { week.forEach { DayCell(it, Modifier.weight(1f)) } } } }
         }
     }
 }
@@ -85,7 +79,7 @@ private fun DayCell(c: Cell, modifier: Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         val ring = if (c.today && !c.selected) Modifier.border(Measure.NowLine, Ink.accent, CircleShape) else Modifier
-        Tap(c.onClick, Modifier.size(Measure.DayCell).then(ring), if (c.selected) Look.SELECTED else Look.REST, base = Color.Transparent, shape = CircleShape) {
+        Tap(c.onClick, Modifier.size(Measure.DayCell).then(ring), if (c.selected) Look.SELECTED else Look.REST, base = Color.Transparent, shape = Corners.press) {
             Box(contentAlignment = Alignment.Center) { Txt(c.number, Role.Body, ink = Color.Unspecified, lines = 1) }
         }
         Row(Modifier.padding(top = Space.Xxs), horizontalArrangement = Arrangement.spacedBy(Space.Xxs)) {

@@ -28,6 +28,8 @@ data class BlockModel(
     val note: String?,
     /** How much of one happening now has passed, 0 to 1. */
     val progress: Float?,
+    /** It can be finished by holding it (a task or a reminder still open). */
+    val finishable: Boolean = false,
 )
 
 /**
@@ -39,6 +41,8 @@ data class DayModel(
     val today: Boolean,
     val title: String,
     val status: String,
+    /** The status line in clock times ("Dentist at 11:00"), for surfaces that cannot redraw every minute: the widget. */
+    val statusAt: String,
     /** Still on the person's list, as one count; the label is null when there is nothing. */
     val waiting: String?,
     /** Tasks with no time, as one count; null when there are none. */
@@ -46,10 +50,8 @@ data class DayModel(
     val fromHour: Int,
     val toHour: Int,
     val blocks: List<BlockModel>,
-    /** Minutes since midnight of now, on today only. */
+    /** Minutes since midnight of now, on today only. An empty day has no extra line: the status line says it. */
     val now: Int?,
-    /** The one line shown when nothing is drawn. */
-    val empty: String?,
 ) {
     companion object {
         /** The next thing gets its countdown when it is this close. */
@@ -84,6 +86,7 @@ data class DayModel(
                     o, o.item.title, Words.span(o, c), o.item.kind.glyph, state,
                     span.start.minutes - Moment.startOf(date).minutes, minOf(span.minutes, Moment.DAY), lane.index, lane.of, note,
                     if (state == BlockState.RUNNING) (now - span.start).toFloat() / span.minutes else null,
+                    o.open && o.item.kind.finishable,
                 )
             }
 
@@ -91,6 +94,14 @@ data class DayModel(
                 !today -> Words.things(all.count { it.open })
                 running.isNotEmpty() -> Words.endsIn(running.first().item.title, running.first().span!!.end - now)
                 next != null && next.start!! - now <= SOON_MINUTES -> Words.startsSoon(next.item.title, next.start!! - now)
+                next != null -> Words.freeUntil(next.start!!.time, c)
+                else -> Words.NOTHING_ELSE
+            }
+
+            val statusAt = when {
+                !today -> status
+                running.isNotEmpty() -> Words.until(running.first().item.title, running.first().span!!.end.time, c)
+                next != null && next.start!! - now <= SOON_MINUTES -> Words.startsAt(next.item.title, next.start!!.time, c)
                 next != null -> Words.freeUntil(next.start!!.time, c)
                 else -> Words.NOTHING_ELSE
             }
@@ -107,11 +118,10 @@ data class DayModel(
             }
             val untimed = if (today) s.openTasks().size else 0
             return DayModel(
-                date, today, Words.day(date, c), status,
+                date, today, Words.day(date, c), status, statusAt,
                 if (today && attention.waiting > 0) Words.needYou(attention.waiting) else null,
                 if (untimed > 0) Words.untimed(untimed) else null,
                 from, to, blocks, nowMinute,
-                if (blocks.isEmpty()) Words.NOTHING_PLANNED else null,
             )
         }
     }
@@ -196,7 +206,6 @@ sealed interface Effect {
     data object ToggleMore : Effect
     data object Export : Effect
     data object Import : Effect
-    data object None : Effect
 }
 
 /**
@@ -231,7 +240,8 @@ enum class FormAction(val label: String) { ADD(Words.ADD), SAVE(Words.SAVE), DON
  * and More; More opens in place with the rarely used ones.
  */
 data class FormModel(
-    val heading: String,
+    /** Told to a screen reader when the form opens; not drawn, since the Date row already says the day. */
+    val spoken: String,
     val title: String,
     val titleProblem: String?,
     val rows: List<RowModel>,
@@ -242,6 +252,9 @@ data class FormModel(
 ) {
     /** Every button the sheet shows: Delete only while More is open. */
     val actions: List<String> get() = listOfNotNull(cancel, primary.label) + if (moreOpen && canDelete) listOf(Words.DELETE) else emptyList()
+
+    /** Every word the form draws, for the check that nothing on it is said twice. */
+    val visible: List<String> get() = rows.flatMap { listOfNotNull(it.label, it.value, it.detail) } + actions + listOfNotNull(titleProblem)
 
     companion object {
         fun of(draft: FormDraft, opened: FormDraft, moreOpen: Boolean, tried: Boolean, c: Context): FormModel {
@@ -297,6 +310,9 @@ data class FormModel(
 
 /** Settings as shown: what needs setting up only while it does, then a few rows, each showing its value. */
 data class SettingsModel(val groups: List<RowGroup>, val footer: String) {
+    /** Every word settings draws, for the check that nothing on it is said twice. */
+    val visible: List<String> get() = groups.flatMap { g -> listOfNotNull(g.label) + g.rows.flatMap { listOfNotNull(it.label, it.value, it.detail) } } + footer
+
     companion object {
         fun of(settings: Settings, requirements: List<RequirementStatus>, c: Context): SettingsModel {
             fun <T : Any> configure(s: Setting<T>, v: T) = Effect.Run(Configure(s, v))

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Still on your list: the warm pill, round like everything you press. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/ink_warm" />
+    <corners android:radius="@dimen/radius_round" />
+</shape>

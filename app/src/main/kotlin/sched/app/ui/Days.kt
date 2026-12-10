@@ -1,17 +1,21 @@
 package sched.app.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
 import sched.app.kit.Block
 import sched.app.kit.Emphasis
 import sched.app.kit.Glyph
 import sched.app.kit.Placed
 import sched.app.kit.TimelineSurface
+import sched.app.kit.growIn
 import sched.engine.BlockModel
 import sched.engine.BlockState
 import sched.engine.FormDraft
@@ -61,10 +65,12 @@ private fun Day(screen: Screen, date: LocalDate) {
 
     fun minuteOf(t: LocalTime) = t.hour * 60 + t.minute
     val focus = model.blocks.firstOrNull { it.occurrence.id == (openId ?: screen.highlight) }?.start ?: ghost?.time?.let(::minuteOf)
+    // "Hold to finish" labels the first block that can be finished, until a hold has been used once.
+    val hinted = if (today && !screen.learnedFinish) model.blocks.firstOrNull { it.finishable }?.occurrence?.id else null
     val placed = model.blocks.map { Placed(it, it.start, it.minutes, it.lane, it.lanes) } +
         listOfNotNull(ghost?.let { g -> Placed(g, minuteOf(g.time!!), g.length, 0, 1) })
     TimelineSurface(
-        model.fromHour, model.toHour, screen::hour, model.now, model.empty.takeIf { ghost == null },
+        model.fromHour, model.toHour, screen::hour, model.now,
         focus = focus, home = if (today) screen.backToNow else 0, onAway = { if (today) screen.scrolled(it) },
         emptyAction = Words.NEW_ITEM, onEmpty = { minute -> screen.openNew(date, LocalTime.of(minute / 60, minute % 60)) },
         items = placed,
@@ -78,11 +84,16 @@ private fun Day(screen: Screen, date: LocalDate) {
                     else -> Look.REST
                 },
                 emphasis = when (b.state) { BlockState.NEXT -> Emphasis.Next; BlockState.RUNNING -> Emphasis.Running; else -> Emphasis.None },
-                glyph = if (b.state == BlockState.DONE) Glyph.CHECK else Glyph.ofKind(b.glyph),
+                glyph = Glyph.markOf(b.glyph, b.state == BlockState.DONE),
                 title = b.title, time = b.time, note = b.note, progress = b.progress,
                 onClick = { screen.openItem(b.occurrence) },
+                onFinish = if (b.finishable) ({ screen.finish(b.occurrence) }) else null, finishLabel = Words.FINISH,
+                hint = Words.HOLD_TO_FINISH.takeIf { b.occurrence.id == hinted },
             )
-            is FormDraft -> Block(Look.SELECTED, Emphasis.None, Glyph.ofKind(b.kind.glyph), b.title.ifBlank { Words.NEW_ITEM }, screen.clock(b.time!!), null, null, {})
+            // The new item grows out of the point tapped.
+            is FormDraft -> Box(Modifier.fillMaxSize().growIn()) {
+                Block(Look.SELECTED, Emphasis.None, Glyph.markOf(b.kind.glyph, false), b.title.ifBlank { Words.NEW_ITEM }, screen.clock(b.time!!), null, null, {})
+            }
             else -> {}
         }
     }

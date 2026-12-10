@@ -19,13 +19,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -51,6 +52,7 @@ fun Frame(
     onBodyTap: (() -> Unit)?,
     bottom: @Composable ColumnScope.() -> Unit,
     modifier: Modifier = Modifier,
+    overlay: @Composable BoxScope.() -> Unit = {},
     body: @Composable BoxScope.() -> Unit,
 ) {
     val fade by animateFloatAsState(if (dimmed) DIMMED else 1f, label = "dim")
@@ -60,9 +62,12 @@ fun Frame(
             Box(Modifier.fillMaxSize().alpha(fade), content = body)
             // While something is open over the body, a tap on it closes that and does nothing else (the zones table's rule).
             if (onBodyTap != null) Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onBodyTap))
+            // What drops from the top bar lies over the dimmed body, against the bar.
+            overlay()
         }
+        // The bottom area: one surface at a time (the dock or a sheet in its place), with the chip and the notice above it.
         Column(
-            Modifier.fillMaxWidth().animateContentSize().padding(start = Space.L, end = Space.L, bottom = Space.S),
+            Modifier.fillMaxWidth().animateContentSize(),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.S), content = bottom,
         )
     }
@@ -92,11 +97,27 @@ fun TopBar(
     }
 }
 
-/** A count with one tap target, in the row under the top bar: warm when something waits for the person, quiet otherwise. */
+/**
+ * A count with one tap target, in the row under the top bar: warm when something waits for the person, quiet otherwise. It
+ * pulses when its count changes; it comes and goes with the one motion.
+ */
 @Composable
 fun Pill(text: String, warm: Boolean, onClick: () -> Unit) =
-    Tap(onClick, Modifier.heightIn(min = Measure.Touch), if (warm) Look.NEEDS_YOU else Look.REST, shape = CircleShape) {
+    Tap(onClick, Modifier.heightIn(min = Measure.Touch).pulseOn(text), if (warm) Look.NEEDS_YOU else Look.REST, shape = Corners.press) {
         Box(Modifier.padding(horizontal = Space.L), contentAlignment = Alignment.Center) { Txt(text, Role.Label, ink = Color.Unspecified, lines = 1) }
+    }
+
+/**
+ * A panel dropped from the top bar (the month, a list from a pill): it opens where it was tapped, against the bar, over the
+ * dimmed day, in the one overlay tone with its shadow.
+ */
+@Composable
+fun TopPanel(title: String?, content: @Composable ColumnScope.() -> Unit) =
+    Surface(Modifier.fillMaxWidth().semantics { paneTitle = title ?: "" }, shape = Corners.panel, color = Ink.overlay, shadowElevation = Measure.Lift) {
+        Column(Modifier.padding(start = Space.L, end = Space.L, top = Space.S, bottom = Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            if (title != null) Txt(title, Role.Item, heading = true)
+            content()
+        }
     }
 
 /** The row the pills sit in. It takes no room when it is empty. */

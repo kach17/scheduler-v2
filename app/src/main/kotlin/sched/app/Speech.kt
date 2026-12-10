@@ -22,6 +22,8 @@ import java.util.UUID
 class Voice(private val context: Context, private val listener: Listener) : VoiceControl {
     interface Listener {
         fun hearing(words: String)
+        /** How loud the voice is now, 0 to 1: the mic's shape follows it. */
+        fun level(level: Float) {}
         fun heard(input: Input)
     }
 
@@ -41,7 +43,7 @@ class Voice(private val context: Context, private val listener: Listener) : Voic
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) { listener.level(((rmsdB - RMS_QUIET) / (RMS_LOUD - RMS_QUIET)).coerceIn(0f, 1f)) }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -94,6 +96,10 @@ class Voice(private val context: Context, private val listener: Listener) : Voic
 
         /** Some way to turn speech into text exists on this phone. */
         fun available(context: Context) = strict(context) || SpeechRecognizer.isRecognitionAvailable(context)
+
+        /** The recognizer's loudness, in its own dB scale, from silence to a clear voice. */
+        private const val RMS_QUIET = -2f
+        private const val RMS_LOUD = 10f
     }
 
     private fun first(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()

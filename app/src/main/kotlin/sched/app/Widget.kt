@@ -4,8 +4,10 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
+import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
+import sched.engine.Engine
 import sched.engine.Widget
 import sched.engine.Words
 
@@ -15,11 +17,15 @@ class WidgetProvider : AppWidgetProvider() {
 }
 
 /**
- * Draws the engine's widget content: today, its status line, the next two things, what is still on your list, and the mic. The mic opens the app
- * straight into listening, so the widget has no voice session of its own (one voice session, one notice contract).
+ * Draws the engine's widget content (SCREENS.md, Widget) with the app's rules: the mic round and filled, the next item set apart,
+ * the warm pill, the status line in clock times (a widget cannot redraw every minute). Every part opens where it points: an item
+ * its form, the pill its list, the mic straight into listening. The launcher picks the size; each size shows a little more.
  */
 object Widgets {
-    private val LINES = intArrayOf(R.id.widget_line1, R.id.widget_line2, R.id.widget_line3)
+    /** The three sizes, smallest first: what shows grows with the room. */
+    enum class Size(val dp: SizeF) {
+        SMALL(SizeF(110f, 50f)), MEDIUM(SizeF(180f, 110f)), LARGE(SizeF(250f, 180f));
+    }
 
     /** Redraws only when what it shows has changed, so a minute tick costs nothing. */
     fun refresh(context: Context, widget: Widget = App.of(context).engine.reconcile().widget, force: Boolean = false) {
@@ -27,27 +33,45 @@ object Widgets {
         val ids = manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java))
         if (ids.isEmpty()) return
         val engine = App.of(context).engine
-        val lines = listOf(widget.status) + widget.next.map { engine.line(it) }
-        val content = (listOf(widget.title, widget.attention.toString()) + lines).joinToString("\n")
+        val content = listOf(widget.title, widget.status, widget.attention.toString()).plus(widget.next.map { engine.line(it) }).joinToString("\n")
         val prefs = context.getSharedPreferences("widget", Context.MODE_PRIVATE)
         if (!force && prefs.getString(SHOWN, null) == content) return
         prefs.edit().putString(SHOWN, content).apply()
-
-        val views = RemoteViews(context.packageName, R.layout.widget)
-        views.setTextViewText(R.id.widget_title, widget.title)
-        val needs = Words.needYou(widget.attention)
-        views.setTextViewText(R.id.widget_attention, needs)
-        views.setViewVisibility(R.id.widget_attention, if (needs.isEmpty()) View.GONE else View.VISIBLE)
-        LINES.forEachIndexed { i, id ->
-            val line = lines.getOrNull(i)
-            views.setTextViewText(id, line ?: "")
-            views.setViewVisibility(id, if (line == null) View.GONE else View.VISIBLE)
-        }
-        views.setContentDescription(R.id.widget_mic, Words.TALK)
-        views.setOnClickPendingIntent(R.id.widget_mic, Open.app(context, Destination.Listen, code = 1))
-        views.setOnClickPendingIntent(R.id.widget_open, Open.app(context, Destination.Home))
-        manager.updateAppWidget(ids, views)
+        val sized = Size.entries.associate { it.dp to build(context, engine, widget, it) }
+        manager.updateAppWidget(ids, RemoteViews(sized))
     }
 
+    /** One size of the widget. Separate from [refresh] so the screenshot tests can draw each size. */
+    fun build(context: Context, engine: Engine, widget: Widget, size: Size): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget)
+        views.setTextViewText(R.id.widget_title, widget.title)
+        views.setTextViewText(R.id.widget_status, widget.status)
+
+        val shown = when (size) { Size.SMALL -> 0; Size.MEDIUM -> 1; Size.LARGE -> 2 }
+        LINES.forEachIndexed { i, id ->
+            val o = widget.next.getOrNull(i)?.takeIf { i < shown }
+            views.setViewVisibility(id, if (o == null) View.GONE else View.VISIBLE)
+            if (o != null) {
+                views.setTextViewText(id, engine.line(o))
+                views.setOnClickPendingIntent(id, Open.app(context, Destination.Item(o.id, o.at), code = ITEM_CODE + i))
+            }
+        }
+
+        val needs = Words.needYou(widget.attention)
+        val pill = needs.isNotEmpty() && size == Size.LARGE
+        views.setTextViewText(R.id.widget_attention, needs)
+        views.setViewVisibility(R.id.widget_attention, if (pill) View.VISIBLE else View.GONE)
+        if (pill) views.setOnClickPendingIntent(R.id.widget_attention, Open.app(context, Destination.Waiting, code = WAITING_CODE))
+
+        views.setContentDescription(R.id.widget_mic, Words.TALK)
+        views.setOnClickPendingIntent(R.id.widget_mic, Open.app(context, Destination.Listen, code = LISTEN_CODE))
+        views.setOnClickPendingIntent(R.id.widget_open, Open.app(context, Destination.Home))
+        return views
+    }
+
+    private val LINES = intArrayOf(R.id.widget_line1, R.id.widget_line2)
     private const val SHOWN = "shown"
+    private const val LISTEN_CODE = 1
+    private const val WAITING_CODE = 2
+    private const val ITEM_CODE = 10
 }

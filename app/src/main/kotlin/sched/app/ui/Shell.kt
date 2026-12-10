@@ -1,7 +1,9 @@
 package sched.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
@@ -16,7 +18,9 @@ import androidx.compose.ui.focus.FocusRequester
 import kotlinx.coroutines.delay
 import sched.app.kit.ActionButton
 import sched.app.kit.Appear
+import sched.app.kit.Answers
 import sched.app.kit.BackChip
+import sched.app.kit.Chevron
 import sched.app.kit.Dock
 import sched.app.kit.Empty
 import sched.app.kit.Frame
@@ -24,15 +28,18 @@ import sched.app.kit.Glyph
 import sched.app.kit.GlyphButton
 import sched.app.kit.Group
 import sched.app.kit.MicButton
+import sched.app.kit.MicState
 import sched.app.kit.Notice
 import sched.app.kit.Pill
 import sched.app.kit.PillRow
 import sched.app.kit.Role
-import sched.app.kit.SentenceField
+import sched.app.kit.Space
 import sched.app.kit.Sheet
 import sched.app.kit.Swap
 import sched.app.kit.Tone
 import sched.app.kit.TopBar
+import sched.app.kit.TopPanel
+import sched.app.kit.TypingBar
 import sched.app.kit.Txt
 import sched.app.kit.ValueRow
 import sched.engine.Bottom
@@ -63,37 +70,49 @@ fun Shell(screen: Screen) {
                 model.title, model.status, Words.OPEN_MONTH, screen::openMonth,
                 if (screen.needsSetup) Words.SETTINGS_SETUP else Words.SETTINGS, Glyph.TUNE, screen.needsSetup, screen::openSettings,
             )
-            if (model.waiting != null || model.untimed != null) PillRow {
-                model.waiting?.let { Pill(it, warm = true, onClick = screen::openWaiting) }
-                model.untimed?.let { Pill(it, warm = false, onClick = screen::openUntimed) }
+            // Pills come and go with the one motion: a count that reaches zero shrinks away.
+            Appear(model.waiting != null || model.untimed != null) {
+                PillRow {
+                    model.waiting?.let { Pill(it, warm = true, onClick = screen::openWaiting) }
+                    model.untimed?.let { Pill(it, warm = false, onClick = screen::openUntimed) }
+                }
             }
         },
         dimmed = z.dimmed,
         onBodyTap = if (z.tapCloses) screen::close else null,
         bottom = { BottomArea(screen) },
-    ) {
-        Days(screen)
-        Appear(z.layer == Layer.MONTH) { MonthOverlay(screen) }
-    }
+        // Opened from the top, it drops down at the top: the month from the date, a list from its pill.
+        overlay = {
+            Appear(z.layer == Layer.MONTH, fromTop = true) { MonthOverlay(screen) }
+            Appear(z.layer == Layer.LIST, fromTop = true) { z.reading?.let { ListPanel(screen, it) } }
+        },
+    ) { Days(screen) }
 }
 
 /** Bottom to top on screen: the chip, the reading sheet, the notice, then the dock or the sheet in its place. */
 @Composable
 private fun ColumnScope.BottomArea(screen: Screen) {
     val z = screen.zones
-    Appear(z.chip) { BackChip(if (screen.day == screen.today) Words.BACK_TO_NOW else Words.BACK_TO_TODAY, screen::backToToday) }
-    Appear(z.reading != null) { z.reading?.let { ReadingSheet(screen, it) } }
+    // The chip's arrow points the way: up to now on today (today starts at now), back or on to today from another day.
+    val onToday = screen.day == screen.today
+    val (way, turn) = when {
+        onToday -> Glyph.CHEVRON to Chevron.Up.turn
+        screen.day > screen.today -> Glyph.CHEVRON_BACK to 0f
+        else -> Glyph.CHEVRON to 0f
+    }
+    Appear(z.chip) { BackChip(if (onToday) Words.BACK_TO_NOW else Words.BACK_TO_TODAY, way, turn, screen::backToToday) }
     NoticeSlot(screen, shown = z.notice)
-    // The dock and the sheets that take its place swap with the one motion; the listening bar is the dock itself.
-    Swap(z.bottom, key = { if (it == Bottom.LISTENING_BAR) Bottom.DOCK else it }) { bottom ->
+    // One surface at a time: the dock, or what takes its place, swapped with the one motion. Listening is the dock itself.
+    Swap(z.bottom) { bottom ->
         when (bottom) {
-            Bottom.DOCK, Bottom.LISTENING_BAR -> Dock(
+            Bottom.DOCK -> Dock(
                 heard = screen.listening.heard?.ifEmpty { Words.LISTENING },
                 hint = if (screen.learned) null else Words.HOLD_TO_TALK,
                 typeLabel = Words.TYPE, onType = screen::startTyping, mic = { Mic(screen) },
             )
             Bottom.QUESTION -> z.question?.let { QuestionSheet(screen, it) }
-            Bottom.KEYBOARD -> TypingSheet(screen, z.question)
+            Bottom.READING -> z.reading?.let { ReadingSheet(screen, it) }
+            Bottom.KEYBOARD -> Typing(screen, z.question)
             Bottom.FORM -> FormSheet(screen)
             Bottom.NONE -> {}
         }
@@ -109,7 +128,7 @@ fun ColumnScope.NoticeSlot(screen: Screen, shown: Boolean) {
     val n = screen.notice
     val count = screen.noticeCount
     LaunchedEffect(count) { if (n != null) { delay(n.seconds * 1000L); screen.noticeGone(count) } }
-    Appear(n != null && shown) { if (n != null) Notice(n.text, n.button?.label) { n.button?.let(screen::press) } }
+    Appear(n != null && shown) { if (n != null) Notice(n.text, n.button?.label, n.seconds, count) { n.button?.let(screen::press) } }
     val undo = screen.lastUndo
     Appear(n == null && undo != null && shown) { if (undo != null) ActionButton(undo.label, { screen.press(undo) }, Tone.Plain) }
 }
@@ -118,37 +137,54 @@ fun ColumnScope.NoticeSlot(screen: Screen, shown: Boolean) {
 @Composable
 private fun Mic(screen: Screen) {
     val l = screen.listening
-    MicButton(Words.TALK, l.active, screen.micLook, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled)
+    val state = when { l.busy -> MicState.Busy; l.active -> MicState.Listening; else -> MicState.Idle }
+    MicButton(Words.TALK, Words.LET_GO_TO_CANCEL, state, l.level, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled)
 }
 
-/** A detail is missing: the question, at most three answers (the first is the primary), and the mic. Nothing else. */
+/** A detail is missing: the question, up to three answers as one connected group (the first the primary), and the mic. Nothing else. */
 @Composable
 private fun QuestionSheet(screen: Screen, q: Focus.Asking) =
-    Sheet(q.question, onClose = screen::close, actions = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            screen.listening.heard?.let { Txt(it.ifEmpty { Words.LISTENING }, Role.Quiet, Modifier.weight(1f), lines = 2) }
-                ?: Spacer(Modifier.weight(1f))
-            GlyphButton(Words.TYPE, Glyph.KEYBOARD, screen::startTyping)
-            Mic(screen)
-        }
-    }) {
-        q.options.take(3).forEachIndexed { i, label -> ActionButton(label, { screen.pick(i) }, if (i == 0) Tone.Main else Tone.Quiet) }
+    Sheet(q.question, onClose = screen::close, actions = { VoiceRow(screen) }) {
+        if (q.options.isNotEmpty()) Answers(q.options, screen::pick)
     }
 
-/** The keyboard, in the dock's place, with its send button. It answers an open question too. */
+/** Typing: the dock opened into a field, answering an open question when there is one (its words sit just above). */
 @Composable
-private fun TypingSheet(screen: Screen, q: Focus.Asking?) {
+private fun Typing(screen: Screen, q: Focus.Asking?) {
     var text by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     fun send() { val t = text; text = ""; screen.send(t) }
-    Sheet(q?.question, onClose = screen::close) { SentenceField(text, { text = it }, Words.TYPE_HINT, Words.SEND, ::send, focus) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (q != null) Txt(q.question, Role.Item, Modifier.padding(horizontal = Space.L, vertical = Space.S), heading = true)
+        TypingBar(text, { text = it }, Words.TYPE_HINT, Words.SEND, ::send, focus) { Mic(screen) }
+    }
 }
 
-/** A list to read: what is still on the list, tasks without a time, or an answer. Each row opens its form. */
+/** A list asked for at the bottom (an answer to "what's on tomorrow"), risen from there, with the mic to say what next. */
 @Composable
 private fun ReadingSheet(screen: Screen, r: Focus.Reading) =
-    Sheet(r.title, onClose = screen::close, listRows = 3.5f) {
-        if (r.entries.isEmpty()) Empty(Words.NOTHING_PLANNED)
-        else Group(null, r.entries) { o, shape -> ValueRow(o.item.title, screen.engine.timeOf(o, withDay = true), shape, { screen.openItem(o) }) }
+    Sheet(r.title, onClose = screen::close, listRows = 3.5f, actions = { VoiceRow(screen) }) { Entries(screen, r) }
+
+/**
+ * The dock's two ways in, at the foot of a sheet that took its place: what is heard so far, the keyboard and the mic. A sheet
+ * that waits for an answer keeps them, since the bottom holds one surface.
+ */
+@Composable
+private fun VoiceRow(screen: Screen) =
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        screen.listening.heard?.let { Txt(it.ifEmpty { Words.LISTENING }, Role.Quiet, Modifier.weight(1f), lines = 2) } ?: Spacer(Modifier.weight(1f))
+        GlyphButton(Words.TYPE, Glyph.KEYBOARD, screen::startTyping)
+        Mic(screen)
     }
+
+/** A list opened from its pill, dropped down from the top where the pill is. */
+@Composable
+private fun ListPanel(screen: Screen, r: Focus.Reading) = TopPanel(r.title) { Entries(screen, r) }
+
+/** The rows of a list, the same wherever the list is: each opens its form. */
+@Composable
+private fun Entries(screen: Screen, r: Focus.Reading) {
+    if (r.entries.isEmpty()) Empty(Words.NOTHING_PLANNED)
+    else Group(null, r.entries) { o, shape -> ValueRow(o.item.title, screen.engine.timeOf(o, withDay = true), shape, { screen.openItem(o) }) }
+}

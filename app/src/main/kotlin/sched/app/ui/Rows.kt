@@ -26,10 +26,13 @@ val DIALOG_WORDS = DialogWords(done = Words.OK, next = Words.STEP_NEXT, back = W
  * Rows from the engine's one row model, for every screen (the form, settings, lists). A row shows its value and state; tapping
  * it opens what its [Picker] says (time steps, a short choice, a date), toggles, expands or acts at once. Whatever is picked
  * goes back through the row, and its [Effect] to `onEffect`: one way in and one way out for every row there is.
- * `leading` draws one extra first row in the group (the form's title field).
+ * `leading` draws one extra first row in the group (the form's title field); the row keyed [busy] shows it is waiting.
  */
 @Composable
-fun Rows(label: String?, rows: List<RowModel>, clock24: Boolean, onEffect: (Effect) -> Unit, leading: (@Composable (Shape) -> Unit)? = null) {
+fun Rows(
+    label: String?, rows: List<RowModel>, clock24: Boolean, onEffect: (Effect) -> Unit, leading: (@Composable (Shape) -> Unit)? = null,
+    busy: String? = null,
+) {
     var open by remember { mutableStateOf<RowModel?>(null) }
     fun picked(row: RowModel, p: Picked) { open = null; onEffect(row.pick(p)) }
 
@@ -39,7 +42,7 @@ fun Rows(label: String?, rows: List<RowModel>, clock24: Boolean, onEffect: (Effe
         else when (val p = row.picker) {
             is Picker.Switch -> SwitchRow(row.label, row.detail, p.on, shape) { on -> picked(row, Picked.Switch(on)) }
             is Picker.Expand -> ValueRow(row.label, row.value, shape, { picked(row, Picked.Press) }, row.detail, row.look, if (p.open) Chevron.Up else Chevron.Down)
-            Picker.Action -> ValueRow(row.label, row.value, shape, { picked(row, Picked.Press) }, row.detail, row.look, Chevron.Forward.takeIf { row.value == null })
+            Picker.Action -> ValueRow(row.label, row.value, shape, { picked(row, Picked.Press) }, row.detail, row.look, Chevron.Forward.takeIf { row.value == null }, busy = row.key == busy)
             else -> ValueRow(row.label, row.value, shape, { open = row }, row.detail, row.look)
         }
     }

@@ -1,9 +1,30 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package sched.app.kit
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +32,9 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -23,7 +47,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import sched.engine.Look
@@ -32,6 +58,28 @@ import sched.engine.Look
  * The states and reactions every element shares (DESIGN.md, States and Behaviour). A state is the engine's [Look]; how it looks
  * is decided here, once, so a selected block, a selected day and a selected choice are the same thing to the eye.
  */
+
+/**
+ * The motion vocabulary (DESIGN.md, Interactions): the theme's expressive spring scheme. Spatial springs move size, position
+ * and shape; effect springs move colour and fade. Compose follows the phone's animation scale, so reduced motion settles at once.
+ */
+object Motion {
+    @Composable fun <T> spatial(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.defaultSpatialSpec()
+    @Composable fun <T> fastSpatial(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.fastSpatialSpec()
+    @Composable fun <T> effects(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.defaultEffectsSpec()
+}
+
+/** The haptic vocabulary: four, and nothing else vibrates. */
+enum class Haptic(val type: HapticFeedbackType) {
+    Start(HapticFeedbackType.LongPress), Tick(HapticFeedbackType.SegmentTick), Commit(HapticFeedbackType.Confirm), Reject(HapticFeedbackType.Reject)
+}
+
+/** Plays one of the four. The only place the app vibrates. */
+@Composable
+fun rememberHaptics(): (Haptic) -> Unit {
+    val haptic = LocalHapticFeedback.current
+    return remember(haptic) { { h: Haptic -> haptic.performHapticFeedback(h.type) } }
+}
 
 /** The container of a thing in this state; `base` is its resting colour. */
 @Composable
@@ -61,50 +109,165 @@ fun Look.valueInk(): Color = when (this) {
 /** Past, done, outside the month, unavailable: one fade. */
 val Look.fade: Float get() = if (this == Look.STEPPED_BACK || this == Look.UNAVAILABLE) FADED else 1f
 
-/** Selected things are rounder. */
-@Composable
-fun Look.shape(base: Shape): Shape = if (this == Look.SELECTED) MaterialTheme.shapes.extraLarge else base
-
 /**
- * Everything tappable that is not a button: a row, a pill, a block, a day, the date. One press (the shape tightens while held,
- * the ripple, a light haptic), one way each state looks, colours that settle instead of snapping, and one short pulse when it
- * has just changed. An unavailable thing still answers a tap, to say why.
+ * Everything tappable that is not a button: a row, a pill, a block, a day, the date. Its shape is its kind's ([Corners]); a
+ * state never changes it. One press (the shape tightens while held, the ripple, a light haptic), one way each state looks,
+ * colours that settle instead of snapping, and one short pulse when it has just changed. An unavailable thing still answers a
+ * tap, to say why.
+ *
+ * With [onHold], it also has the one hold (DESIGN.md, Interactions: finish it): a short press is still a tap; held, it fills from
+ * the start edge with a start haptic and light ticks along the way; let go early and the fill drains back and nothing happens;
+ * held to the end it commits, shows the tick (done), and then calls [onHold]. A screen reader gets the hold as a named action,
+ * [holdLabel].
  */
 @Composable
 fun Tap(
     onClick: () -> Unit, modifier: Modifier = Modifier, look: Look = Look.REST, base: Color = Ink.group, baseContent: Color = Ink.main,
-    shape: Shape = MaterialTheme.shapes.large, label: String? = null, content: @Composable () -> Unit,
+    shape: Shape = Corners.content, label: String? = null, onHold: (() -> Unit)? = null, holdLabel: String? = null,
+    content: @Composable () -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptic = rememberHaptics()
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val container by animateColorAsState(look.container(base), label = "container")
-    val ink by animateColorAsState(look.content(baseContent), label = "content")
+    var held by remember { mutableStateOf(false) }
+    val container by animateColorAsState(look.container(base), Motion.effects(), label = "container")
+    val ink by animateColorAsState(look.content(baseContent), Motion.effects(), label = "content")
     val pulse = remember { Animatable(1f) }
-    LaunchedEffect(look) { if (look == Look.JUST_HAPPENED) { pulse.animateTo(PULSE); pulse.animateTo(1f) } }
-    Surface(
-        onClick = { haptic.performHapticFeedback(HapticFeedbackType.VirtualKey); onClick() },
-        modifier = modifier.graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }.alpha(look.fade)
-            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
-        shape = if (pressed) MaterialTheme.shapes.small else look.shape(shape),
-        color = container, contentColor = ink, interactionSource = source, content = content,
+    val spring = Motion.spatial<Float>()
+    LaunchedEffect(look) { if (look == Look.JUST_HAPPENED) { pulse.animateTo(PULSE, spring); pulse.animateTo(1f, spring) } }
+
+    val fill = remember { Animatable(0f) }
+    var done by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val hold by rememberUpdatedState(onHold)
+    val tap by rememberUpdatedState(onClick)
+    LaunchedEffect(done) { if (done) { delay(DONE_SHOWN_MS); hold?.invoke(); done = false; fill.snapTo(0f) } }
+
+    val outer = modifier.graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }.alpha(look.fade)
+        .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
+    val inner: @Composable () -> Unit = {
+        Box(Modifier.drawWithContent {
+            drawContent()
+            if (fill.value > 0f) drawRect(ink.copy(alpha = FILL_ALPHA), size = size.copy(width = size.width * fill.value))
+        }) {
+            Box(Modifier.alpha(if (done) 0f else 1f)) { content() }
+            if (done) Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.CHECK) }
+        }
+    }
+    if (onHold == null) Surface(
+        onClick = { haptic(Haptic.Tick); onClick() }, modifier = outer, shape = if (pressed) Corners.pressed else shape,
+        color = container, contentColor = ink, interactionSource = source, content = inner,
+    ) else Surface(
+        modifier = outer
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    // Taken here, so the timeline under it does not also read the tap as one on empty time.
+                    awaitFirstDown().consume()
+                    held = true
+                    var holding = false
+                    val job = scope.launch {
+                        delay(TAP_MS)
+                        holding = true
+                        haptic(Haptic.Start)
+                        var ticks = 0
+                        fill.animateTo(1f, tween(HOLD_MS, easing = LinearEasing)) {
+                            val step = (value * HOLD_TICKS).toInt()
+                            if (step > ticks && value < 1f) { ticks = step; haptic(Haptic.Tick) }
+                        }
+                        haptic(Haptic.Commit)
+                        done = true
+                    }
+                    val up = waitForUpOrCancellation()
+                    up?.consume()
+                    held = false
+                    if (!done) {
+                        job.cancel()
+                        if (!holding && up != null) { haptic(Haptic.Tick); tap() }
+                        else scope.launch { fill.animateTo(0f, tween(DRAIN_MS)) }
+                    }
+                }
+            }
+            .semantics {
+                onClick(label = null) { tap(); true }
+                if (holdLabel != null) customActions = listOf(CustomAccessibilityAction(holdLabel) { hold?.invoke(); true })
+            },
+        shape = if (held) Corners.pressed else shape, color = container, contentColor = ink, content = inner,
     )
 }
+
+/** A press shorter than this is a tap; longer, a hold begins. */
+private const val TAP_MS = 250L
+/** How long the hold takes to finish something, once it has begun. */
+private const val HOLD_MS = 700
+/** Light ticks along the way. */
+private const val HOLD_TICKS = 3
+private const val DRAIN_MS = 250
+/** How long the tick shows before the finished thing leaves. */
+private const val DONE_SHOWN_MS = 450L
+/** How strongly a hold fills what is held. */
+private const val FILL_ALPHA = 0.16f
 
 /** How far a thing grows in its one pulse. */
 private const val PULSE = 1.04f
 
 /** Everything that comes and goes does it this one way: it fades and unfolds, and leaves the way it came. */
 @Composable
-fun Appear(visible: Boolean, content: @Composable () -> Unit) =
-    AnimatedVisibility(visible, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) { content() }
+fun Appear(visible: Boolean, fromTop: Boolean = false, content: @Composable () -> Unit) {
+    val edge = if (fromTop) Alignment.Top else Alignment.Bottom
+    AnimatedVisibility(
+        visible, enter = fadeIn(Motion.effects()) + expandVertically(Motion.spatial(), expandFrom = edge),
+        exit = fadeOut(Motion.effects()) + shrinkVertically(Motion.spatial(), shrinkTowards = edge),
+    ) { content() }
+}
+
+/** One pulse whenever `key` changes after the first time: a count that changed, a pill that grew. */
+@Composable
+fun Modifier.pulseOn(key: Any?): Modifier {
+    val pulse = remember { Animatable(1f) }
+    val spring = Motion.spatial<Float>()
+    var seen by remember { mutableStateOf(false) }
+    LaunchedEffect(key) { if (seen) { pulse.animateTo(PULSE, spring); pulse.animateTo(1f, spring) } else seen = true }
+    return graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }
+}
 
 /** One thing in a place replaced by another (the dock by a sheet, one sheet by the next), with the same motion. */
 @Composable
-fun <T> Swap(target: T, key: (T) -> Any? = { it }, content: @Composable (T) -> Unit) =
-    AnimatedContent(target, contentKey = key, transitionSpec = { (fadeIn() + expandVertically()) togetherWith (fadeOut() + shrinkVertically()) }, label = "swap") {
+fun <T> Swap(target: T, key: (T) -> Any? = { it }, content: @Composable (T) -> Unit) {
+    val fade = Motion.effects<Float>()
+    val size = Motion.spatial<IntSize>()
+    AnimatedContent(target, contentKey = key, transitionSpec = { (fadeIn(fade) + expandVertically(size)) togetherWith (fadeOut(fade) + shrinkVertically(size)) }, label = "swap") {
         content(it)
     }
+}
+
+/** A refused press: the thing shakes once, sideways, whenever `key` changes (DESIGN.md: a refused press shakes). */
+@Composable
+fun Modifier.shake(key: Int): Modifier {
+    val offset = remember { Animatable(0f) }
+    val reach = with(LocalDensity.current) { Space.S.toPx() }
+    LaunchedEffect(key) {
+        if (key == 0) return@LaunchedEffect
+        for (x in listOf(reach, -reach, reach / 2, -reach / 2, 0f)) offset.animateTo(x, tween(SHAKE_STEP_MS))
+    }
+    return graphicsLayer { translationX = offset.value }
+}
+
+private const val SHAKE_STEP_MS = 45
+
+/** Something new grows out of where it was asked for: it starts small and settles to its size, once, when it first appears. */
+@Composable
+fun Modifier.growIn(): Modifier {
+    val grow = remember { Animatable(GROW_FROM) }
+    val spring = Motion.spatial<Float>()
+    LaunchedEffect(Unit) { grow.animateTo(1f, spring) }
+    return graphicsLayer { scaleX = grow.value; scaleY = grow.value; alpha = ((grow.value - GROW_FROM) / (1f - GROW_FROM)).coerceIn(0f, 1f) }
+}
+
+private const val GROW_FROM = 0.6f
+
+/** Busy: Material's loading indicator, inside the thing that was touched. */
+@Composable
+fun Busy(color: Color, modifier: Modifier = Modifier) = LoadingIndicator(modifier.size(Measure.Icon + Space.S), color = color)
 
 /** The one line shown where there is nothing. */
 @Composable

@@ -1,6 +1,7 @@
 package sched.app.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import sched.engine.Input
@@ -11,11 +12,19 @@ import sched.engine.Input
  * What was heard goes to `onInput` as one [Input], the same as typed text.
  */
 class Listening(platform: Platform, private val onInput: (Input) -> Unit) {
-    private val voice = platform.voice({ words -> if (active) heard = words }, { input -> heard = null; onInput(input) })
+    private val voice = platform.voice(
+        { words -> if (active) heard = words },
+        { l -> if (active) level = l },
+        { input -> heard = null; busy = false; level = 0f; onInput(input) },
+    )
 
     /** Null when not listening; otherwise the words heard so far. */
     var heard by mutableStateOf<String?>(null); private set
     val active get() = heard != null
+    /** How loud the voice is, 0 to 1, while listening. */
+    var level by mutableFloatStateOf(0f); private set
+    /** Let go, and the words are being turned into text: the mic shows it is busy. */
+    var busy by mutableStateOf(false); private set
     /** A press while already listening means "stop" when it is let go. */
     private var pressedAgain = false
 
@@ -26,7 +35,7 @@ class Listening(platform: Platform, private val onInput: (Input) -> Unit) {
         voice.start()
     }
 
-    fun holdEnded() { if (active) voice.stop() }
-    fun tapped() { if (active && pressedAgain) voice.stop() }
-    fun cancel() { voice.cancel(); heard = null }
+    fun holdEnded() { if (active) { busy = true; voice.stop() } }
+    fun tapped() { if (active && pressedAgain) { busy = true; voice.stop() } }
+    fun cancel() { voice.cancel(); heard = null; busy = false; level = 0f }
 }

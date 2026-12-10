@@ -33,3 +33,15 @@ if grep -rln "AnimatedVisibility\|AnimatedContent" app/src/main/kotlin | grep -v
     echo "FAIL  something appears or swaps its own way; use Appear or Swap"; exit 1
 fi
 echo "ok    one way to appear and swap"
+
+# Three shapes, by kind: every shape comes from Corners (kit/Theme.kt); only a group's tightened inner corners are built in Rows.kt.
+if grep -rn "MaterialTheme.shapes\|RoundedCornerShape(" app/src/main/kotlin | grep -v "kit/Theme.kt\|kit/Rows.kt"; then
+    echo "FAIL  a shape chosen outside Corners"; exit 1
+fi
+echo "ok    shapes come from Corners"
+
+# One haptic vocabulary: only the kit's rememberHaptics vibrates (DESIGN.md, Interactions).
+if grep -rln "performHapticFeedback" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/States.kt$"; then
+    echo "FAIL  something vibrates outside the haptic vocabulary"; exit 1
+fi
+echo "ok    one haptic vocabulary"

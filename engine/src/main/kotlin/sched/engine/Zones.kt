@@ -8,7 +8,8 @@ sealed interface Mode {
     data object Day : Mode
     data class Listening(val over: Mode) : Mode
     data class Asking(val question: Focus.Asking) : Mode
-    data class Reading(val list: Focus.Reading) : Mode
+    /** A list to read. `fromTop`: opened from the top (a pill), so it drops down there; otherwise it rises from the bottom. */
+    data class Reading(val list: Focus.Reading, val fromTop: Boolean = false) : Mode
     /** The keyboard, in the dock's place; it may be answering a question. */
     data class Typing(val question: Focus.Asking?) : Mode
     /** The one form, in the dock's place. */
@@ -28,10 +29,10 @@ sealed interface Mode {
 }
 
 /** What takes the bottom of the screen. */
-enum class Bottom { DOCK, LISTENING_BAR, QUESTION, KEYBOARD, FORM, NONE }
+enum class Bottom { DOCK, QUESTION, READING, KEYBOARD, FORM, NONE }
 
-/** Full-screen layers over the title and timeline. */
-enum class Layer { MONTH, SETTINGS, FIRST_RUN }
+/** What lies over the title and timeline: a panel dropped from the top (the month, a list from a pill), or a screen of its own. */
+enum class Layer { MONTH, LIST, SETTINGS, FIRST_RUN }
 
 /**
  * Which zone shows what, for each mode: the UX spec's focus table as data, so every part follows it and a check can hold it.
@@ -56,14 +57,17 @@ data class Zones(
             // keeps the question sheet, which shows the words.
             is Mode.Listening -> when (val over = mode.over) {
                 is Mode.Asking -> Zones(Bottom.QUESTION, notice = false, chip = false, dimmed = true, question = over.question)
-                else -> Zones(Bottom.LISTENING_BAR, notice = false, chip = false, dimmed = true)
+                else -> Zones(Bottom.DOCK, notice = false, chip = false, dimmed = true)
             }
-            is Mode.Asking -> Zones(Bottom.QUESTION, notice = true, chip = false, dimmed = false, tapCloses = true, question = mode.question)
-            is Mode.Reading -> Zones(Bottom.DOCK, notice = true, chip = false, dimmed = false, tapCloses = true, reading = mode.list)
-            is Mode.Typing -> Zones(Bottom.KEYBOARD, notice = true, chip = false, dimmed = false, tapCloses = true, question = mode.question)
+            // Everything that opens over the day dims it, and a tap on the dimmed day closes what is open.
+            is Mode.Asking -> Zones(Bottom.QUESTION, notice = true, chip = false, dimmed = true, tapCloses = true, question = mode.question)
+            is Mode.Reading ->
+                if (mode.fromTop) Zones(Bottom.DOCK, notice = true, chip = false, dimmed = true, tapCloses = true, reading = mode.list, layer = Layer.LIST)
+                else Zones(Bottom.READING, notice = true, chip = false, dimmed = true, tapCloses = true, reading = mode.list)
+            is Mode.Typing -> Zones(Bottom.KEYBOARD, notice = true, chip = false, dimmed = true, tapCloses = true, question = mode.question)
             Mode.Editing -> Zones(Bottom.FORM, notice = true, chip = false, dimmed = true, tapCloses = true)
-            // Choosing a day: the dock is hidden under the overlay; the chip is not needed there.
-            Mode.Month -> Zones(Bottom.NONE, notice = true, chip = false, dimmed = false, layer = Layer.MONTH)
+            // Choosing a day: the month drops down under the top bar; the dock stays below.
+            Mode.Month -> Zones(Bottom.DOCK, notice = true, chip = false, dimmed = true, tapCloses = true, layer = Layer.MONTH)
             Mode.Settings -> Zones(Bottom.NONE, notice = true, chip = false, dimmed = false, layer = Layer.SETTINGS)
             Mode.FirstRun -> Zones(Bottom.NONE, notice = false, chip = false, dimmed = false, layer = Layer.FIRST_RUN)
         }

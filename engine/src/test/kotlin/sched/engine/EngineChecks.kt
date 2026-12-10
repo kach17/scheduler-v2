@@ -227,13 +227,14 @@ fun main() {
         }
         eq(row(Mode.Day), "DOCK notice=true chip=true dim=false layer=null")
         eq(row(Mode.Day, away = false), "DOCK notice=true chip=false dim=false layer=null", "no chip on today")
-        eq(row(Mode.Listening(Mode.Day)), "LISTENING_BAR notice=false chip=false dim=true layer=null", "listening: notice and chip step aside")
+        eq(row(Mode.Listening(Mode.Day)), "DOCK notice=false chip=false dim=true layer=null", "listening: notice and chip step aside")
         eq(row(Mode.Listening(Mode.Asking(q))), "QUESTION notice=false chip=false dim=true layer=null q", "answering by voice keeps the question")
-        eq(row(Mode.Asking(q)), "QUESTION notice=true chip=false dim=false layer=null tapCloses q", "asking: the mic is how it is answered")
-        eq(row(Mode.Reading(list)), "DOCK notice=true chip=false dim=false layer=null tapCloses read")
-        eq(row(Mode.Typing(null)), "KEYBOARD notice=true chip=false dim=false layer=null tapCloses", "the keyboard takes the dock's place")
+        eq(row(Mode.Asking(q)), "QUESTION notice=true chip=false dim=true layer=null tapCloses q", "asking: the mic is how it is answered")
+        eq(row(Mode.Reading(list)), "READING notice=true chip=false dim=true layer=null tapCloses read", "an answer rises from the bottom, where it was asked")
+        eq(row(Mode.Reading(list, fromTop = true)), "DOCK notice=true chip=false dim=true layer=LIST tapCloses read", "a pill's list drops from the top, where it was tapped")
+        eq(row(Mode.Typing(null)), "KEYBOARD notice=true chip=false dim=true layer=null tapCloses", "the keyboard takes the dock's place")
         eq(row(Mode.Editing), "FORM notice=true chip=false dim=true layer=null tapCloses", "the form takes the dock's place")
-        eq(row(Mode.Month), "NONE notice=true chip=false dim=false layer=MONTH", "the dock is hidden under the month")
+        eq(row(Mode.Month), "DOCK notice=true chip=false dim=true layer=MONTH tapCloses", "the month drops from the top; the dock stays")
         eq(row(Mode.Settings), "NONE notice=true chip=false dim=false layer=SETTINGS")
         eq(row(Mode.FirstRun), "NONE notice=false chip=false dim=false layer=FIRST_RUN")
     }
@@ -320,7 +321,7 @@ fun main() {
         eq(s.engine.reconcile(START.withHour(11).withMinute(50)).missed, emptyList<Occurrence>(), "already listed before")
         eq(s.engine.reconcile().missed, emptyList<Occurrence>(), "nothing to compare without a last run")
         val w = s.engine.reconcile().widget
-        eq(w.title, "Today"); eq(w.next, emptyList<Occurrence>()); eq(w.empty, Words.NOTHING_PLANNED); eq(w.attention, 2)
+        eq(w.title, "Today"); eq(w.next, emptyList<Occurrence>()); eq(w.attention, 2)
         s.say("gym today at 6pm")
         eq(s.engine.reconcile().widget.next.map { it.item.title }, listOf("Gym"))
     }
@@ -373,6 +374,9 @@ fun main() {
         eq(states.size, 1, "observing gives the current state at once")
         s.say("call mom at 5pm", Source.VOICE)
         eq(states.size, 2); eq(events.map { it::class.simpleName }, listOf("Speak", "Pulse"))
+        val mom = s.engine.snapshot.items.values.single().id
+        events.clear(); s.engine.ring(mom, null)
+        eq(events, listOf<Event>(Event.Pulse(mom)), "a ring pulses its block in an open app")
         s.say("what's next")
         eq(states.size, 2, "a read changes nothing")
         s.engine.tick(); eq(states.size, 2, "same minute")
@@ -503,8 +507,9 @@ fun main() {
         fun blocks() = day().blocks.joinToString(" ") { "${it.title}:${it.state}" + (it.note?.let { n -> "($n)" } ?: "") }
         eq(day().status, "Call mom in 1 h"); eq(day().untimed, "1 without a time"); eq(day().waiting, null)
         s.now = START.withHour(9).withMinute(10)
-        eq(day().status, "Call mom, ends in 20 min")
+        eq(day().status, "Call mom, ends in 20 min"); eq(day().statusAt, "Call mom until 09:30", "the widget's line needs no minute tick")
         eq(blocks(), "Call mom:RUNNING(ends in 20 min) Dentist appointment:NEXT(in 1 h 50 min)")
+        eq(day().blocks.map { it.finishable }, listOf(true, false), "a task can be finished by holding it; an appointment just passes")
         eq(day().fromHour, 9, "today starts at the hour now is in")
         s.now = START.withHour(9).withMinute(45)
         eq(blocks(), "Dentist appointment:NEXT(in 1 h 15 min)", "past and not done leaves the timeline")
@@ -514,7 +519,7 @@ fun main() {
         s.now = START.withHour(10).withMinute(30)
         eq(day().status, "Dentist appointment in 30 min")
         s.now = START.withHour(12)
-        eq(day().status, "Nothing else today"); eq(day().empty, "Nothing planned")
+        eq(day().status, "Nothing else today")
         eq(s.engine.dayModel(today.plusDays(1)).status, "Nothing planned"); eq(s.engine.dayModel(today.plusDays(1)).waiting, null)
         eq(s.engine.dayModel(today.plusDays(1)).fromHour, 7, "another day shows its waking hours")
         eq(s.engine.dayModel(today.plusDays(1)).toHour, 23)
@@ -540,6 +545,7 @@ fun main() {
             eq(f.actions.size <= 3, true, "at most three buttons: ${f.actions}")
             eq(f.actions.count { it == f.primary.label }, 1, "exactly one primary: ${f.actions}")
             eq(f.rows.takeWhile { it.key != "more" }.size <= 2, true, "closed, the form is at most Date and Time above More")
+            eq(f.visible.groupBy { it }.filter { it.value.size > 1 }.keys, emptySet<String>(), "nothing on the form is said twice")
         }
     }
 
@@ -574,6 +580,7 @@ fun main() {
         eq(missing.groups[0].label, "Needs setting up"); eq(missing.groups[0].rows.map { it.label }, listOf("Notifications"))
         eq(missing.groups[0].rows[0].look, Look.NEEDS_YOU)
         eq(missing.groups.flatMap { it.rows }.size <= 9, true, "settings stay few")
+        eq(missing.visible.groupBy { it }.filter { it.value.size > 1 }.keys, emptySet<String>(), "nothing in settings is said twice")
     }
 
     check("words: nothing any surface says blames the person") {

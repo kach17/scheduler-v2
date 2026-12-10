@@ -20,8 +20,8 @@ interface Platform {
     fun setFlag(name: String)
     val micAllowed: Boolean
     fun fix(r: Requirement)
-    /** Speech: `hearing` gets the words so far, `heard` the one input at the end. */
-    fun voice(hearing: (String) -> Unit, heard: (Input) -> Unit): VoiceControl
+    /** Speech: `hearing` gets the words so far, `level` how loud the voice is (0 to 1), `heard` the one input at the end. */
+    fun voice(hearing: (String) -> Unit, level: (Float) -> Unit, heard: (Input) -> Unit): VoiceControl
     fun write(uri: Uri, text: String): Boolean
     fun read(uri: Uri): String?
 }

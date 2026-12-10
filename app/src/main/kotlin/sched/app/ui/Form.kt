@@ -61,7 +61,7 @@ fun FormSheet(screen: Screen) {
     val adding = forms.draft?.id == null
     LaunchedEffect(Unit) { if (adding) focus.requestFocus() }
 
-    Sheet(m.heading, onClose = screen::close, actions = {
+    Sheet(null, onClose = screen::close, spoken = m.spoken, actions = {
         Actions(m.primary.label, screen::primary, m.cancel, screen::close, if (m.moreOpen && m.canDelete) Words.DELETE else null, screen::deleteForm)
     }) {
         Rows(null, m.rows, screen.clock24, screen::apply) { shape ->

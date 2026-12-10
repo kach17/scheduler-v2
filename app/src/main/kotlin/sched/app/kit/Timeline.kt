@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.max
 import sched.engine.Look
@@ -38,20 +39,22 @@ data class Placed(val key: Any, val start: Int, val minutes: Int, val lane: Int,
 /**
  * One day's hours, drawn to scale (1.5 dp a minute): a quiet label per hour and no grid lines, the blocks, and on today the
  * now-line. A tap on empty time gives its minute, to the quarter hour; a screen reader gets the same as an action, since it
- * cannot aim at a time. `empty` is the one line shown when nothing is planned, under the now-line.
+ * cannot aim at a time. An empty day needs no line of its own: the status line already says so.
  * It scrolls itself: to `focus` (a minute) when that changes, back to the top when `home` changes, and it tells `onAway`
  * whether it is scrolled away from the top.
  */
 @Composable
 fun TimelineSurface(
-    fromHour: Int, toHour: Int, hourLabel: (Int) -> String, now: Int?, empty: String?,
+    fromHour: Int, toHour: Int, hourLabel: (Int) -> String, now: Int?,
     focus: Int?, home: Int, onAway: (Boolean) -> Unit,
     emptyAction: String, onEmpty: (Int) -> Unit,
     items: List<Placed>, block: @Composable (Placed) -> Unit,
 ) {
     val scroll = rememberScrollState()
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
     val hour = Measure.Hour
-    val hourPx = with(LocalDensity.current) { hour.toPx() }
+    val hourPx = with(density) { hour.toPx() }
     val base = fromHour * 60
     fun y(minute: Int): Dp = hour * (minute - base) / 60f
     fun px(minute: Int) = ((minute - base) * hourPx / 60).toInt().coerceAtLeast(0)
@@ -67,7 +70,10 @@ fun TimelineSurface(
                 }
                 .semantics { customActions = listOf(CustomAccessibilityAction(emptyAction) { onEmpty(now?.let { (it + 14) / 15 * 15 } ?: base); true }) },
         ) {
-            val gutter = Measure.Gutter
+            // The hour column fits its widest label at the phone's text size: never cut off, never wider than needed.
+            val style = Role.Small.style
+            val widest = (fromHour until toHour).maxOfOrNull { measurer.measure(hourLabel(it), style).size.width } ?: 0
+            val gutter = max(Measure.Gutter, Space.L + with(density) { widest.toDp() } + Space.S)
             val area = maxWidth - gutter - Space.L
             for (h in fromHour until toHour) {
                 Txt(hourLabel(h), Role.Small, Modifier.offset(y = y(h * 60)).width(gutter).padding(start = Space.L, end = Space.S), lines = 1)
@@ -81,7 +87,6 @@ fun TimelineSurface(
                 Box(Modifier.offset(x = gutter, y = y(now) - Measure.NowLine / 2).width(area).height(Measure.NowLine).background(Ink.accent))
                 Box(Modifier.offset(x = gutter - dot / 2, y = y(now) - dot / 2).size(dot).background(Ink.accent, CircleShape))
             }
-            if (empty != null) Empty(empty, Modifier.offset(x = gutter, y = y(now ?: base) + Space.L))
         }
     }
 }
@@ -95,18 +100,22 @@ private const val AWAY_HOURS = 2
 enum class Emphasis { None, Next, Running }
 
 /**
- * One item on the timeline: its kind's icon, title and time; its height is its length. Its state is a [Look] like everything
+ * One item on the timeline: its mark if it has one (a reminder's bell, a done tick), its title and time; its height is its length. Its state is a [Look] like everything
  * else's (selected while its form is open, a pulse when it has just changed, stepped back when past or done); the next thing
- * and the one happening now are tinted and larger, and one happening now fills as it goes. Too short for two lines, the time
- * joins the title's line.
+ * and the one happening now are tinted and larger, and one happening now fills as it goes. Too short for two lines, the
+ * countdown (or else the time) joins the title's line. With [onFinish], holding it finishes it (the one hold); [hint] labels
+ * that hold until it has been used once.
  */
 @Composable
-fun Block(look: Look, emphasis: Emphasis, glyph: Glyph, title: String, time: String, note: String?, progress: Float?, onClick: () -> Unit) {
+fun Block(
+    look: Look, emphasis: Emphasis, glyph: Glyph?, title: String, time: String, note: String?, progress: Float?, onClick: () -> Unit,
+    onFinish: (() -> Unit)? = null, finishLabel: String? = null, hint: String? = null,
+) {
     val marked = emphasis != Emphasis.None
-    val line = listOfNotNull(time, note).joinToString(" · ")
+    val line = listOfNotNull(time, hint ?: note).joinToString(" · ")
     Tap(
         onClick, Modifier.fillMaxSize(), look, base = if (marked) Ink.accentSoft else Ink.block, baseContent = if (marked) Ink.onAccentSoft else Ink.main,
-        label = "$title, $line",
+        label = "$title, $line", onHold = onFinish, holdLabel = finishLabel,
     ) {
         Box {
             if (progress != null) Box(Modifier.fillMaxWidth().fillMaxHeight(progress.coerceIn(0f, 1f)).background(Ink.accent.copy(alpha = PROGRESS)))
@@ -114,13 +123,13 @@ fun Block(look: Look, emphasis: Emphasis, glyph: Glyph, title: String, time: Str
                 val role = if (marked) Role.Next else Role.Item
                 if (maxHeight >= Measure.Touch) Column(verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                        GlyphIcon(glyph, size = Measure.IconSmall)
+                        if (glyph != null) GlyphIcon(glyph, size = Measure.IconSmall)
                         Txt(title, role, ink = Color.Unspecified, lines = 1)
                     }
                     Txt(line, Role.Quiet, ink = Color.Unspecified, lines = 1)
                 } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                    GlyphIcon(glyph, size = Measure.IconSmall)
-                    Txt("$title · $time", Role.Item, ink = Color.Unspecified, lines = 1)
+                    if (glyph != null) GlyphIcon(glyph, size = Measure.IconSmall)
+                    Txt("$title · ${hint ?: note ?: time}", Role.Item, ink = Color.Unspecified, lines = 1)
                 }
             }
         }

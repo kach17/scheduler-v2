@@ -1,0 +1,52 @@
+package sched.app
+
+import android.net.Uri
+import sched.app.ui.Platform
+import sched.app.ui.Screen
+import sched.app.ui.VoiceControl
+import sched.engine.Device
+import sched.engine.Engine
+import sched.engine.Input
+import sched.engine.MemoryTables
+import sched.engine.Requirement
+import sched.engine.TableStore
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+
+/** The Monday every shot is drawn on. */
+val MONDAY: LocalDate = LocalDate.of(2026, 12, 7)
+
+/** One engine with a fixed clock, a phone stand-in, and the screen on top: a test sets the scene through them. */
+class Stage(unmet: Set<Requirement> = emptySet()) {
+    var now: LocalDateTime = MONDAY.atTime(8, 0)
+    val missing = unmet.toMutableSet()
+    val platform = FakePlatform()
+    val engine = Engine(TableStore(MemoryTables()), { now }, object : Device {
+        override fun has(r: Requirement) = r !in missing
+    })
+    val screen by lazy { Screen(engine, platform) }
+    private var seq = 0
+
+    fun add(vararg sentences: String) = sentences.forEach { engine.handle(Input.Text("seed${seq++}", it)) }
+    /** A usual day: a call at nine, the dentist at eleven, the gym in the evening, two tasks without a time. */
+    fun usualDay() = add("call mom at 9am", "dentist appointment at 11am", "gym at 6pm", "buy milk", "pay rent")
+    fun at(h: Int, m: Int) { now = MONDAY.atTime(LocalTime.of(h, m)) }
+}
+
+class FakePlatform : Platform {
+    private val flags = mutableSetOf("firstRunDone")
+    var hearing = "Dentist on Thursday at 3"
+    override fun flag(name: String) = name in flags
+    override fun setFlag(name: String) { flags += name }
+    fun clear(name: String) { flags -= name }
+    override val micAllowed = true
+    override fun fix(r: Requirement) {}
+    override fun voice(hearing: (String) -> Unit, level: (Float) -> Unit, heard: (Input) -> Unit) = object : VoiceControl {
+        override fun start() { hearing(this@FakePlatform.hearing); level(0.7f) }
+        override fun stop() {}
+        override fun cancel() {}
+    }
+    override fun write(uri: Uri, text: String) = true
+    override fun read(uri: Uri): String? = null
+}

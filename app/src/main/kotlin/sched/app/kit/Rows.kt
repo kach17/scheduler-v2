@@ -1,5 +1,6 @@
 package sched.app.kit
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -23,8 +23,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import sched.engine.Look
@@ -32,7 +31,7 @@ import sched.engine.Look
 /** Where a row sits in its group: its outer corners are round, the ones it shares with a neighbour are tight. */
 @Composable
 fun groupShape(index: Int, count: Int): Shape {
-    val big = MaterialTheme.shapes.large
+    val big = Corners.content
     val small = MaterialTheme.shapes.extraSmall
     return RoundedCornerShape(
         topStart = if (index == 0) big.topStart else small.topStart,
@@ -48,7 +47,8 @@ fun groupShape(index: Int, count: Int): Shape {
  */
 @Composable
 fun <T> Group(label: String?, items: List<T>, modifier: Modifier = Modifier, row: @Composable (T, Shape) -> Unit) =
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
+    // A row that goes (a setup row once granted) folds away instead of vanishing.
+    Column(modifier.fillMaxWidth().animateContentSize(Motion.spatial()), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
         if (label != null) Txt(label, Role.Label, Modifier.padding(start = Space.L, top = Space.L, bottom = Space.Xs), heading = true)
         items.forEachIndexed { i, item -> row(item, groupShape(i, items.size)) }
     }
@@ -58,24 +58,36 @@ fun <T> Group(label: String?, items: List<T>, modifier: Modifier = Modifier, row
  * Its state is a [Look]: changed shows the value in the accent, needs-you is warm.
  */
 @Composable
-fun ValueRow(label: String, value: String?, shape: Shape, onClick: () -> Unit, detail: String? = null, look: Look = Look.REST, chevron: Chevron? = null) =
-    Tap(onClick, Modifier.fillMaxWidth(), look, shape = shape) {
+fun ValueRow(
+    label: String, value: String?, shape: Shape, onClick: () -> Unit, detail: String? = null, look: Look = Look.REST, chevron: Chevron? = null,
+    busy: Boolean = false,
+) = Tap(onClick, Modifier.fillMaxWidth(), look, shape = shape) {
+        val stacked = stacked()
         Row(Modifier.heightIn(min = Measure.Touch + Space.S).padding(horizontal = Space.L, vertical = Space.S), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Txt(label, Role.Body, ink = Color.Unspecified)
                 if (detail != null) Txt(detail, Role.Quiet, ink = if (look == Look.NEEDS_YOU) Ink.onWarm else Ink.quiet)
+                if (stacked && value != null) Txt(value, Role.Body, ink = look.valueInk())
             }
-            if (value != null) Txt(value, Role.Body, Modifier.padding(start = Space.M), ink = look.valueInk(), lines = 1)
-            if (chevron != null) ChevronIcon(chevron)
+            // Busy shows in the row that was tapped, in the value's place, while the phone answers.
+            if (busy) Busy(look.valueInk())
+            else if (!stacked && value != null) Txt(value, Role.Body, Modifier.padding(start = Space.M), ink = look.valueInk(), lines = 1)
+            if (chevron != null && !busy) ChevronIcon(chevron)
         }
     }
+
+/** At large text sizes a row's value goes under its label instead of beside it, so no word has to break in half. */
+@Composable
+private fun stacked() = LocalDensity.current.fontScale >= STACK_AT
+
+private const val STACK_AT = 1.5f
 
 /** A row that is one switch: the whole row toggles it, the switch only shows its state. Same press and haptic as any row. */
 @Composable
 fun SwitchRow(label: String, detail: String?, on: Boolean, shape: Shape, onChange: (Boolean) -> Unit) {
-    val haptic = LocalHapticFeedback.current
+    val haptic = rememberHaptics()
     Surface(
-        checked = on, onCheckedChange = { haptic.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff); onChange(it) },
+        checked = on, onCheckedChange = { haptic(Haptic.Tick); onChange(it) },
         modifier = Modifier.fillMaxWidth(), shape = shape, color = Ink.group,
     ) {
         Row(Modifier.heightIn(min = Measure.Touch + Space.S).padding(horizontal = Space.L, vertical = Space.S), verticalAlignment = Alignment.CenterVertically) {
@@ -93,7 +105,7 @@ fun SwitchRow(label: String, detail: String?, on: Boolean, shape: Shape, onChang
  * and says so, the same as a missing time (never red: red only takes something away).
  */
 @Composable
-fun TitleField(value: String, onValue: (String) -> Unit, label: String, problem: String?, shape: Shape, focus: FocusRequester? = null, onDone: () -> Unit = {}) {
+fun TitleField(value: String, onValue: (String) -> Unit, label: String, problem: String?, shape: Shape, focus: FocusRequester? = null) {
     val look = if (problem != null) Look.NEEDS_YOU else Look.REST
     val container = look.container(Ink.group)
     TextField(
@@ -105,17 +117,5 @@ fun TitleField(value: String, onValue: (String) -> Unit, label: String, problem:
         modifier = Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
         label = { Text(label) }, supportingText = if (problem != null) ({ Text(problem) }) else null,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
     )
 }
-
-/** The line to type a sentence into, with its send button: the keyboard's own key sends too. */
-@Composable
-fun SentenceField(value: String, onValue: (String) -> Unit, hint: String, sendLabel: String, onSend: () -> Unit, focus: FocusRequester) =
-    OutlinedTextField(
-        value = value, onValueChange = onValue, singleLine = true, shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth().focusRequester(focus), placeholder = { Text(hint) },
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-        keyboardActions = KeyboardActions(onSend = { onSend() }),
-        trailingIcon = { GlyphButton(sendLabel, Glyph.SEND, onSend) },
-    )

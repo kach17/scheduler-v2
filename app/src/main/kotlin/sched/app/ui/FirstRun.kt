@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,6 +31,9 @@ private val ORDER = listOf(Requirement.MICROPHONE, Requirement.SPEECH_PACK, Requ
 fun FirstRun(screen: Screen) {
     val missing = remember { screen.engine.requirements().filter { !it.met && it.requirement in ORDER }.map { it.requirement }.sortedBy { ORDER.indexOf(it) } }
     var step by remember { mutableIntStateOf(0) }
+    // Allow waits inside itself while the phone asks, and moves on when the app comes back.
+    var waiting by remember { mutableStateOf(false) }
+    LaunchedEffect(screen.resumes) { if (waiting) { waiting = false; step++ } }
     val r = missing.getOrNull(step)
     if (r == null) {
         LaunchedEffect(Unit) { screen.close() }
@@ -39,7 +43,7 @@ fun FirstRun(screen: Screen) {
         Column(body.fillMaxSize().padding(start = Space.L, end = Space.L, bottom = Space.Xl)) {
             Txt(r.why, Role.Body)
             Spacer(Modifier.weight(1f))
-            Actions(Words.ALLOW, { screen.fix(r); step++ }, Words.NOT_NOW, { step++ })
+            Actions(Words.ALLOW, { waiting = true; screen.fix(r) }, Words.NOT_NOW, { step++ }, busy = waiting)
         }
     }
 }

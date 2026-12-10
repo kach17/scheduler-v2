@@ -44,7 +44,11 @@ import java.time.YearMonth
  * the one [Mode] the app is in (UX rule 1), and hands each screen its model. The zone table says what each part shows.
  */
 class Screen(val engine: Engine, private val platform: Platform) {
-    val listening = Listening(platform) { input -> leaveListening(); show(engine.handle(input)) }
+    val listening = Listening(platform) { input ->
+        leaveListening()
+        if (input is Input.Fault) refused++
+        show(engine.handle(input))
+    }
     val forms = FormHolder()
 
     var mode by mutableStateOf<Mode>(if (platform.flag(FIRST_RUN_DONE)) Mode.Day else Mode.FirstRun); private set
@@ -61,6 +65,14 @@ class Screen(val engine: Engine, private val platform: Platform) {
     var scrolledAway by mutableStateOf(false); private set
     /** Asks the open day to glide back to now; bumped by the chip. */
     var backToNow by mutableIntStateOf(0); private set
+    /** Bumped when the mic refuses a press (no permission, no speech): the mic shakes. */
+    var refused by mutableIntStateOf(0); private set
+    /** The requirement whose fix the phone is showing now: its row waits, busy, until the app comes back. */
+    var fixing by mutableStateOf<Requirement?>(null); private set
+    /** Bumped each time the app comes back to the front, after a permission dialog or the phone's settings. */
+    var resumes by mutableIntStateOf(0); private set
+    /** "Hold to finish" labels the first finishable block until a hold has been used once. */
+    var learnedFinish by mutableStateOf(platform.flag(LEARNED_FINISH)); private set
     /** Bumped whenever the engine's state changes; the reads below depend on it, so what uses them redraws by itself. */
     private var version by mutableIntStateOf(0)
 
@@ -68,6 +80,7 @@ class Screen(val engine: Engine, private val platform: Platform) {
     val zones: Zones get() = Zones.of(mode, day != today || scrolledAway)
 
     fun changed() { version++ }
+    fun resumed() { fixing = null; resumes++; version++ }
 
     // ---------------------------------------------------------------- what each screen draws
 
@@ -109,7 +122,13 @@ class Screen(val engine: Engine, private val platform: Platform) {
         }
     }
 
-    fun fix(r: Requirement) = platform.fix(r)
+    fun fix(r: Requirement) { fixing = r; platform.fix(r) }
+
+    /** Held to the end: the block is finished. The label is learned. */
+    fun finish(o: Occurrence) {
+        if (!learnedFinish) { learnedFinish = true; platform.setFlag(LEARNED_FINISH) }
+        run(Complete(Target.Id(o.id, o.at)))
+    }
 
     /** What any row's pick does, carried out in one place (choosing a file needs the screen, so settings does those two). */
     fun apply(e: Effect) {
@@ -118,7 +137,7 @@ class Screen(val engine: Engine, private val platform: Platform) {
             is Effect.Run -> run(e.command)
             is Effect.Fix -> fix(e.requirement)
             Effect.ToggleMore -> forms.toggleMore()
-            Effect.Export, Effect.Import, Effect.None -> {}
+            Effect.Export, Effect.Import -> {}
         }
     }
 
@@ -144,6 +163,7 @@ class Screen(val engine: Engine, private val platform: Platform) {
     /** Pressed: listen now. The microphone is asked for here, at the press, with the reason shown first. */
     fun micPressed() {
         if (!platform.micAllowed) {
+            refused++
             show(engine.handle(Input.Fault(Input.id(), Failure.PERMISSION_MISSING, Requirement.MICROPHONE)))
             return
         }
@@ -168,6 +188,8 @@ class Screen(val engine: Engine, private val platform: Platform) {
     fun showDay(d: LocalDate) { if (d != day) { day = d; scrolledAway = false } }
     fun scrolled(away: Boolean) { if (away != scrolledAway) scrolledAway = away }
     fun clearHighlight() { highlight = null }
+    /** Something just happened to this block (a change, or its ring while the app is open): it pulses once, where it is. */
+    fun pulse(item: Long) { highlight = item }
     fun openMonth() { mode = Mode.Month }
     fun openSettings() { mode = Mode.Settings }
     fun chooseDay(d: LocalDate) { day = d; mode = Mode.Day }
@@ -176,13 +198,13 @@ class Screen(val engine: Engine, private val platform: Platform) {
     /** The warm pill: what is still on the list, as a list sheet. */
     fun openWaiting() {
         val entries = engine.attention().waitingEntries.map { it.occurrence }
-        mode = Mode.Reading(Focus.Reading(Words.MISSED, entries))
+        mode = Mode.Reading(Focus.Reading(Words.MISSED, entries), fromTop = true)
     }
 
     /** The quiet pill: tasks with no time. */
     fun openUntimed() {
         val entries = engine.anytime().map { Occurrence(it, null, null, false, false) }
-        mode = Mode.Reading(Focus.Reading(Words.WITHOUT_TIME, entries))
+        mode = Mode.Reading(Focus.Reading(Words.WITHOUT_TIME, entries), fromTop = true)
     }
 
     // ---------------------------------------------------------------- the form
@@ -265,5 +287,6 @@ class Screen(val engine: Engine, private val platform: Platform) {
     private companion object {
         const val LEARNED = "learned"
         const val FIRST_RUN_DONE = "firstRunDone"
+        const val LEARNED_FINISH = "learnedFinish"
     }
 }

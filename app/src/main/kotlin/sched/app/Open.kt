@@ -17,6 +17,8 @@ sealed interface Destination {
     data class Item(val id: Long, val at: Moment?) : Destination
     /** Straight into listening: the widget's mic. */
     data object Listen : Destination
+    /** What is still on your list: the widget's pill. */
+    data object Waiting : Destination
 }
 
 /**
@@ -35,6 +37,7 @@ object Open {
         when (to) {
             Destination.Home -> {}
             Destination.Listen -> intent.putExtra(WHERE, "listen")
+            Destination.Waiting -> intent.putExtra(WHERE, "waiting")
             is Destination.Item -> { intent.putExtra(WHERE, "item").putExtra(ITEM, to.id); to.at?.let { intent.putExtra(AT, it.minutes) } }
         }
         return PendingIntent.getActivity(context, code, intent, FLAGS)
@@ -52,6 +55,7 @@ object Open {
         intent.removeExtra(WHERE)
         return when (where) {
             "listen" -> Destination.Listen
+            "waiting" -> Destination.Waiting
             "item" -> Destination.Item(intent.getLongExtra(ITEM, -1), if (intent.hasExtra(AT)) Moment(intent.getIntExtra(AT, 0)) else null)
             else -> Destination.Home
         }

@@ -125,6 +125,8 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
     /** What a ringing alarm shows, or null if there is nothing to ring for any more (deleted, done, skipped). */
     fun ring(item: Long, at: Moment?): Ring? {
         val o = occurrence(item, at)?.takeIf { it.open && it.start != null } ?: return null
+        // An open app answers the ring too: its block pulses where it is (the notification holds Done and Snooze).
+        emit(Event.Pulse(o.id))
         return Ring(o.id, o.at, o.item.title, label(o.start!!), o.item.kind.glyph)
     }
 

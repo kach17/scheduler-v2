@@ -23,6 +23,9 @@ class Kind private constructor(
 ) {
     fun missedAt(o: Occurrence, settings: Settings): Moment? = if (o.start == null) null else missedRule(o, settings)
 
+    /** It is something to do, so it can be finished: tasks and reminders. An appointment just passes. */
+    val finishable: Boolean get() = this !== APPOINTMENT
+
     override fun toString() = name
 
     companion object {
