@@ -99,9 +99,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.graphics.shapes.Morph
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.sign
 import kotlinx.coroutines.delay
@@ -390,7 +387,9 @@ fun MicButton(
     val springBack = Motion.press<Float>()
     val lift = with(LocalDensity.current) { Lift.Floating.shadow.toPx() }
     // A rounded square at rest; while listening it moves toward the cookie shape with the voice, so you can see it hears you.
+    // Slid off, it calms toward a plain circle: Material's own shapes, never a distortion of them.
     val morph = remember { Morph(MaterialShapes.Square, MaterialShapes.Cookie9Sided) }
+    val calm = remember { Morph(MaterialShapes.Square, MaterialShapes.Circle) }
     val rest = Corners.mic
     // The voice level changes many times a second: it is followed here and drawn, never composed.
     val amount = remember { Animatable(0f) }
@@ -429,11 +428,16 @@ fun MicButton(
             }
             .fade { look.fade * (1f - (1f - FADED) * pull()) }
             // Its shadow follows its shape (the cookie, the slide): the same floating lift as the toolbar beside it.
-            // Pulled off, it stretches toward the finger like rubber; only its shape, so the icon stays as it is.
+            // Slid off: first the cookie settles to the square, then the square calms to a circle, so the shape never jumps;
+            // its shadow lightens as it steps back, so nothing hard is left behind.
             .graphicsLayer {
                 val p = pull()
-                shape = if (wide) rest else MorphShape(morph, amount.value * (1f - p), STRETCH * p, atan2(pullY, pullX))
-                clip = true; shadowElevation = lift
+                shape = when {
+                    wide -> rest
+                    p <= SETTLED -> MorphShape(morph, amount.value * (1f - p / SETTLED))
+                    else -> MorphShape(calm, (p - SETTLED) / (1f - SETTLED))
+                }
+                clip = true; shadowElevation = lift * (1f - p)
             }
             .resizes()
             .then(if (wide) Modifier.height(size).widthIn(min = size) else Modifier.size(size))
@@ -506,39 +510,15 @@ private const val TURN_FROM = 0.6f
 private const val LISTENING_SHAPE = 0.2f
 
 /** A shape between two of Material's shapes: [morph] at [progress], scaled to the size it is drawn in. The mic and the hero use it. */
-internal class MorphShape(
-    private val morph: Morph, private val progress: Float, private val stretch: Float = 0f, private val toward: Float = 0f,
-) : Shape {
+internal class MorphShape(private val morph: Morph, private val progress: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val path = morph.toPath(progress)
         path.transform(Matrix().apply { scale(size.width, size.height) })
-        if (stretch > 0f) path.transform(stretched(size.width / 2, size.height / 2))
         return Outline.Generic(path)
-    }
-
-    /**
-     * Pulled like rubber: longer by [stretch] along the direction [toward] (radians, as the finger went) and narrower across
-     * it, about the centre. Written out as one matrix, so there is no question of which way its parts apply.
-     */
-    private fun stretched(cx: Float, cy: Float): Matrix {
-        val along = 1f + stretch
-        val across = 1f - stretch * NARROWS
-        val c = cos(toward)
-        val s = sin(toward)
-        val a = along * c * c + across * s * s
-        val b = (along - across) * c * s
-        val d = along * s * s + across * c * c
-        return Matrix().apply {
-            values[Matrix.ScaleX] = a; values[Matrix.SkewY] = b
-            values[Matrix.SkewX] = b; values[Matrix.ScaleY] = d
-            values[Matrix.TranslateX] = cx - (a * cx + b * cy)
-            values[Matrix.TranslateY] = cy - (b * cx + d * cy)
-        }
     }
 }
 
-/** How much narrower across the pull the mic gets for its stretch along it: it keeps roughly its area. */
-private const val NARROWS = 0.6f
-/** How far the mic stretches at the point where letting go cancels. */
-private const val STRETCH = 0.22f
+/** How far into the slide (0 to 1) the cookie has settled to the square, before the square calms toward a circle. */
+private const val SETTLED = 0.3f
+
 

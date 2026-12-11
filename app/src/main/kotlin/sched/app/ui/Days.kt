@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
 import sched.app.kit.Block
@@ -17,6 +18,7 @@ import sched.app.kit.ValueRow
 import sched.app.kit.Emphasis
 import sched.app.kit.Glyph
 import sched.app.kit.JUST_HAPPENED_MS
+import sched.app.kit.countRebuild
 import sched.app.kit.Placed
 import sched.app.kit.glide
 import sched.app.kit.TimelineSurface
@@ -47,10 +49,14 @@ fun Days(screen: Screen) {
     fun dayOf(page: Int): LocalDate = base.plusDays((page - TODAY_PAGE).toLong())
     val pager = rememberPagerState(initialPage = pageOf(screen.day)) { PAGES }
     val spec = rememberGlide()
-    // A day chosen elsewhere: the pager glides to it, a day at a time being one step.
-    LaunchedEffect(screen.day) {
-        val target = pageOf(screen.day)
-        if (pager.targetPage != target) glide(pager.currentPage, target, step = 1, { pager.scrollToPage(it) }) { pager.animateScrollToPage(it, animationSpec = spec) }
+    // A day chosen elsewhere: the pager glides to it, a day at a time being one step. Followed here rather than read while
+    // drawing, so the day in view changing halfway through a swipe redraws nothing; and the days beside it are prepared ahead.
+    LaunchedEffect(pager) {
+        snapshotFlow { screen.day }.collectLatest { d ->
+            screen.prepareAround(d)
+            val target = pageOf(d)
+            if (pager.targetPage != target) glide(pager.currentPage, target, step = 1, { pager.scrollToPage(it) }) { pager.animateScrollToPage(it, animationSpec = spec) }
+        }
     }
     // The day in view is the one the pager is heading for: it changes as a swipe passes halfway, not after it settles, so the
     // title changes with the finger.
@@ -66,6 +72,7 @@ fun Days(screen: Screen) {
  */
 @Composable
 private fun Day(screen: Screen, date: LocalDate) {
+    countRebuild("day")
     val model = screen.dayModel(date)
     val draft = screen.forms.draft.takeIf { screen.mode == Mode.Editing }
     val openId = draft?.id

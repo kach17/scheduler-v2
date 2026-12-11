@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget at two by one (SCREENS.md, Widget): the to-do count, and the mic in its place on the right. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:clipToOutline="true"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="@dimen/space_s">
+
+    <TextView
+        android:id="@+id/widget_todo"
+        android:layout_width="@dimen/mic"
+        android:layout_height="@dimen/touch"
+        android:background="@drawable/widget_todo_background"
+        android:drawableStart="@drawable/ic_list"
+        android:drawablePadding="@dimen/space_xxs"
+        android:drawableTint="@color/ink_main"
+        android:gravity="center"
+        android:paddingStart="@dimen/space_s"
+        android:paddingEnd="@dimen/space_s"
+        android:textColor="@color/ink_main"
+        android:textSize="@dimen/text_small"
+        android:visibility="gone" />
+
+    <View
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <ImageButton
+        android:id="@+id/widget_mic"
+        android:layout_width="@dimen/widget_mic_short"
+        android:layout_height="@dimen/widget_mic_short"
+        android:background="@drawable/widget_mic_background"
+        android:scaleType="center"
+        android:src="@drawable/ic_mic"
+        android:tint="@color/ink_on_accent" />
+</LinearLayout>

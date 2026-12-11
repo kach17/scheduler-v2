@@ -51,9 +51,15 @@ import java.time.YearMonth
  */
 class Screen(
     private val engine: Engine, private val platform: Platform, private val capture: Boolean = false,
+    /** Where the screen's data is worked out after a change: the engine's own thread in the app; at once in tests. */
+    background: (() -> Unit) -> Unit = { it() },
+    /** How a result reaches the main thread: posted in the app; at once in tests. */
+    private val onMain: (() -> Unit) -> Unit = { it() },
     /** How input reaches the engine: on its own thread in the app, the reply back on the main thread; at once in tests. */
     private val send: (Input, (Reply) -> Unit) -> Unit = { input, then -> then(engine.handle(input)) },
 ) {
+    /** What the screens read, each piece its own value, worked out off the main thread (BLUEPRINT: performance). */
+    private val reads = Reads(engine, background, onMain)
     val listening = Listening(platform, onQuiet = { leaveListening() }, favour = { engine.voiceWords() }, knowsCancel = { slidOff }) { input ->
         if (input is Input.Fault) refused++
         // Listening stays on screen, with the words heard, until the reply lands: nothing flashes in between.
@@ -105,28 +111,31 @@ class Screen(
     var resumes by mutableIntStateOf(0); private set
     /** "Hold a block to finish it" is said once, the first time a block that can be finished is on screen. */
     private var hintedFinish = platform.flag(Hint.FINISH.key)
-    /** Bumped whenever the engine's state changes; the reads below depend on it, so what uses them redraws by itself. */
-    private var version by mutableIntStateOf(0)
-
-    /** Every read from the engine goes through here, so what uses it redraws when the engine changes. */
-    private inline fun <T> read(get: () -> T): T { version; return get() }
-
-    val today: LocalDate get() = read { engine.today() }
+    val today: LocalDate get() = reads.today()
     /** The question the engine holds: it owns it, the screen only shows it. */
-    private val asking: Focus.Asking? get() = read { engine.asking() }
+    private val asking: Focus.Asking? get() = reads.asking()
     val zones: Zones get() = Zones.of(nav, day != today || scrolledAway, asking, capture, finished = notice?.failed == false)
 
     /** The day the screen last saw as today: when the date turns while it is open, the day in view turns with it. */
     private var seenToday = engine.today()
     private var leftAt: java.time.LocalDateTime? = null
 
-    fun changed() {
-        version++
-        // What no longer holds (a ring for something since finished) leaves the line.
+    /**
+     * The engine changed, or a minute passed: the pieces in use are worked out again off the main thread, and only those that
+     * differ are replaced. Then what no longer holds (a ring for something since finished) leaves the line, and a new date
+     * turns the day in view with it.
+     */
+    fun changed() = reads.refresh {
         messages = messages.settle(engine::holds)
-        val t = engine.today()
+        val t = reads.today()
         if (t != seenToday) { if (day == seenToday) day = t; seenToday = t }
     }
+
+    /** Follows the engine while the screen is in front: after every change or new minute, [changed]. Close it when away. */
+    fun watch(): AutoCloseable = engine.observe { onMain { changed() } }
+
+    /** The day in view is [d]: the days beside it are prepared ahead, so a swipe lands on a day already worked out. */
+    fun prepareAround(d: LocalDate) = reads.around(d)
 
     /**
      * Kept across Android closing the app (BLUEPRINT: surviving): where you were, the day in view, and a form being filled in.
@@ -145,7 +154,9 @@ class Screen(
 
     /** Back in front. After a new day or a while away it comes back at today and now ([Nav.resume]). */
     fun resumed() {
-        fixing = null; away = false; resumes++; version++
+        fixing = null; away = false; resumes++
+        // What the phone allows may have changed while away (its settings, a permission dialog).
+        changed()
         val left = leftAt ?: return
         leftAt = null
         val now = engine.time()
@@ -161,18 +172,18 @@ class Screen(
 
     // ---------------------------------------------------------------- what each screen draws
 
-    fun dayModel(date: LocalDate): DayModel = read { engine.dayModel(date) }
-    fun month(ym: YearMonth): Map<LocalDate, Int> = read { engine.month(ym) }
-    fun settingsModel(): SettingsModel = read { engine.settingsModel() }
-    fun toDo(): ToDoModel = read { engine.toDo() }
-    fun formModel(): FormModel? = read { forms.draft?.let { d -> engine.formModel(d, forms.opened ?: d, forms.moreOpen, forms.tried) } }
-    fun label(d: LocalDate): String = read { engine.label(d) }
+    fun dayModel(date: LocalDate): DayModel = reads.day(date)
+    fun month(ym: YearMonth): Map<LocalDate, Int> = reads.month(ym)
+    fun settingsModel(): SettingsModel = reads.settings()
+    fun toDo(): ToDoModel = reads.toDo()
+    fun formModel(): FormModel? = reads.live { forms.draft?.let { d -> engine.formModel(d, forms.opened ?: d, forms.moreOpen, forms.tried) } }
+    fun label(d: LocalDate): String = reads.live { engine.label(d) }
     /** When an occurrence is ("15:00", "Thu 15:00"), for a list of them. */
-    fun timeOf(o: Occurrence, withDay: Boolean): String? = read { engine.timeOf(o, withDay) }
+    fun timeOf(o: Occurrence, withDay: Boolean): String? = reads.live { engine.timeOf(o, withDay) }
     fun hour(h: Int): String = clock(LocalTime.of(h, 0))
     fun clock(t: LocalTime): String = engine.clock(Moment.of(today, t))
     val clock24: Boolean get() = engine.clock24
-    fun requirements(): List<RequirementStatus> = read { engine.requirements() }
+    fun requirements(): List<RequirementStatus> = reads.requirements()
     val needsSetup: Boolean get() = requirements().any { !it.met }
     /** The mic looks unavailable while the phone cannot listen; a press still says why and offers the fix. */
     val micLook: Look get() {
@@ -427,7 +438,7 @@ class Screen(
 
     /** Dark, from the Theme setting; System follows the phone. */
     fun dark(system: Boolean): Boolean =
-        when (read { engine.settings()[Setting.THEME] }) { Words.THEME_DARK -> true; Words.THEME_LIGHT -> false; else -> system }
+        when (reads.theme()) { Words.THEME_DARK -> true; Words.THEME_LIGHT -> false; else -> system }
 
     private companion object {
         const val FIRST_RUN_DONE = "firstRunDone"

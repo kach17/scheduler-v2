@@ -16,7 +16,8 @@ import java.io.File
 
 /**
  * The widget's states (SCREENS.md, Widget), drawn from the real layout on the real engine, saved to app/build/screenshots with
- * the app's: the medium size in light by default, every size in light and dark with `-Pshots=all`.
+ * the app's: the medium size in light by default (before something, while it waits, free), every size in light and dark with
+ * `-Pshots=all`. Each size is drawn at the room a phone usually gives it.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -38,8 +39,8 @@ class WidgetShots(private val state: String, private val size: Widgets.Size, pri
         val views = Widgets.build(context, engine.phone(Held(), fresh = true).outputs.filterIsInstance<Output.DrawWidget>().single().widget, size)
         val view: View = views.apply(context, FrameLayout(context))
         val density = context.resources.displayMetrics.density
-        val w = (size.dp.width * density * SCALE).toInt()
-        val h = (size.dp.height * density * SCALE).toInt()
+        val w = (size.typical.width * density).toInt()
+        val h = (size.typical.height * density).toInt()
         view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
         view.layout(0, 0, w, h)
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -49,15 +50,12 @@ class WidgetShots(private val state: String, private val size: Widgets.Size, pri
     }
 
     companion object {
-        /** Launchers give widgets more than their minimum; drawn a little larger, as on a phone. */
-        private const val SCALE = 1.4f
-
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}-{2}")
         fun params(): List<Array<Any>> =
             if (System.getProperty("shots") == "all") listOf("before", "during", "waiting", "empty").flatMap { st ->
                 Widgets.Size.entries.flatMap { sz -> listOf("light", "dark").map { arrayOf<Any>(st, sz, it) } }
             }
-            else listOf("before", "waiting").map { arrayOf<Any>(it, Widgets.Size.MEDIUM, "light") }
+            else listOf("before", "waiting", "empty").map { arrayOf<Any>(it, Widgets.Size.MEDIUM, "light") }
     }
 }

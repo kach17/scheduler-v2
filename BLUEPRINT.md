@@ -34,7 +34,7 @@ rule by its name (`BLUEPRINT: messages`).
 | **thread** | one writer, off the main thread; screens read finished snapshots | `Writer` | scan: one writer | holds |
 | **data** | one fact, one place; what is old is let go; caches are only caches | engine tables, `Memory` | scan: every stored field is read · scan: one memory · check: lifetimes | holds |
 | **words** | every word in `Words`, said once, never blaming | `Words` | check: words · scan: every word a person reads is in Words · scan: resource strings say what Words says | holds |
-| **time** | wall clock, no zone; time maths in `Time.kt`, wording in `Words` | `Moment`, `minuteOfDay` | check: time | holds |
+| **time** | wall clock, no zone; time maths in `Time.kt`, wording in `Words`; the day turns for words in the middle of the night: in the small hours "tomorrow" is the coming morning, and the result names its day | `Moment`, `minuteOfDay`, `smallHours` | check: time · check: small hours | holds |
 | **setup** | what the phone must allow is one table; asked at the press, fixed from one row | `Requirement` | check: requirements | holds |
 | **alerting** | a ring is the one thing that sounds: over what is on screen, the phone's sound and a vibration; it waits out sleep hours; only what can be finished has Done and Snooze; notices and the missed list arrive quietly | `Plan`, `Notifications.channels` | check: rings · check: plan · scan: only a ring sounds | holds |
 
@@ -71,7 +71,7 @@ rule by its name (`BLUEPRINT: messages`).
 | **surviving** | after Android closes the app: where you were, a form being filled in and typed text come back; answer lists and questions do not (they may be stale) | `Nav.saved`, `FormDraft.saved`, `Screen.saved` | check: surviving | holds |
 | **away and back** | a new day, or 30 minutes away, comes back at today and now; a form and settings are kept; short switches (a message, the phone's settings) keep your place | `Nav.resume` | check: moving around | holds |
 | **privacy** | nothing leaves the phone but a copy the person saves | manifest, `data_extraction_rules.xml`, `Backup` | scan: nothing leaves the phone through Android's backup · check: backup | holds |
-| **performance** | reads come from caches; what moves every frame repaints, never rebuilds; the phone measures time to the first full screen | `Derived`, `reportFullyDrawn` | check: derived · scan: motion is read when drawing | partial: nothing measured in CI |
+| **performance** | reads come from caches; the screen's data is worked out off the main thread, each piece replaced only when it differs, so a change redraws only what it changed; the days beside the one in view are prepared ahead; what moves every frame repaints, never rebuilds; the phone measures time to the first full screen | `Derived`, `Reads`, `reportFullyDrawn` | check: derived · scan: motion is read when drawing · the `Rebuilds` screen test (CI) | partial: smoothness not measured in CI |
 
 ### Keeping it true
 
@@ -168,7 +168,7 @@ opening at night · Android closes the app and it comes back.
 
 1. **accessibility**: move focus into what opens and back to what opened it, tried on a phone with TalkBack.
 2. **empty**: a check that an empty place says so in one quiet line.
-3. **performance**: opening and scrolling measured in CI.
+3. **performance**: opening and swiping measured in CI (frame times), beyond the rebuild counts.
 4. **the timeline's scroll** across Android closing the app.
 
 ## 8. Adding something

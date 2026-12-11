@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Four by two cells. It never polls: it is refreshed after every change and when its line would change (Plan.wake). -->
+<!-- Four by two cells to start, down to one by one. It never polls: it is refreshed after every change and when its line would change (Plan.wake). -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:initialLayout="@layout/widget"
     android:previewLayout="@layout/widget"
     android:minWidth="250dp"
     android:minHeight="110dp"
+    android:minResizeWidth="40dp"
+    android:minResizeHeight="40dp"
     android:targetCellWidth="4"
     android:targetCellHeight="2"
     android:resizeMode="horizontal|vertical"

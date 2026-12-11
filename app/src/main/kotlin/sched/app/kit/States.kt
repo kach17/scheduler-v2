@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -91,4 +93,16 @@ enum class Chevron(val turn: Float) { Forward(0f), Down(90f), Up(270f) }
 fun ChevronIcon(way: Chevron) {
     val turn by animateFloatAsState(way.turn, Motion.settle(), label = "chevron")
     GlyphIcon(Glyph.CHEVRON, Ink.quiet, turn = { turn })
+}
+
+/**
+ * BLUEPRINT: performance. Counts how often a part is rebuilt, by name, when a test provides the counts; in the app there are
+ * none and it does nothing. The rebuild test uses it to show that a change redraws only what it changed.
+ */
+val LocalRebuilds = staticCompositionLocalOf<MutableMap<String, Int>?> { null }
+
+@Composable
+fun countRebuild(name: String) {
+    val counts = LocalRebuilds.current ?: return
+    SideEffect { counts[name] = (counts[name] ?: 0) + 1 }
 }

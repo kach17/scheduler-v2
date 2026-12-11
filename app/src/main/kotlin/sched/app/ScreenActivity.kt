@@ -48,7 +48,10 @@ abstract class ScreenActivity(private val capture: Boolean) : ComponentActivity(
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = App.of(this)
-        screen = Screen(app.engine, AndroidPlatform(this), capture) { input, then -> app.writer.send(input, then) }
+        // The screen's data is worked out on the engine's thread and handed back to the main thread (BLUEPRINT: performance).
+        screen = Screen(app.engine, AndroidPlatform(this), capture, background = { app.writer.later(it) }, onMain = { runOnUiThread(it) }) { input, then ->
+            app.writer.send(input, then)
+        }
         setContent {
             val dark = screen.dark(isSystemInDarkTheme())
             // The bar icons follow the app's theme, not the phone's: a dark app on a light phone keeps light icons.
@@ -81,7 +84,7 @@ abstract class ScreenActivity(private val capture: Boolean) : ComponentActivity(
         super.onResume()
         val engine = App.of(this).engine
         links = listOf(
-            engine.observe { runOnUiThread { screen.changed() } },
+            screen.watch(),
             // A ring while open: the dock says it too (the runner posts the notification).
             engine.events { e -> if (e is Event.Did) e.outputs.filterIsInstance<Output.Ring>().forEach { runOnUiThread { screen.rang(it.ring) } } },
         )

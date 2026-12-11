@@ -32,8 +32,18 @@
     <dimen name="lift_grown">3dp</dimen>    <!-- the shadow under a container grown open: a sheet, a panel -->
     <dimen name="radius_content">16dp</dimen> <!-- the widget's copy of the one content radius (the theme's large shape) -->
     <dimen name="radius_round">100dp</dimen>  <!-- fully round, for the widget's pill -->
+    <!-- The widget: its first line, each line after it, the mic where room is short, and the quiet shape when the day is free. -->
+    <dimen name="widget_lead">72dp</dimen>
+    <dimen name="widget_line">44dp</dimen>
+    <dimen name="widget_mic_short">48dp</dimen>
+    <dimen name="widget_shape">200dp</dimen>
+    <dimen name="widget_shape_tall">250dp</dimen>
+    <dimen name="widget_shape_sink">-118dp</dimen>
+    <dimen name="widget_shape_sink_tall">-110dp</dimen>
 
     <!-- The type sizes of the theme's roles (body large, body medium), for the widget. -->
     <dimen name="text_body">16sp</dimen>
     <dimen name="text_small">14sp</dimen>
+    <dimen name="text_lead">20sp</dimen>   <!-- the widget's first line -->
+    <dimen name="text_free">22sp</dimen>   <!-- "You're free!" on the widget -->
 </resources>

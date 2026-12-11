@@ -7,20 +7,25 @@ package sched.engine
 data class Alarm(val key: String, val at: Moment, val item: Long, val occurrence: Moment?, val title: String, val nag: Int)
 
 /**
- * What the widget shows, each thing once: the [lead] line (what is happening now with its end, or the next thing with its
- * time, or that nothing else is planned), up to [THEN] things [after] it, and the to-do count. Clock times, since a widget
- * cannot redraw every minute. [leadItem] is what the lead line opens. Everything is worded already, so drawing it asks
+ * What the widget shows, each thing once: the [lead] (what is on now, or the next thing; none when the rest of the day is
+ * free), up to [THEN] things [after] it, and the to-do count. Clock times, and a countdown only in five-minute steps in the
+ * hour before the next thing, since a widget cannot redraw every minute. Everything is worded already, so drawing it asks
  * nothing more of the engine.
  */
-data class Widget(val lead: String, val leadItem: Target.Id?, val after: List<WidgetLine>, val todo: Int, val warm: Boolean) {
+data class Widget(val lead: WidgetLine?, val after: List<WidgetLine>, val todo: Int, val warm: Boolean) {
     /** What it shows, as one text: the same text, the same widget, so it is not drawn again. */
-    val key: String get() = (listOf(lead, leadItem.toString(), todo.toString(), warm.toString()) + after.map { "${it.text}|${it.target}" }).joinToString("\n")
+    val key: String get() = (listOf(lead?.key, todo.toString(), warm.toString()) + after.map { it.key }).joinToString("\n")
 
     companion object { const val THEN = 3 }
 }
 
-/** One thing after the lead line: its words, and what a tap opens. */
-data class WidgetLine(val text: String, val target: Target.Id)
+/**
+ * One thing on the widget: its start [time] (none while it is on), its [title], what the lead says under it ([note]: "until
+ * 10:00" while it is on, "in 20 min" in the hour before it) and what a tap opens.
+ */
+data class WidgetLine(val time: String?, val title: String, val target: Target.Id, val note: String? = null) {
+    val key: String get() = "$time|$title|$note|$target"
+}
 
 /**
  * What the phone should look like now: every alarm to hold, the widget, and which rings may still show ([ringing]). It runs
@@ -47,6 +52,9 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val ringing: Set<Ta
     companion object {
         /** How far ahead alarms are set, and how many at most: the phone limits how many an app may hold. */
         const val DAYS_AHEAD = 7
+        /** The widget's countdown: shown in the last hour before the next thing, in steps of five minutes. */
+        private const val HOUR = 60
+        private const val STEP = 5
         const val MAX_ALARMS = 100
 
         /** From the models the screens already use ([today], [todo]), so the widget and the app say the same thing. */
@@ -67,18 +75,27 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val ringing: Set<Ta
 
             val ahead = today.blocks.filter { it.state == BlockState.RUNNING || it.state == BlockState.NEXT || it.state == BlockState.NORMAL }
             val first = ahead.firstOrNull()
-            val lead = when {
-                first == null -> Words.NOTHING_ELSE
-                first.state == BlockState.RUNNING -> Words.until(first.title, first.occurrence.span!!.end.time, c)
-                else -> Words.entry(first.occurrence, c)
+            val running = first?.state == BlockState.RUNNING
+            val start = first?.occurrence?.start?.takeIf { !running }
+            val left = start?.let { it - now }
+            val lead = first?.let {
+                val o = it.occurrence
+                if (running) WidgetLine(null, it.title, o.target, Words.untilTime(o.span!!.end.time, c))
+                else WidgetLine(Words.timeOf(o, c), it.title, o.target, left?.takeIf { m -> m < HOUR }?.let { m -> Words.soon(m / STEP * STEP) })
             }
             val widget = Widget(
-                lead, first?.occurrence?.target, ahead.drop(1).take(Widget.THEN).map { WidgetLine(Words.entry(it.occurrence, c), it.occurrence.target) },
+                lead, ahead.drop(1).take(Widget.THEN).map { WidgetLine(Words.timeOf(it.occurrence, c), it.title, it.occurrence.target) },
                 todo.count, todo.warm,
             )
             val turn = Moment.startOf(c.today.plusDays(1))
-            val change = first?.occurrence?.span?.let { if (first.state == BlockState.RUNNING) it.end else it.start }
-            val wake = if (change != null && change > now && change < turn) change else turn
+            val change = first?.occurrence?.span?.let { if (running) it.end else it.start }
+            // The countdown's next step: an hour ahead it starts at 55; then each five minutes, rounded down, so it is never late.
+            val step = if (start == null || left == null) null else when {
+                left >= HOUR -> start - (HOUR - 1)
+                left >= STEP -> start - (left / STEP * STEP - 1)
+                else -> null
+            }
+            val wake = listOfNotNull(change, step).filter { it > now && it < turn }.minOrNull() ?: turn
             return Plan(alarms, widget, ringing, wake)
         }
 

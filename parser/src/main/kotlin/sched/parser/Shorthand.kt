@@ -35,6 +35,23 @@ object Shorthand {
         return out.joinToString(" ")
     }
 
+    /**
+     * Said in the small hours, before the person has slept: the coming day is still "tomorrow" to them, so it is read as the
+     * calendar's today ("tomorrow at 9" at 01:30 is 09:00 this morning), and "the day after tomorrow" as tomorrow.
+     */
+    fun smallHours(text: String): String = text.replace(TOMORROWS) { m ->
+        val w = m.value.lowercase()
+        when {
+            w.endsWith("day after tomorrow") -> "tomorrow"
+            w.endsWith("night") -> "tonight"
+            m.groupValues[1].isNotEmpty() -> "this ${m.groupValues[1].lowercase()}"
+            else -> "today"
+        }
+    }
+
+    /** One pass, so "the day after tomorrow" becomes tomorrow and is not read again as today. */
+    private val TOMORROWS = Regex("""(?i)\b(?:the )?day after tomorrow\b|\btomorrow (morning|afternoon|evening)\b|\btomorrow night\b|\btomorrow\b""")
+
     /** A token's word and what trails it ("thurs," is "thurs" and ","). */
     private fun split(token: String): Pair<String, String> {
         val end = token.indexOfLast { it.isLetterOrDigit() } + 1

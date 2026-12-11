@@ -166,6 +166,23 @@ fun main() {
         eq(Vocabulary.yours(s.engine.snapshot).contains("wed"), true)
     }
 
+    check("small hours: before the middle of the night \"tomorrow\" is the coming morning, said with its day; after it, the calendar's") {
+        fun at(h: Int, m: Int, sleep: Stretch? = null) = Session().also { s ->
+            if (sleep != null) s.send(Input.Run("sleep", Configure(Setting.SLEEP, sleep)))
+            s.now = START.withHour(h).withMinute(m)
+        }
+        eq(brief(at(1, 30).say("dentist tomorrow at 9am")), "day 12-07 | Added, Dentist, Today 09:00 [Undo]", "01:30: still the night before; the day is named")
+        eq(brief(at(1, 30).say("swim the day after tomorrow at 7am")), "day 12-08 | Added, Swim, Tomorrow 07:00 [Undo]", "the day after tomorrow, one day on")
+        eq(brief(at(1, 30).say("what's on tomorrow")).startsWith("read Today"), true, "a question too")
+        eq(brief(at(4, 0).say("dentist tomorrow at 9am")), "day 12-08 | Added, Dentist [Undo]", "04:00, past the middle of 23:00-07:00: the new day")
+        eq(brief(at(23, 0).say("dentist tomorrow at 9am")), "day 12-08 | Added, Dentist [Undo]", "before midnight: the calendar's tomorrow")
+        val late = Stretch(LocalTime.of(1, 0), LocalTime.of(9, 0))
+        eq(brief(at(4, 30, late).say("dentist tomorrow at 9am")), "day 12-07 | Added, Dentist, Today 09:00 [Undo]", "a late sleeper turns later: 04:30 is still their night")
+        eq(smallHours(START.withHour(2), Stretch(LocalTime.of(20, 0), LocalTime.of(23, 0))), false, "sleep that never crosses midnight has no small hours")
+        val s = at(1, 30)
+        eq(s.engine.dayModel(START.toLocalDate()).ending.label, "Tue", "the day page's foot names the next day by its weekday then")
+    }
+
     check("engine: example tables (input to reply)") {
         val bad = runExamples()
         if (bad.isNotEmpty()) throw AssertionError("\n        " + bad.joinToString("\n        "))
@@ -523,13 +540,18 @@ fun main() {
         eq(s.missed(START.withHour(11).withMinute(50)), emptyList<String>(), "already listed before")
         eq(s.engine.reconcile() === s.engine.reconcile(), true, "one plan per change or minute: asked twice, the same plan")
         val w = s.engine.reconcile().widget
-        eq(w.lead, "Nothing else today"); eq(w.after, emptyList<WidgetLine>()); eq(w.todo to w.warm, 2 to true, "what passed is counted, warm")
+        eq(w.lead, null, "nothing left: the rest of the day is free"); eq(w.after, emptyList<WidgetLine>()); eq(w.todo to w.warm, 2 to true, "what passed is counted, warm")
         s.say("gym today at 6pm"); s.say("read today at 9pm")
         val g = s.engine.reconcile().widget
-        eq(g.lead to g.after.map { it.text }, "18:00  Gym" to listOf("21:00  Read"), "each thing once: the next with its time, then what follows")
-        eq(s.engine.reconcile().wake.time.toString(), "18:00", "the widget is told to look again when its line would change")
-        s.now = START.withHour(18).withMinute(10)
-        eq(s.engine.reconcile().widget.lead to s.engine.reconcile().wake.time.toString(), "Gym until 18:30" to "18:30")
+        fun line(l: WidgetLine?) = l?.let { listOfNotNull(it.time, it.title, it.note).joinToString(" | ") }
+        eq(line(g.lead) to g.after.map { line(it) }, "18:00 | Gym" to listOf("21:00 | Read"), "each thing once: the next with its time, then what follows")
+        eq(s.engine.reconcile().wake.time.toString(), "17:01", "the widget is told to look again when its line would change: the hour before")
+        fun at(h: Int, m: Int) = run { s.now = START.withHour(h).withMinute(m); s.engine.reconcile().let { line(it.widget.lead) to it.wake.time.toString() } }
+        eq(at(17, 1), "18:00 | Gym | in 55 min" to "17:06", "a countdown in the last hour, in steps of five")
+        eq(at(17, 40), "18:00 | Gym | in 20 min" to "17:41")
+        eq(at(17, 41), "18:00 | Gym | in 15 min" to "17:46", "rounded down, so it is never late")
+        eq(at(17, 56), "18:00 | Gym | now" to "18:00", "its last minutes say now, until it starts")
+        eq(at(18, 10), "Gym | until 18:30" to "18:30", "on now: no start time, until its end")
         s.now = START.withHour(22)
         eq(s.engine.reconcile().wake, Moment.startOf(START.toLocalDate().plusDays(1)), "with nothing left, when the day turns")
     }
@@ -803,7 +825,7 @@ fun main() {
         fun blocks() = day().blocks.joinToString(" ") { "${it.title}:${it.state}" }
         eq(day().status, "Call mom in 1 h"); eq(s.engine.toDo().anytime.map { it.title }, listOf("Buy milk")); eq(s.engine.toDo().warm, false)
         s.now = START.withHour(9).withMinute(10)
-        eq(day().status, "Call mom, ends in 20 min"); eq(s.engine.reconcile().widget.lead, "Call mom until 09:30", "the widget's line needs no minute tick")
+        eq(day().status, "Call mom, ends in 20 min"); eq(s.engine.reconcile().widget.lead?.note, "until 09:30", "the widget's line needs no minute tick")
         eq(blocks(), "Call mom:RUNNING Dentist appointment:NEXT")
         eq(day().blocks.map { it.finishable }, listOf(true, false), "a task can be finished by holding it; an appointment just passes")
         eq(day().fromHour, 9, "today starts at the hour now is in")
@@ -837,7 +859,7 @@ fun main() {
         s.now = START.withHour(23).withMinute(30)
         eq(day().fromHour, 23); eq(day().ending.detail, "First: Flight at 05:30", "after bedtime: never only the night")
         s.now = START.plusDays(1).withHour(0).withMinute(30)
-        eq(day(tomorrow).ending.label, "Tomorrow", "after midnight it is the new day, and the next is tomorrow")
+        eq(day(tomorrow).ending.label, "Wed", "after midnight it is the new day; in the small hours its next is named by weekday, not \"tomorrow\"")
         eq(day(tomorrow).sleep, listOf(Band(0, 7 * 60), Band(23 * 60, Moment.DAY)))
         eq(DayModel.sleepOf(Stretch(LocalTime.of(1, 0), LocalTime.of(9, 0))), listOf(Band(60, 9 * 60)), "bedtime after midnight: one band")
         s.send(Input.Run("late", Configure(Setting.SLEEP, Stretch(LocalTime.of(1, 0), LocalTime.of(9, 0)))))

@@ -1,6 +1,7 @@
 package sched.engine
 
 import sched.parser.Correction
+import sched.parser.Shorthand
 import sched.parser.Command as Parsed
 import java.time.Duration
 import java.time.LocalDate
@@ -258,10 +259,24 @@ class Engine(
      * while another guess plainly names one of the person's open items, the one question "A new one, or move …?" instead of a
      * near-duplicate ("audi at 6pm" beside "Go to Aldi"). Never decided silently.
      */
-    private fun heard(input: Input.Text, c: Context): Reply {
+    private fun heard(said: Input.Text, c: Context): Reply {
+        val input = lived(said, c)
         val t = chosen(input, c)
         if (t == input.text && pending == null) misheard(input, c)?.let { return run(it, c) }
-        return text(t, c)
+        val reply = text(t, c)
+        // "Tomorrow" read across midnight is a guess about whether the person has slept: the result names its day, so a wrong
+        // guess shows at once and Undo is one tap.
+        val turned = input.text != said.text
+        return if (turned) reply.notice?.let { reply.copy(notice = it.copy(text = it.full)) } ?: reply else reply
+    }
+
+    /** In the small hours the person is still in the day before: "tomorrow" means the coming morning ([smallHours]). */
+    private fun lived(input: Input.Text, c: Context): Input.Text {
+        if (!smallHours(c.now, snapshot.settings.sleep)) return input
+        fun read(t: String) = Shorthand.smallHours(Shorthand.expand(t, yours))
+        val text = read(input.text)
+        if (text == Shorthand.expand(input.text, yours)) return input
+        return input.copy(text = text, alternatives = input.alternatives.map(::read))
     }
 
     private fun misheard(input: Input.Text, c: Context): Command? {

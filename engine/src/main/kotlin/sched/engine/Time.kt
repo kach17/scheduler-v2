@@ -63,3 +63,16 @@ fun gapOf(from: LocalTime, to: LocalTime): Int = Math.floorMod(to.toSecondOfDay(
 
 /** The next quarter hour from `t`. */
 fun nextQuarter(t: LocalTime): LocalTime = t.withSecond(0).withNano(0).plusMinutes((15 - t.minute % 15).toLong())
+
+/**
+ * The small hours: after midnight and before the middle of the person's [sleep] hours, when they are most likely still in the
+ * day before (DESIGN.md, Principles). "Tomorrow" said then means the coming morning. The middle, not waking: someone up at
+ * 06:00 may have slept already, someone up at 01:30 most likely has not. None when the sleep hours never cross midnight.
+ */
+fun smallHours(now: LocalDateTime, sleep: Stretch): Boolean {
+    val from = sleep.from.minuteOfDay
+    val length = (sleep.to.minuteOfDay - from + Moment.DAY) % Moment.DAY
+    if (length == 0) return false
+    val middle = (from + length / 2) % Moment.DAY
+    return middle < Moment.DAY / 2 && now.toLocalTime().minuteOfDay < middle
+}

@@ -26,13 +26,15 @@ class Stage(unmet: Set<Requirement> = emptySet(), capture: Boolean = false) {
     val engine = Engine(TableStore(MemoryTables()), { now }, object : Device {
         override fun has(r: Requirement) = r !in missing
     })
-    val screen by lazy { Screen(engine, platform, capture) }
+    /** The screen, following the engine as it does in front: every change and new minute reaches it. */
+    val screen by lazy { Screen(engine, platform, capture).also { it.watch() } }
     private var seq = 0
 
     fun add(vararg sentences: String) = sentences.forEach { engine.handle(Input.Text("seed${seq++}", it)) }
     /** A usual day: a call at nine, the dentist at eleven, the gym in the evening, two tasks without a time. */
     fun usualDay() = add("call mom at 9am", "dentist appointment at 11am", "gym at 6pm", "buy milk", "pay rent")
-    fun at(h: Int, m: Int) { now = MONDAY.atTime(LocalTime.of(h, m)) }
+    /** The clock moves, and the engine is told, as the app's ticker tells it each minute. */
+    fun at(h: Int, m: Int) { now = MONDAY.atTime(LocalTime.of(h, m)); engine.handle(Input.Tick("at$h:$m")) }
 }
 
 class FakePlatform : Platform {

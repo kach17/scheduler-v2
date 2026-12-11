@@ -94,6 +94,8 @@ object Words {
     const val KIND = "Kind"
     const val HEADS_UP = "Heads-up"
     const val NOTHING_ELSE = "Nothing else today"
+    /** The widget when nothing is left today, planned or not: one line for every case. */
+    const val FREE = "You're free!"
     const val TODO = "To do"
     const val EARLIER = "Earlier"
     const val ANYTIME = "Anytime"
@@ -194,7 +196,9 @@ object Words {
     fun endsIn(title: String, m: Int) = "$title, ends in ${minutes(m)}"
     fun startsSoon(title: String, m: Int) = "$title in ${minutes(m)}"
     fun freeUntil(t: LocalTime, c: Context) = "Free until ${time(t, c)}"
-    fun until(title: String, t: LocalTime, c: Context) = "$title until ${time(t, c)}"
+    fun untilTime(t: LocalTime, c: Context) = "until ${time(t, c)}"
+    /** How soon the next thing starts, on the widget: "in 20 min", then "now" in its last five minutes. */
+    fun soon(m: Int) = if (m <= 0) "now" else "in $m min"
     /** "23:00 – 07:00". */
     fun stretch(from: LocalTime, to: LocalTime, c: Context) = "${time(from, c)} – ${time(to, c)}"
     /** A lead time: "15 min before", "At the time". */
@@ -249,6 +253,9 @@ object Words {
 
     /** The day title: the date on today, the near word or the date on any other day. */
     fun dayTitle(d: LocalDate, c: Context): String = if (d == c.today) date(d) else day(d, c)
+
+    /** A day by its weekday alone ("Tue"): where "tomorrow" would be read two ways. */
+    fun weekday(d: LocalDate): String = d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
 
     fun day(d: LocalDate, c: Context): String {
         val diff = ChronoUnit.DAYS.between(c.today, d)

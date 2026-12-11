@@ -12,10 +12,13 @@
         <!-- The dock grows and folds itself (BLUEPRINT: containers); the phone's own window animation would move it twice. -->
         <item name="android:windowAnimationStyle">@null</item>
     </style>
+    <!-- A line after the widget's first thing: its time in bold, digits of one width, so every title starts in the same place. -->
     <style name="WidgetLine">
         <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:paddingTop">@dimen/space_xs</item>
+        <item name="android:layout_height">@dimen/widget_line</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">@dimen/space_m</item>
+        <item name="android:fontFeatureSettings">tnum</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
         <item name="android:textColor">@color/ink_main</item>

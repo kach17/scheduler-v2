@@ -122,7 +122,9 @@ data class DayModel(
             val wake = st.dayStart.minuteOfDay
             val opensAt = if (today) from * 60 else minOf(wake, blocks.minOfOrNull { it.start } ?: wake)
             val sleep = sleepOf(st.sleep).map { Band(maxOf(it.from, from * 60), it.to) }.filter { it.to > it.from }
-            val ending = Ending(Words.day(date.plusDays(1), c), first(s, c, date.plusDays(1)))
+            // In the small hours "tomorrow" would mean the coming morning to the person, so the next day is named by its weekday.
+            val after = date.plusDays(1)
+            val ending = Ending(if (today && smallHours(c.now, st.sleep)) Words.weekday(after) else Words.day(after, c), first(s, c, after))
             return DayModel(date, today, Words.dayTitle(date, c), status, from, opensAt, sleep, blocks, nowMinute, ending)
         }
     }

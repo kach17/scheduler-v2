@@ -52,6 +52,10 @@ flowchart LR
 - Every input reaches `Engine.handle` through `Writer`, on the engine's own thread, one at a time; the listeners (the phone
   brought in line, the runner) run there too, and a reply returns on the main thread. Reads come from a finished snapshot,
   so the screen never waits for a write: *one writer*.
+- What the screens show is worked out there too (`Reads`): after each change or new minute, each piece in use (a day, the
+  to-do list, a month) is made again on the engine's thread and handed to the main thread, which replaces only the pieces
+  that differ. The days beside the one in view are prepared ahead. The main thread draws; it computes a piece only the first
+  time it is asked for.
 - Only `Phone` asks what to change on the phone, and only after a change, a minute or a launcher's request: *one door to
   the phone*.
 - Only the runner speaks, posts or takes back notifications, sets alarms or draws the widget: *one runner*. Everything it

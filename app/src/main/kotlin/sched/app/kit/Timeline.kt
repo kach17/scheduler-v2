@@ -142,6 +142,7 @@ fun Block(
     look: Look, emphasis: Emphasis, glyph: Glyph?, title: String, time: String, progress: Float?, onClick: () -> Unit,
     onFinish: (() -> Unit)? = null, finishLabel: String? = null,
 ) {
+    countRebuild("block:$title")
     val next = emphasis == Emphasis.Next
     val measurer = rememberTextMeasurer()
     val quietStyle = Role.Quiet.style
@@ -160,29 +161,36 @@ fun Block(
             BoxWithConstraints(Modifier.padding(horizontal = Space.M, vertical = Space.S)) {
                 val w = constraints.maxWidth
                 val h = constraints.maxHeight
-                fun oneLine(text: String, style: androidx.compose.ui.text.TextStyle, width: Int) =
-                    !measurer.measure(text, style, maxLines = 1, softWrap = false, constraints = Constraints(maxWidth = width.coerceAtLeast(0))).didOverflowWidth
-                val (role, titleStyle) = sizes.firstOrNull { measurer.measure(title, it.second, maxLines = 1).size.height <= h } ?: sizes.last()
-                val titleLine = measurer.measure(title, titleStyle, maxLines = 1).size.height
-                val quietLine = measurer.measure(time, quietStyle, maxLines = 1).size.height
-                // Width: the mark only when the title still fits on one line beside it.
-                val mark = glyph != null && oneLine(title, titleStyle, w - iconPx)
-                val titleWidth = if (mark) w - iconPx else w
-                // Height: the title's second line comes before the detail line.
-                val wraps = !oneLine(title, titleStyle, titleWidth)
-                val titleLines = if (wraps && h >= titleLine * 2) 2 else 1
-                val roomForDetail = h >= titleLine * titleLines + gapPx + quietLine
-                // The time goes whole or not at all.
-                val detail = time.takeIf { roomForDetail && oneLine(it, quietStyle, w) }
+                // What fits is decided once for this title, time, size and text scale, and remembered: a block redrawn with the
+                // same content (a new minute, a page coming back) measures nothing.
+                val fit = remember(title, time, w, h, sizes, quietStyle, glyph != null, iconPx, gapPx) {
+                    fun oneLine(text: String, style: androidx.compose.ui.text.TextStyle, width: Int) =
+                        !measurer.measure(text, style, maxLines = 1, softWrap = false, constraints = Constraints(maxWidth = width.coerceAtLeast(0))).didOverflowWidth
+                    val (role, titleStyle) = sizes.firstOrNull { measurer.measure(title, it.second, maxLines = 1).size.height <= h } ?: sizes.last()
+                    val titleLine = measurer.measure(title, titleStyle, maxLines = 1).size.height
+                    val quietLine = measurer.measure(time, quietStyle, maxLines = 1).size.height
+                    // Width: the mark only when the title still fits on one line beside it.
+                    val mark = glyph != null && oneLine(title, titleStyle, w - iconPx)
+                    val titleWidth = if (mark) w - iconPx else w
+                    // Height: the title's second line comes before the detail line.
+                    val wraps = !oneLine(title, titleStyle, titleWidth)
+                    val titleLines = if (wraps && h >= titleLine * 2) 2 else 1
+                    val roomForDetail = h >= titleLine * titleLines + gapPx + quietLine
+                    // The time goes whole or not at all.
+                    Fit(role, titleLines, mark, time.takeIf { roomForDetail && oneLine(it, quietStyle, w) })
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                        if (mark && glyph != null) GlyphIcon(glyph, size = Measure.IconSmall)
-                        Txt(title, role, ink = Color.Unspecified, lines = titleLines)
+                        if (fit.mark && glyph != null) GlyphIcon(glyph, size = Measure.IconSmall)
+                        Txt(title, fit.role, ink = Color.Unspecified, lines = fit.lines)
                     }
-                    if (detail != null) Txt(detail, Role.Quiet, ink = Color.Unspecified, lines = 1)
+                    if (fit.detail != null) Txt(fit.detail, Role.Quiet, ink = Color.Unspecified, lines = 1)
                 }
             }
         }
     }
 }
 
+
+/** What a block shows, decided from its room: the title's size and lines, whether the mark fits, and the time if it fits whole. */
+private data class Fit(val role: Role, val lines: Int, val mark: Boolean, val detail: String?)
