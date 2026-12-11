@@ -53,6 +53,9 @@ if ! python3 tools/lambdas.py app/src; then
 fi
 echo "ok    trailing blocks reach a function parameter"
 
+# What a screen uses from the kit is imported: the local checks cannot compile Compose, so only CI would say.
+python3 tools/imports.py || exit 1
+
 # Two containers and one body: nothing else is drawn over the timeline (DESIGN.md, The system). No snackbars, floating
 # buttons, popups, menus or modal sheets; only the frame layers the containers; pickers are the kit's dialogs.
 if grep -rn "Snackbar\|ModalBottomSheet\|Popup(\|DropdownMenu\|FloatingActionButton\|zIndex(" app/src/main/kotlin --include=*.kt | grep -v "import \|kit/Frame.kt:"; then

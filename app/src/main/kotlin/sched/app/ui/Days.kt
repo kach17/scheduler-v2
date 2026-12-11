@@ -14,6 +14,7 @@ import sched.app.kit.Block
 import sched.app.kit.Emphasis
 import sched.app.kit.Glyph
 import sched.app.kit.Placed
+import sched.app.kit.glide
 import sched.app.kit.TimelineSurface
 import sched.app.kit.rememberGlide
 import sched.app.kit.growIn
