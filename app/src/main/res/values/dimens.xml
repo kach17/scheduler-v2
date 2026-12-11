@@ -12,11 +12,11 @@
     <dimen name="icon">24dp</dimen>
     <dimen name="icon_small">16dp</dimen>
     <dimen name="mic">56dp</dimen>
-    <dimen name="mic_large">72dp</dimen>  <!-- the dock's centred mic -->
-    <dimen name="hero">96dp</dimen>       <!-- the permission screen's shape -->
+    <dimen name="mic_large">80dp</dimen>  <!-- the dock's mic -->
+    <dimen name="toolbar">64dp</dimen>    <!-- the dock's toolbar beside it -->
+    <dimen name="hero">120dp</dimen>       <!-- the permission screen's shape -->
     <dimen name="button">40dp</dimen>     <!-- a button in a bar or a row -->
     <dimen name="button_large">56dp</dimen> <!-- a sheet's own buttons -->
-    <dimen name="outline">1dp</dimen>
     <dimen name="panel_max">420dp</dimen> <!-- the most a grown top bar takes; more scrolls inside it -->
     <dimen name="bar_text">220dp</dimen>  <!-- the typing field in the dock -->
     <dimen name="hour">90dp</dimen>       <!-- one hour of the timeline: 1.5 dp a minute -->

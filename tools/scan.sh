@@ -35,11 +35,17 @@ if grep -rln "AnimatedVisibility\|AnimatedContent" app/src/main/kotlin | grep -v
 fi
 echo "ok    one way to appear and swap"
 
-# Three shapes, by kind: every shape comes from Corners (kit/Theme.kt); only a group's tightened inner corners are built in Rows.kt.
-if grep -rn "MaterialTheme.shapes\|RoundedCornerShape(" app/src/main/kotlin | grep -v "kit/Theme.kt\|kit/Rows.kt"; then
+# Shapes by kind: every shape comes from Corners (kit/Theme.kt), a group's tightened inner corners too.
+if grep -rn "MaterialTheme.shapes\|RoundedCornerShape(" app/src/main/kotlin | grep -v "kit/Theme.kt"; then
     echo "FAIL  a shape chosen outside Corners"; exit 1
 fi
 echo "ok    shapes come from Corners"
+
+# No edges: surfaces are told apart by their fill (DESIGN.md, Tokens).
+if grep -rnE "BorderStroke|\.border\(|OutlinedTextField|OutlinedButton" app/src/main/kotlin; then
+    echo "FAIL  an edge drawn; tell surfaces apart by their fill"; exit 1
+fi
+echo "ok    no edges"
 
 # One haptic vocabulary: only the kit's rememberHaptics vibrates (BLUEPRINT: haptics).
 if grep -rln "performHapticFeedback" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Press.kt$"; then

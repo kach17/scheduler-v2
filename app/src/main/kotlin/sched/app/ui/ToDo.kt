@@ -19,7 +19,7 @@ import sched.engine.Words
 fun ToDoList(screen: Screen, m: ToDoModel) {
     if (m.count == 0) return Empty(Words.NOTHING_PLANNED)
     if (m.earlier.isNotEmpty()) Group(Words.EARLIER, m.earlier) { r, shape ->
-        StepRow(r.title, r.detail, r.step?.label, shape, { screen.openItem(r.occurrence) }, { r.step?.let { screen.run(it.command) } })
+        StepRow(r.title, r.detail, r.step?.label, shape, { screen.openItem(r.occurrence) }, { r.step?.let { screen.run(it.command) } }, stepTone = Tone.Plain)
     }
     // A pile gets one step: everything in Earlier to the same time tomorrow, with one Undo.
     m.all?.let { all -> ActionButton(all.label, { screen.run(all.command) }, Tone.Tonal, Modifier.fillMaxWidth()) }

@@ -7,6 +7,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Shape
 import sched.app.kit.ChoiceDialog
+import sched.app.kit.ChoiceRow
+import sched.app.kit.fitsInPlace
 import sched.app.kit.Chevron
 import sched.app.kit.DateDialog
 import sched.app.kit.DialogWords
@@ -24,7 +26,8 @@ val DIALOG_WORDS = DialogWords(done = Words.OK, next = Words.STEP_NEXT, back = W
 
 /**
  * Rows from the engine's one row model, for every screen (the form, settings, lists). A row shows its value and state; tapping
- * it opens what its [Picker] says (time steps, a short choice, a date), toggles, expands or acts at once. Whatever is picked
+ * it opens what its [Picker] says (time steps, a choice, a date), toggles, expands or acts at once; a short choice is made in
+ * place. Whatever is picked
  * goes back through the row, and its [Effect] to `onEffect`: one way in and one way out for every row there is.
  * `leading` draws one extra first row in the group (the form's title field); the row keyed [busy] shows it is waiting.
  */
@@ -41,6 +44,9 @@ fun Rows(
         if (row == null) leading?.invoke(shape)
         else when (val p = row.picker) {
             is Picker.Switch -> SwitchRow(row.label, row.detail, p.on, shape) { on -> picked(row, Picked.Switch(on)) }
+            // A short choice is made in place; a longer one opens its dialog.
+            is Picker.Choice -> if (fitsInPlace(p.options)) ChoiceRow(row.label, p.options, p.selected, shape) { i -> picked(row, Picked.Choice(i)) }
+                else ValueRow(row.label, row.value, shape, { open = row }, row.detail, row.look)
             is Picker.Expand -> ValueRow(row.label, row.value, shape, { picked(row, Picked.Press) }, row.detail, row.look, if (p.open) Chevron.Up else Chevron.Down)
             Picker.Action -> ValueRow(row.label, row.value, shape, { picked(row, Picked.Press) }, row.detail, row.look, Chevron.Forward.takeIf { row.value == null }, busy = row.key == busy)
             else -> ValueRow(row.label, row.value, shape, { open = row }, row.detail, row.look)

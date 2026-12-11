@@ -38,6 +38,8 @@ class Accessibility(private val state: String) {
                 n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
             val box = n.touchBoundsInRoot
             when {
+                // Off the screen (a block further down the day, a neighbouring page): nothing a finger can reach now.
+                box.width <= 0f || box.height <= 0f -> null
                 said.isEmpty() -> "unlabelled at $box"
                 box.width < least || box.height < least -> "smaller than $TOUCH_DP dp: ${said.first()} ($box)"
                 else -> null

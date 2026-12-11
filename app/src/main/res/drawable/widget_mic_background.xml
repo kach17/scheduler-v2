@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The mic on the widget: round and filled in the accent, as in the app (anything you press is round). -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+<!-- The mic on the widget: filled in the accent, a rounded square as in the app's dock. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <solid android:color="@color/ink_accent" />
+    <corners android:radius="@dimen/radius_content" />
 </shape>

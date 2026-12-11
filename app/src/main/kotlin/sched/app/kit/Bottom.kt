@@ -3,6 +3,8 @@
 package sched.app.kit
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -56,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -63,6 +67,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -82,6 +87,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -108,43 +114,56 @@ data class DockMessage(
 )
 
 /**
- * The dock at rest or listening: the mic, large and centred (the main action, in reach of either hand), the keyboard beside
- * it, and one centred line above them. Who speaks on the line, in order: the words being heard (the latest stay in view); the
- * app's message with its one timed button (the button goes when its fill has drained); the hold label until the first add. The keyboard gives way
- * while the dock listens, and the mic stays exactly centred. [standalone]: on the capture screen it is its own surface, the
- * dock's overlay tone with a shadow, square against the bottom edge.
+ * The dock at rest or listening (SCREENS.md, Dock): Material's floating toolbar with the keyboard, the mic beside it as its main
+ * button, and above them the one line: the words being heard (the latest stay in view), or the app's message in its card with
+ * its one timed button. While it listens the toolbar folds into the mic, and the foot of the day fades behind the words so they
+ * read. [standalone]: on the capture screen it is a container of its own over the (dimmed) home screen.
  */
 @Composable
 fun Dock(
-    heard: String?, message: DockMessage?, hint: String?,
+    heard: String?, message: DockMessage?,
     typeLabel: String, onType: () -> Unit, mic: (@Composable () -> Unit)?, standalone: Boolean = false,
-) = Surface(
-    // On the capture screen the dock is a container of its own; in the app it is the frame's foot.
-    Modifier.fillMaxWidth().then(if (standalone) Modifier.container(Edge.BOTTOM, null) else Modifier), shape = Corners.sheet,
-    color = if (standalone) Ink.overlay else Color.Transparent,
-    shadowElevation = if (standalone) Measure.Lift else 0.dp,
-) { Column(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.S), horizontalAlignment = Alignment.CenterHorizontally) {
-    val says = when { heard != null -> 0; message != null -> 1; hint != null -> 2; else -> 3 }
-    Swap(says) { who ->
-        Box(Modifier.heightIn(min = Measure.Touch), contentAlignment = Alignment.Center) {
+) {
+    val ground = Ink.ground
+    val veil by animateFloatAsState(if (heard != null) 1f else 0f, Motion.effects(), label = "veil")
+    Column(
+        Modifier.fillMaxWidth().then(if (standalone) Modifier.container(Edge.BOTTOM, null) else Modifier)
+            .drawBehind { if (veil > 0f && !standalone) drawRect(Brush.verticalGradient(listOf(Color.Transparent, ground, ground)), alpha = veil) }
+            .padding(start = Space.L, end = Space.L, top = Space.Xl, bottom = Space.L),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.L),
+    ) {
+        val says = when { heard != null -> 0; message != null -> 1; else -> 2 }
+        Swap(says) { who ->
             when (who) {
-                0 -> Txt(heard.orEmpty(), Role.Body, latest = true)
+                // Over the home screen there is no day to fade, so the words sit on a card of their own.
+                0 -> if (standalone) Surface(shape = Corners.content, color = Ink.overlay, shadowElevation = Measure.Lift) {
+                    Txt(heard.orEmpty(), Role.Said, Modifier.padding(horizontal = Space.L, vertical = Space.M), align = TextAlign.Center, latest = true)
+                } else Txt(heard.orEmpty(), Role.Said, Modifier.padding(horizontal = Space.L), align = TextAlign.Center, latest = true)
                 1 -> if (message != null) MessageLine(message)
-                2 -> if (hint != null) Txt(hint, Role.Label, lines = 1)
                 else -> {}
             }
         }
+        // No mic: a message that needs nothing more (the capture screen's result), so there is nothing to press.
+        Appear(mic != null) { VoiceControls(typeLabel, onType, listening = heard != null) { mic?.invoke() } }
     }
-    // No mic: a message that needs nothing more (the capture screen's result), so there is nothing to press.
-    Appear(mic != null) {
-        Row(Modifier.padding(top = Space.Xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.L)) {
-            // Equal room on both sides, so the mic is centred whether or not the keyboard shows.
-            Box(Modifier.size(Measure.Touch), contentAlignment = Alignment.Center) { Appear(heard == null) { GlyphButton(typeLabel, Glyph.KEYBOARD, onType) } }
-            mic?.invoke()
-            Box(Modifier.size(Measure.Touch))
+}
+
+/**
+ * The two ways to speak, together wherever speaking is next (the dock, a question): the floating toolbar with the keyboard, and
+ * the mic as its main button. While [listening] the toolbar folds into the mic.
+ */
+@Composable
+fun VoiceControls(typeLabel: String, onType: () -> Unit, listening: Boolean, mic: @Composable () -> Unit) =
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+        Appear(!listening, sideways = true) {
+            Surface(shape = Corners.press, color = Ink.group, shadowElevation = Measure.Lift) {
+                Row(Modifier.height(Measure.Toolbar).padding(horizontal = Space.S), verticalAlignment = Alignment.CenterVertically) {
+                    GlyphButton(typeLabel, Glyph.KEYBOARD, onType)
+                }
+            }
         }
+        mic()
     }
-} }
 
 /**
  * The capture screen's frame: the home screen shows through, the dock (or what it grows into) sits at the bottom edge, and a
@@ -165,14 +184,14 @@ fun CaptureFrame(open: Boolean, onOutside: () -> Unit, onClosed: () -> Unit, con
  * as one thing that came and will go. The dock, the capture screen and settings say it the same way.
  */
 @Composable
-private fun MessageLine(message: DockMessage) = Surface(Modifier.fillMaxWidth(), shape = Corners.content, color = Ink.block) {
+private fun MessageLine(message: DockMessage) = Surface(shape = Corners.content, color = Ink.tonal, contentColor = Ink.onTonal, shadowElevation = Measure.Lift) {
     // Its life is its button's fill: one clock for both, running only while it is drawn.
     val left = rememberDrain(message.millis, message.key, message.running, message.onGone)
     Row(
         Modifier.heightIn(min = Measure.Touch).padding(start = Space.M, end = if (message.button != null) Space.Xs else Space.M, top = Space.Xs, bottom = Space.Xs),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S),
     ) {
-        Txt(message.text, Role.Body, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, lines = 2, strong = message.strong)
+        Txt(message.text, Role.Body, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite }, ink = Color.Unspecified, lines = 2, strong = message.strong)
         if (message.button != null) TimedButton(message.button, left, message.onButton)
     }
 }
@@ -205,13 +224,13 @@ fun MessageBar(message: DockMessage?) =
         }
     }
 
-/** The round bar, in the overlay tone with its shadow; it grows with its words at any text size, the mic at its end. */
+/** The round bar, in the toolbar's tone with its shadow; it grows with its words at any text size, the mic at its end. */
 @Composable
 private fun Bar(end: @Composable () -> Unit, content: @Composable RowScope.() -> Unit) =
     // Only as wide as what it holds, centred, with the mic at its end, even inside a container that spans the screen.
-    Surface(Modifier.fillMaxWidth().wrapContentWidth().padding(horizontal = Space.L, vertical = Space.S), shape = Corners.press, color = Ink.overlay, shadowElevation = Measure.Lift) {
+    Surface(Modifier.fillMaxWidth().wrapContentWidth().padding(horizontal = Space.L, vertical = Space.S), shape = Corners.press, color = Ink.group, shadowElevation = Measure.Lift) {
         Row(
-            Modifier.heightIn(min = Measure.Mic + Space.S * 2).padding(Space.S),
+            Modifier.heightIn(min = Measure.Toolbar).padding(Space.S),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Xs),
         ) {
             content()
@@ -224,7 +243,7 @@ private fun Bar(end: @Composable () -> Unit, content: @Composable RowScope.() ->
  * time is drawn the same way as every other progress.
  */
 @Composable
-fun TimedButton(label: String, left: () -> Float, onClick: () -> Unit) = ActionButton(label, onClick, Tone.Tonal, fill = left)
+fun TimedButton(label: String, left: () -> Float, onClick: () -> Unit) = ActionButton(label, onClick, Tone.Plain, fill = left)
 
 /**
  * The dock grown into a sheet: one task at a time (a question, an answer, the form), square against the bottom edge, the
@@ -273,8 +292,9 @@ private const val HOLD_MS = 350L
 
 /**
  * The mic. Hold and tap both work (decision 3): a press starts listening at once; releasing after a hold sends, a tap keeps
- * listening until silence or the next tap. It shows the five beats in itself: pressed, it morphs and gives the start haptic;
- * listening, its shape follows the voice [level]; sliding away, it turns to cancel before the finger lifts; after release, the
+ * listening until silence or the next tap. At rest it is a rounded square in the accent, with [label] beside its icon until the
+ * first add ([extended]). It shows the five beats in itself, staying in the accent throughout: pressed, it morphs and gives the
+ * start haptic; listening, it turns into the cookie and its shape follows the voice [level]; sliding away, it turns to cancel before the finger lifts; after release, the
  * loading indicator sits inside it; refused (or unavailable, when it is also faded), it shakes whenever [refused] changes.
  * A screen reader's activation is a tap. Listening by itself for an answer ([window]), it gives the start haptic as a press
  * does, and a ring around it drains over the time left; empty, it stops.
@@ -283,7 +303,7 @@ private const val HOLD_MS = 350L
 fun MicButton(
     label: String, cancelLabel: String, state: MicState, level: () -> Float, look: Look, refused: Int,
     onPress: () -> Unit, onHoldEnd: () -> Unit, onTap: () -> Unit, onSlideAway: () -> Unit, large: Boolean = false,
-    window: AnswerWindow? = null, onWindowEnd: (AnswerWindow) -> Unit = {},
+    window: AnswerWindow? = null, onWindowEnd: (AnswerWindow) -> Unit = {}, extended: Boolean = false,
 ) {
     val size = if (large) Measure.MicLarge else Measure.Mic
     val haptic = rememberHaptics()
@@ -294,8 +314,9 @@ fun MicButton(
     val windowEnd by rememberUpdatedState(onWindowEnd)
     val reach = with(LocalDensity.current) { size.toPx() * 1.5f }
     var away by remember { mutableStateOf(false) }
-    // Round at rest; while listening it moves toward the cookie shape with the voice, so you can see it hears you.
-    val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
+    // A rounded square at rest; while listening it moves toward the cookie shape with the voice, so you can see it hears you.
+    val morph = remember { Morph(MaterialShapes.Square, MaterialShapes.Cookie9Sided) }
+    val rest = Corners.mic
     // The voice level changes many times a second: it is followed here and drawn, never composed.
     val amount = remember { Animatable(0f) }
     val follow = Motion.fastSpatial<Float>()
@@ -305,9 +326,11 @@ fun MicButton(
         else amount.animateTo(0f, follow)
     }
     val container by animateColorAsState(
-        when { away -> Ink.block; state == MicState.Idle -> Ink.accent; else -> Ink.accentSoft }, Motion.effects(), label = "micColor",
+        if (away) Ink.group else Ink.accent, Motion.effects(), label = "micColor",
     )
-    val ink = when { away -> Ink.main; state == MicState.Idle -> Ink.onAccent; else -> Ink.onAccentSoft }
+    val ink = if (away) Ink.main else Ink.onAccent
+    // The label shows only at rest: pressed, the mic folds to its square and listens.
+    val wide = extended && state == MicState.Idle && !away
     // The time to answer in: real time, so it keeps its pace with the phone's animations off.
     val left = remember { Animatable(0f) }
     LaunchedEffect(window) {
@@ -321,7 +344,8 @@ fun MicButton(
     LaunchedEffect(state) { slow = false; if (state == MicState.Busy) { delay(BUSY_AFTER_MS); slow = true } }
     // Room for the answer ring is kept around the mic at all times, so it never covers what is beside it or moves the layout.
     Box(Modifier.padding(RING_GAP + RING_WIDTH), contentAlignment = Alignment.Center) { Box(
-        Modifier.marksOrigin().size(size).shake(refused)
+        Modifier.marksOrigin().shake(refused).animateContentSize(Motion.spatial())
+            .then(if (wide) Modifier.height(size).widthIn(min = size) else Modifier.size(size))
             .drawWithContent {
                 drawContent()
                 val f = left.value
@@ -331,7 +355,7 @@ fun MicButton(
                     drawArc(ringInk, -90f, 360f * f, false, topLeft = center - Offset(r, r), size = Size(r * 2, r * 2), style = Stroke(w, cap = StrokeCap.Round))
                 }
             }
-            .fade { look.fade }.clipTo { MorphShape(morph, amount.value) }.background(container)
+            .fade { look.fade }.clipTo { if (wide) rest else MorphShape(morph, amount.value) }.background(container)
             .semantics { contentDescription = if (away) cancelLabel else label; role = SemanticsRole.Button; onClick(null) { press(); tap(); true } }
             // Gesture: MIC
             .pointerInput(Unit) {
@@ -360,6 +384,10 @@ fun MicButton(
         when {
             away -> GlyphIcon(Glyph.CLOSE, ink)
             state == MicState.Busy && slow -> Busy(ink)
+            wide -> Row(Modifier.padding(horizontal = Space.Xl), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.M)) {
+                GlyphIcon(Glyph.MIC, ink)
+                Txt(label, Role.Action, ink = ink, lines = 1)
+            }
             else -> GlyphIcon(Glyph.MIC, ink)
         }
     } }

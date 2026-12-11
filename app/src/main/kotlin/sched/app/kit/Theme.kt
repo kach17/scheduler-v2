@@ -45,36 +45,45 @@ fun SchedTheme(dark: Boolean, dynamic: Boolean = true, content: @Composable () -
 }
 
 /**
- * Every colour, by what it means (DESIGN.md, Tokens). The accent marks only the now-line, the next thing, what is selected and
- * the one primary button. The widget's res/values/colors.xml carries the same roles.
+ * Every colour, by what it means (DESIGN.md, Tokens). Surfaces are told apart by their fill, never by an edge. The accent marks
+ * only the now-line, the next thing, what is selected and the one primary button. The widget's res/values/colors.xml carries the
+ * same roles.
  */
 object Ink {
     val ground: Color @Composable get() = MaterialTheme.colorScheme.surface
-    val group: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainer
-    val block: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerHigh
+    /** A container grown open (the top bar into a panel, the dock into a sheet): one tone, with a shadow. */
+    val overlay: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerLow
+    /** Sleep hours: a quiet band behind the night. */
+    val band: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainer
+    /** Blocks, rows, the dock's toolbar. */
+    val group: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerHigh
+    /** A choice not taken (answers, the theme), and the to-do count at rest. */
+    val option: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerHighest
     val accent: Color @Composable get() = MaterialTheme.colorScheme.primary
     val onAccent: Color @Composable get() = MaterialTheme.colorScheme.onPrimary
+    /** The next thing, what is allowed, the widget's lead line. */
     val accentSoft: Color @Composable get() = MaterialTheme.colorScheme.primaryContainer
     val onAccentSoft: Color @Composable get() = MaterialTheme.colorScheme.onPrimaryContainer
+    /** A message, a block's time gone, Cancel and Today: there, but never the focus. */
+    val tonal: Color @Composable get() = MaterialTheme.colorScheme.secondaryContainer
+    val onTonal: Color @Composable get() = MaterialTheme.colorScheme.onSecondaryContainer
     val warm: Color @Composable get() = MaterialTheme.colorScheme.tertiaryContainer
     val onWarm: Color @Composable get() = MaterialTheme.colorScheme.onTertiaryContainer
     val remove: Color @Composable get() = MaterialTheme.colorScheme.error
     val main: Color @Composable get() = MaterialTheme.colorScheme.onSurface
     val quiet: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
-    /** The edge of a quiet (outlined) button. */
-    val outline: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
-    /** A container grown open (the top bar into a panel, the dock into a sheet) and the dock's bar: one tone, with a shadow. */
-    val overlay: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerLow
 }
 
 /**
- * The three shapes (DESIGN.md, Tokens), chosen by what a thing is, never by its state.
+ * The shapes (DESIGN.md, Tokens), chosen by what a thing is, never by its state.
  */
 object Corners {
-    /** Anything you press: buttons, the mic, the dock's bar, days. Fully round. */
+    /** Anything you press: buttons, the dock's toolbar, days. Fully round. */
     val press: Shape = CircleShape
-    /** Anything that holds content: blocks, row groups, fields. One radius. */
+    /** Anything that holds content: blocks, row groups, fields, a message. One radius. */
     val content: CornerBasedShape @Composable get() = MaterialTheme.shapes.large
+    /** The mic, at rest: the largest thing you press, a rounded square that turns into the cookie as it listens. */
+    val mic: Shape @Composable get() = MaterialTheme.shapes.extraLarge
     /** The dock grown into a sheet: large top corners, square against the bottom edge. */
     val sheet: Shape @Composable get() = MaterialTheme.shapes.extraLarge.copy(bottomStart = CornerSize(0), bottomEnd = CornerSize(0))
     /** The top bar, grown or not: large bottom corners, square against the top edge. */
@@ -82,18 +91,29 @@ object Corners {
     /** The press reaction: a held thing tightens to this, whatever its shape. */
     val pressed: Shape @Composable get() = MaterialTheme.shapes.medium
 
+    /** A row in a group ([index] of [count]): round at the group's ends, tight where it meets its neighbours. */
+    @Composable
+    fun row(index: Int, count: Int): Shape = grouped(index, count, content.topStart, MaterialTheme.shapes.extraSmall.topStart, across = false)
+
     /**
      * A button's shape, as it is pressed: fully round at rest, morphing toward the pressed corners while held; in a connected
-     * group ([index] of [count]) round at the group's ends and tight where it meets its neighbours.
+     * group ([index] of [count]) round at the group's ends and tight where it meets its neighbours, as rows are.
      */
     @Composable
     fun button(pressed: Boolean, index: Int = 0, count: Int = 1): Shape {
         val outer by animateIntAsState(if (pressed) PRESSED_PERCENT else ROUND_PERCENT, Motion.fastSpatial(), label = "corner")
-        fun corner(end: Boolean) = CornerSize(if (end) outer else minOf(INNER_PERCENT, outer))
-        return RoundedCornerShape(
-            topStart = corner(index == 0), bottomStart = corner(index == 0),
-            topEnd = corner(index == count - 1), bottomEnd = corner(index == count - 1),
-        )
+        return grouped(index, count, CornerSize(outer), CornerSize(minOf(INNER_PERCENT, outer)))
+    }
+
+    /**
+     * The one rule for anything in a group, rows and buttons alike: its outer corners [outer], the shared ones [inner]. Buttons
+     * sit [across] a row; rows stack down a column.
+     */
+    private fun grouped(index: Int, count: Int, outer: CornerSize, inner: CornerSize, across: Boolean = true): Shape {
+        val first = if (index == 0) outer else inner
+        val last = if (index == count - 1) outer else inner
+        return if (across) RoundedCornerShape(topStart = first, bottomStart = first, topEnd = last, bottomEnd = last)
+        else RoundedCornerShape(topStart = first, topEnd = first, bottomStart = last, bottomEnd = last)
     }
 
     private const val ROUND_PERCENT = 50
@@ -118,8 +138,10 @@ object Measure {
     val Icon: Dp @Composable get() = dimensionResource(R.dimen.icon)
     val IconSmall: Dp @Composable get() = dimensionResource(R.dimen.icon_small)
     val Mic: Dp @Composable get() = dimensionResource(R.dimen.mic)
-    /** The dock's mic, centred: the main action, and the largest thing you press. */
+    /** The dock's mic: the main action, and the largest thing you press. */
     val MicLarge: Dp @Composable get() = dimensionResource(R.dimen.mic_large)
+    /** The dock's toolbar beside the mic. */
+    val Toolbar: Dp @Composable get() = dimensionResource(R.dimen.toolbar)
     /** The permission screen's hero shape. */
     val Hero: Dp @Composable get() = dimensionResource(R.dimen.hero)
     val BarText: Dp @Composable get() = dimensionResource(R.dimen.bar_text)
@@ -135,10 +157,7 @@ object Measure {
     /** A button in a bar or a row; a sheet's own buttons are large. */
     val Button: Dp @Composable get() = dimensionResource(R.dimen.button)
     val ButtonLarge: Dp @Composable get() = dimensionResource(R.dimen.button_large)
-    val Outline: Dp @Composable get() = dimensionResource(R.dimen.outline)
 }
 
-/** How far a stepped-back thing (past, done) fades. */
-const val FADED = 0.5f
-/** How far the timeline dims while something else has the focus. */
-const val DIMMED = 0.38f
+/** Stepped back (past, done, unavailable, the day while something else has the focus): one fade. */
+const val FADED = 0.38f

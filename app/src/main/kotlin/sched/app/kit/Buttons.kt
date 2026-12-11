@@ -4,7 +4,6 @@ package sched.app.kit
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,8 +29,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 
-/** How strongly a button speaks. One Main per sheet; Remove takes something away and is never the primary. */
-enum class Tone { Main, Tonal, Soft, Warm, Quiet, Plain, Remove }
+/**
+ * How strongly a button speaks (DESIGN.md, The button). One Main per place; Tonal is there but never the focus (Cancel, Today,
+ * a step); Option is a choice not taken; Warm needs you; Plain is words in the accent; Remove takes something away and is never
+ * the primary. No button has an edge.
+ */
+enum class Tone { Main, Tonal, Option, Warm, Plain, Remove }
 
 /** Two sizes: Regular in bars and rows, Large for a sheet's own buttons. */
 enum class Heft { Regular, Large }
@@ -45,7 +48,7 @@ enum class Heft { Regular, Large }
  */
 @Composable
 fun ActionButton(
-    label: String, onClick: () -> Unit, tone: Tone = Tone.Quiet, modifier: Modifier = Modifier,
+    label: String, onClick: () -> Unit, tone: Tone = Tone.Plain, modifier: Modifier = Modifier,
     heft: Heft = Heft.Regular, glyph: Glyph? = null, busy: Boolean = false, fill: (() -> Float)? = null, refused: Int = 0,
     spoken: String? = null, index: Int = 0, count: Int = 1, press: Press = rememberPress(),
 ) {
@@ -59,7 +62,6 @@ fun ActionButton(
         modifier = modifier.marksOrigin().heightIn(min = if (heft == Heft.Large) Measure.ButtonLarge else Measure.Button).shake(refused)
             .then(if (spoken != null) Modifier.semantics { contentDescription = spoken } else Modifier),
         shape = Corners.button(press.pressed, index, count), color = container, contentColor = ink,
-        border = if (tone == Tone.Quiet) BorderStroke(Measure.Outline, Ink.outline) else null,
         interactionSource = press.source,
     ) {
         Box(
@@ -86,24 +88,24 @@ fun ActionButton(
 @Composable
 private fun Tone.container(): Color = when (this) {
     Tone.Main -> Ink.accent
-    Tone.Tonal -> Ink.accentSoft
-    Tone.Soft -> Ink.block
+    Tone.Tonal -> Ink.tonal
+    Tone.Option -> Ink.option
     Tone.Warm -> Ink.warm
-    Tone.Quiet, Tone.Plain, Tone.Remove -> Color.Transparent
+    Tone.Plain, Tone.Remove -> Color.Transparent
 }
 
 @Composable
 private fun Tone.ink(): Color = when (this) {
     Tone.Main -> Ink.onAccent
-    Tone.Tonal -> Ink.onAccentSoft
-    Tone.Soft -> Ink.main
+    Tone.Tonal -> Ink.onTonal
+    Tone.Option -> Ink.main
     Tone.Warm -> Ink.onWarm
-    Tone.Quiet, Tone.Plain -> Ink.accent
+    Tone.Plain -> Ink.accent
     Tone.Remove -> Ink.remove
 }
 
-/** One button of a [ButtonRow]: what it says, what it does, how strongly, and whether it is busy. */
-data class Act(val label: String, val onClick: () -> Unit, val tone: Tone, val busy: Boolean = false)
+/** One button of a [ButtonRow]: what it says, what it does, how strongly, whether it is busy, and its icon if any. */
+data class Act(val label: String, val onClick: () -> Unit, val tone: Tone, val busy: Boolean = false, val glyph: Glyph? = null)
 
 /**
  * Buttons that share a row, each taking its share of the width: the pressed one widens and its neighbours make room, with the
@@ -116,7 +118,7 @@ fun ButtonRow(acts: List<Act>, connected: Boolean = false, heft: Heft = Heft.Lar
             val press = rememberPress()
             val share by animateFloatAsState(if (press.pressed) PRESSED_SHARE else 1f, Motion.fastSpatial(), label = "share")
             ActionButton(
-                a.label, a.onClick, a.tone, Modifier.weight(share), heft, busy = a.busy, press = press,
+                a.label, a.onClick, a.tone, Modifier.weight(share), heft, glyph = a.glyph, busy = a.busy, press = press,
                 index = if (connected) i else 0, count = if (connected) acts.size else 1,
             )
         }
@@ -133,7 +135,7 @@ fun Actions(
 ) = ButtonRow(
     listOfNotNull(
         remove?.let { Act(it, onRemove, Tone.Remove) },
-        cancel?.let { Act(it, onCancel, Tone.Soft) },
+        cancel?.let { Act(it, onCancel, Tone.Tonal) },
         Act(primary, onPrimary, Tone.Main, busy),
     ),
     modifier = Modifier.padding(top = Space.S),
@@ -142,7 +144,7 @@ fun Actions(
 /** Up to three answers to a question, as one connected group, the first the primary. */
 @Composable
 fun Answers(options: List<String>, onPick: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val acts = options.take(3).mapIndexed { i, label -> Act(label, { onPick(i) }, if (i == 0) Tone.Main else Tone.Tonal) }
+    val acts = options.take(3).mapIndexed { i, label -> Act(label, { onPick(i) }, if (i == 0) Tone.Main else Tone.Option) }
     // Side by side while every answer fits whole; otherwise one under another, full width. An answer is never cut short.
     val style = Role.Action.style
     val measurer = rememberTextMeasurer()
@@ -166,7 +168,7 @@ fun Answers(options: List<String>, onPick: (Int) -> Unit) = BoxWithConstraints(M
 fun GlyphButton(label: String, glyph: Glyph, onClick: () -> Unit, modifier: Modifier = Modifier, filled: Boolean = false) {
     val haptic = rememberHaptics()
     val press = rememberPress()
-    val disc by animateColorAsState(if (filled) Ink.accent else if (press.pressed) Ink.block else Color.Transparent, Motion.effects(), label = "iconDisc")
+    val disc by animateColorAsState(if (filled) Ink.accent else if (press.pressed) Ink.group else Color.Transparent, Motion.effects(), label = "iconDisc")
     Surface(
         onClick = { haptic(if (filled) Haptic.Commit else Haptic.Tick); onClick() },
         modifier = modifier.marksOrigin().size(if (filled) Measure.Mic else Measure.Touch).semantics { contentDescription = label },

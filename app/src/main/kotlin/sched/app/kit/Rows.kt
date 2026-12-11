@@ -8,10 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -30,19 +27,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import sched.engine.Look
 
-/** Where a row sits in its group: its outer corners are round, the ones it shares with a neighbour are tight. */
-@Composable
-fun groupShape(index: Int, count: Int): Shape {
-    val big = Corners.content
-    val small = MaterialTheme.shapes.extraSmall
-    return RoundedCornerShape(
-        topStart = if (index == 0) big.topStart else small.topStart,
-        topEnd = if (index == 0) big.topEnd else small.topEnd,
-        bottomStart = if (index == count - 1) big.bottomStart else small.bottomStart,
-        bottomEnd = if (index == count - 1) big.bottomEnd else small.bottomEnd,
-    )
-}
-
 /**
  * Rows that belong together, in one container colour with small gaps and corners by position, under an optional quiet label.
  * Each item draws one row in the shape it is given.
@@ -52,13 +36,12 @@ fun <T> Group(label: String?, items: List<T>, modifier: Modifier = Modifier, row
     // A row that goes (a setup row once granted) folds away instead of vanishing.
     Column(modifier.fillMaxWidth().animateContentSize(Motion.spatial()), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
         if (label != null) Txt(label, Role.Label, Modifier.padding(start = Space.L, top = Space.L, bottom = Space.Xs), heading = true)
-        items.forEachIndexed { i, item -> Box(Modifier.fillMaxWidth().staggerIn(i)) { row(item, groupShape(i, items.size)) } }
+        items.forEachIndexed { i, item -> Box(Modifier.fillMaxWidth().staggerIn(i)) { row(item, Corners.row(i, items.size)) } }
     }
 
 /**
- * One row: its label (and a quiet line under it), and on the right what it holds now, or a chevron when it opens something.
- * Its state is a [Look]: changed shows the value in the accent, needs-you is warm. Busy shows in the value's place while the
- * phone answers.
+ * One row: its label, what it holds now under it (or a quiet line), and a chevron at the end when it opens something. Its state
+ * is a [Look]: changed shows the value in the accent, needs-you is warm. Busy shows at the end while the phone answers.
  */
 @Composable
 fun ValueRow(
@@ -67,30 +50,49 @@ fun ValueRow(
 ) = Tap(onClick, Modifier.fillMaxWidth(), look, shape = shape) {
     RowLayout(
         label, detail, if (look == Look.NEEDS_YOU) Ink.onWarm else Ink.quiet,
-        held = when {
-            busy -> { _ -> Busy(look.valueInk()) }
-            value != null -> { stacked -> Txt(value, Role.Body, ink = look.valueInk(), lines = if (stacked) Int.MAX_VALUE else 1) }
-            else -> null
-        },
+        value = if (value != null) ({ Txt(value, Role.Quiet, ink = look.valueInk()) }) else null,
+        held = if (busy) ({ _ -> Busy(look.valueInk()) }) else null,
         end = if (chevron != null && !busy) ({ ChevronIcon(chevron) }) else null,
     )
 }
 
 /**
+ * A short choice made in place (the theme): its label, and the choices under it as one connected group, the one chosen filled
+ * with a tick. Longer choices open a dialog instead ([fitsInPlace]).
+ */
+@Composable
+fun ChoiceRow(label: String, options: List<String>, selected: Int, shape: Shape, onPick: (Int) -> Unit) =
+    Surface(Modifier.fillMaxWidth(), shape = shape, color = Ink.group) {
+        Column(Modifier.padding(start = Space.L, end = Space.M, top = Space.M, bottom = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            Txt(label, Role.Body, ink = Color.Unspecified, heading = true)
+            ButtonRow(
+                options.mapIndexed { i, o -> Act(o, { onPick(i) }, if (i == selected) Tone.Main else Tone.Option, glyph = Glyph.CHECK.takeIf { i == selected }) },
+                connected = true, heft = Heft.Regular,
+            )
+        }
+    }
+
+/** A choice short enough to be made in place: up to three choices of one or two words. */
+fun fitsInPlace(options: List<String>): Boolean = options.size in 2..IN_PLACE_MAX && options.all { it.length <= IN_PLACE_LETTERS }
+
+private const val IN_PLACE_MAX = 3
+private const val IN_PLACE_LETTERS = 10
+
+/**
  * A row with one step that settles it (a to-do row, a permission): its icon if any, its title and quiet line (a tap opens
- * it), and the step as a tonal button at the end. The step is busy in itself while it works; once done the row turns soft
+ * it), and the step as a button at the end (tonal, or plain words for a to-do row). The step is busy in itself while it works; once done the row turns soft
  * accent and a tick takes the step's place.
  */
 @Composable
 fun StepRow(
     label: String, detail: String?, step: String?, shape: Shape, onClick: () -> Unit, onStep: () -> Unit,
-    glyph: Glyph? = null, busy: Boolean = false, done: Boolean = false,
+    glyph: Glyph? = null, busy: Boolean = false, done: Boolean = false, stepTone: Tone = Tone.Tonal,
 ) = Tap(onClick, Modifier.fillMaxWidth(), shape = shape, base = if (done) Ink.accentSoft else Ink.group, baseContent = if (done) Ink.onAccentSoft else Ink.main) {
     RowLayout(
         label, detail, Color.Unspecified, glyph, endPadding = Space.S,
         held = when {
             done -> { _ -> GlyphIcon(Glyph.CHECK) }
-            step != null -> { _ -> ActionButton(step, onStep, Tone.Tonal, busy = busy) }
+            step != null -> { _ -> ActionButton(step, onStep, stepTone, busy = busy) }
             else -> null
         },
     )
@@ -110,14 +112,14 @@ fun SwitchRow(label: String, detail: String?, on: Boolean, shape: Shape, onChang
 }
 
 /**
- * Every row's layout: an icon if any, the label and its quiet line, then what the row [held] (a value, a step), and its [end]
- * (a chevron, a switch). At large text sizes what it holds goes under the words, so no word has to break in half; the end
- * stays at the end.
+ * Every row's layout: an icon if any, the label, its [value] and quiet line under it, then what the row [held] (a step), and its
+ * [end] (a chevron, a switch). At large text sizes what it holds goes under the words too, so no word has to break in half; the
+ * end stays at the end.
  */
 @Composable
 private fun RowLayout(
     label: String, detail: String?, detailInk: Color, glyph: Glyph? = null, endPadding: Dp = Space.L,
-    held: (@Composable (stacked: Boolean) -> Unit)? = null, end: (@Composable () -> Unit)? = null,
+    value: (@Composable () -> Unit)? = null, held: (@Composable (stacked: Boolean) -> Unit)? = null, end: (@Composable () -> Unit)? = null,
 ) {
     val stacked = LocalDensity.current.fontScale >= STACK_AT
     Row(
@@ -127,6 +129,7 @@ private fun RowLayout(
         if (glyph != null) GlyphIcon(glyph)
         Column(Modifier.weight(1f)) {
             Txt(label, Role.Body, ink = Color.Unspecified)
+            value?.invoke()
             if (detail != null) Txt(detail, Role.Quiet, ink = detailInk)
             if (stacked) held?.invoke(true)
         }

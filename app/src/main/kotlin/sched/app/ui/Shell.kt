@@ -3,8 +3,7 @@ package sched.app.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -17,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.text.style.TextAlign
 import sched.app.kit.Answers
 import sched.app.kit.LocalReturn
 import sched.app.kit.Through
@@ -26,8 +26,6 @@ import sched.app.kit.Dock
 import sched.app.kit.DockMessage
 import sched.app.kit.Empty
 import sched.app.kit.Frame
-import sched.app.kit.Glyph
-import sched.app.kit.GlyphButton
 import sched.app.kit.Group
 import sched.app.kit.MessageBar
 import sched.app.kit.MicButton
@@ -41,6 +39,7 @@ import sched.app.kit.TopBar
 import sched.app.kit.TopPanel
 import sched.app.kit.Txt
 import sched.app.kit.TypingBar
+import sched.app.kit.VoiceControls
 import sched.app.kit.ValueRow
 import sched.engine.Focus
 import sched.engine.Hint
@@ -88,8 +87,9 @@ private fun Body(screen: Screen, layer: Layer?) {
             )
         },
         stepBack = z.stepBack,
-        onBodyTap = if (z.tapCloses) screen::close else null,
+        onBodyTap = if (z.tapCloses) screen::close else null, bodyTapLabel = Words.CLOSE,
         bottom = { DockArea(screen, standalone = false) },
+        floats = true,
         // What the top bar grows into lies over the day, under the bar; the day stays where it is.
         overlay = {
             TopPanel(z.top != Top.REST, if (grown == Top.TODO) Words.TODO else Words.OPEN_MONTH) {
@@ -139,14 +139,13 @@ fun Capture(screen: Screen, onDone: () -> Unit) = Closes(screen) {
 private fun DockArea(screen: Screen, standalone: Boolean) {
     val z = screen.zones
     val message = message(screen, z.message)
-    val mic: @Composable () -> Unit = { Mic(screen, large = true) }
+    val mic: @Composable () -> Unit = { Mic(screen, extended = !screen.learned && z.dock == DockState.REST) }
     // Listening and the capture screen's message are the dock itself, so they do not swap.
     Swap(z.dock, key = { if (it == DockState.LISTENING || it == DockState.MESSAGE) DockState.REST else it }, grow = true) { dock ->
         when (dock) {
             DockState.REST, DockState.LISTENING, DockState.MESSAGE -> Dock(
                 heard = if (dock == DockState.LISTENING) heard(screen) else null,
                 message = message,
-                hint = if (screen.learned || dock == DockState.MESSAGE) null else Hint.HOLD_TO_TALK.words,
                 standalone = standalone,
                 typeLabel = Words.TYPE, onType = screen::startTyping, mic = mic.takeIf { dock != DockState.MESSAGE },
             )
@@ -185,14 +184,17 @@ fun MessageArea(screen: Screen) {
 /** What the line says while listening: the words so far, then, until the reply lands, what was heard. */
 private fun heard(screen: Screen): String = screen.listening.line ?: screen.echo ?: Words.LISTENING
 
-/** The mic, wired once for wherever it appears: large in the dock, its usual size at the foot of a question. */
+/**
+ * The mic, wired once for wherever it appears: the dock and a question. [extended]: until the first add it says how to use it,
+ * "Hold to talk", beside its icon.
+ */
 @Composable
-private fun Mic(screen: Screen, large: Boolean = false) {
+private fun Mic(screen: Screen, extended: Boolean = false) {
     val l = screen.listening
     val state = when { l.busy || screen.waiting > 0 -> MicState.Busy; l.active -> MicState.Listening; else -> MicState.Idle }
     MicButton(
-        Words.TALK, Words.LET_GO_TO_CANCEL, state, { l.level }, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled,
-        large, l.window, l::windowEnded,
+        if (extended) Hint.HOLD_TO_TALK.words else Words.TALK, Words.LET_GO_TO_CANCEL, state, { l.level }, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled,
+        large = true, window = l.window, onWindowEnd = l::windowEnded, extended = extended,
     )
 }
 
@@ -228,11 +230,12 @@ private fun ReadingSheet(screen: Screen, r: Focus.Reading) =
         }
     }
 
-/** A question's two ways to answer, at its foot: what is heard so far, the keyboard and the mic. */
+/** A question's two ways to answer, at its foot, as in the dock: what is heard so far, then the toolbar and the mic. */
 @Composable
-private fun VoiceRow(screen: Screen) =
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        (screen.listening.line ?: screen.echo)?.let { Txt(it, Role.Quiet, Modifier.weight(1f), latest = true) } ?: Spacer(Modifier.weight(1f))
-        GlyphButton(Words.TYPE, Glyph.KEYBOARD, screen::startTyping)
-        Mic(screen)
+private fun VoiceRow(screen: Screen) {
+    val heard = screen.listening.line ?: screen.echo
+    Column(Modifier.fillMaxWidth().padding(top = Space.M), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        if (heard != null) Txt(heard, Role.Said, Modifier.padding(horizontal = Space.L), align = TextAlign.Center, latest = true)
+        VoiceControls(Words.TYPE, screen::startTyping, listening = screen.listening.active) { Mic(screen) }
     }
+}

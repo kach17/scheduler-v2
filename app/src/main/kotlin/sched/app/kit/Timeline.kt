@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -94,7 +95,7 @@ fun TimelineSurface(
             val gutter = max(Measure.Gutter, Space.L + with(density) { widest.toDp() } + Space.S)
             val area = maxWidth - gutter - Space.L
             // Sleep hours: a quiet band behind everything, the whole width, so the night reads as night and stays reachable.
-            for (b in sleep) Box(Modifier.offset(y = y(b.first)).fillMaxWidth().height(hour * (b.last + 1 - b.first) / 60f).background(Ink.group))
+            for (b in sleep) Box(Modifier.offset(y = y(b.first)).fillMaxWidth().height(hour * (b.last + 1 - b.first) / 60f).background(Ink.band))
             for (h in fromHour until toHour) {
                 Txt(labels[h - fromHour], Role.Small, Modifier.offset(y = y(h * 60)).width(gutter).padding(start = Space.L, end = Space.S), lines = 1)
             }
@@ -112,6 +113,8 @@ fun TimelineSurface(
         }
         // Late today, tomorrow at the foot: a day has its end, and the next is one tap away.
         if (ending != null) Box(Modifier.padding(start = Space.L, end = Space.L, bottom = Space.Xl)) { ending() }
+        // The dock floats over the foot of the day: the last hour can still be scrolled clear of it.
+        Spacer(Modifier.height(Measure.MicLarge + Space.Xl * 2))
     }
 }
 
@@ -124,8 +127,8 @@ private const val AWAY_HOURS = 2
 enum class Emphasis { None, Next, Running }
 
 /**
- * One item on the timeline; its height is its length. Its state is a [Look] like everything else's; the next thing and the
- * one happening now are tinted and larger, and one happening now fills as it goes. With [onFinish], holding it finishes it.
+ * One item on the timeline; its height is its length. Its state is a [Look] like everything else's; the next thing is tinted
+ * and larger, and one happening now fills in the tonal colour down to now, as it goes. With [onFinish], holding it finishes it.
  *
  * Content decides what to drop (BLUEPRINT.md, The parts), never cutting a word while something less important can go: the mark goes
  * first when the title would not fit beside it, then the time; the title wraps to a second line before the time is given up
@@ -137,7 +140,7 @@ fun Block(
     look: Look, emphasis: Emphasis, glyph: Glyph?, title: String, time: String, progress: Float?, onClick: () -> Unit,
     onFinish: (() -> Unit)? = null, finishLabel: String? = null,
 ) {
-    val marked = emphasis != Emphasis.None
+    val next = emphasis == Emphasis.Next
     val measurer = rememberTextMeasurer()
     val quietStyle = Role.Quiet.style
     // The title's size steps down before a line of it is cut: a short block at a large text size still shows its whole title.
@@ -147,11 +150,11 @@ fun Block(
     val iconPx = with(density) { (Measure.IconSmall + Space.S).roundToPx() }
     val gapPx = with(density) { Space.Xxs.roundToPx() }
     Tap(
-        onClick, Modifier.fillMaxSize(), look, base = if (marked) Ink.accentSoft else Ink.block, baseContent = if (marked) Ink.onAccentSoft else Ink.main,
+        onClick, Modifier.fillMaxSize(), look, base = if (next) Ink.accentSoft else Ink.group, baseContent = if (next) Ink.onAccentSoft else Ink.main,
         label = "$title, $time", onHold = onFinish, holdLabel = finishLabel,
     ) {
         Box {
-            if (progress != null) Box(Modifier.fillMaxWidth().fillMaxHeight(progress.coerceIn(0f, 1f)).background(Ink.accent.copy(alpha = FILL)))
+            if (progress != null) Box(Modifier.fillMaxWidth().fillMaxHeight(progress.coerceIn(0f, 1f)).background(Ink.tonal))
             BoxWithConstraints(Modifier.padding(horizontal = Space.M, vertical = Space.S)) {
                 val w = constraints.maxWidth
                 val h = constraints.maxHeight

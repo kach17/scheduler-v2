@@ -1,7 +1,6 @@
 package sched.app.kit
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,7 +73,7 @@ fun <M> MonthPanel(
 }
 
 /**
- * One day: its number in a disc and up to three busy dots. Selected is the shared selected look; today is outlined; past days and
+ * One day: its number in a disc and up to three busy dots. Selected is the shared selected look; today has a tonal disc; past days and
  * days of the next or last month step back with the one fade.
  */
 @Composable
@@ -84,8 +83,12 @@ private fun DayCell(c: Cell, modifier: Modifier) {
         modifier.heightIn(min = Measure.Touch).fade { look.fade }.semantics(mergeDescendants = true) { contentDescription = c.spoken; selected = c.selected },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        val ring = if (c.today && !c.selected) Modifier.border(Measure.NowLine, Ink.accent, CircleShape) else Modifier
-        Tap(c.onClick, Modifier.size(Measure.DayCell).then(ring), if (c.selected) Look.SELECTED else Look.REST, base = Color.Transparent, shape = Corners.press) {
+        // Today is a filled disc, not a ring: shapes are told apart by their fill.
+        val today = c.today && !c.selected
+        Tap(
+            c.onClick, Modifier.size(Measure.DayCell), if (c.selected) Look.SELECTED else Look.REST,
+            base = if (today) Ink.tonal else Color.Transparent, baseContent = if (today) Ink.onTonal else Ink.main, shape = Corners.press,
+        ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Txt(c.number, Role.Body, ink = Color.Unspecified, lines = 1) }
         }
         Row(Modifier.padding(top = Space.Xxs), horizontalArrangement = Arrangement.spacedBy(Space.Xxs)) {

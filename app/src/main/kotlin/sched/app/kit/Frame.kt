@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -48,31 +49,39 @@ import androidx.graphics.shapes.Morph
 import sched.engine.Look
 
 /**
- * The one screen frame (BLUEPRINT.md, The parts): the top bar, the timeline, the dock, in one column. What the top bar grows into
- * ([overlay]) lies over the day, under the bar, so the day stays where it is; what the dock grows into makes room. While one
- * is grown the timeline steps back, and `onBodyTap` makes a tap on it close what is open instead of acting.
+ * The one screen frame (BLUEPRINT.md, The parts): the top bar, the timeline, the dock. What the top bar grows into ([overlay])
+ * lies over the day, under the bar, so the day stays where it is. The dock [floats] over the foot of the day, as Material's
+ * floating toolbar does, and what it grows into rises over the day from there; on a screen of its own the bottom has its own
+ * room. While something is grown the timeline steps back, and `onBodyTap` makes a tap on it close what is open instead of acting.
  */
 @Composable
 fun Frame(
     top: @Composable () -> Unit,
     stepBack: Boolean,
     onBodyTap: (() -> Unit)?,
+    /** What a screen reader calls the day while a tap on it closes what is open. */
+    bodyTapLabel: String? = null,
     bottom: @Composable ColumnScope.() -> Unit,
     modifier: Modifier = Modifier,
+    floats: Boolean = false,
     overlay: @Composable BoxScope.() -> Unit = {},
     body: @Composable BoxScope.() -> Unit,
 ) {
-    val fade by animateFloatAsState(if (stepBack) DIMMED else 1f, Motion.effects(), label = "stepBack")
+    val fade by animateFloatAsState(if (stepBack) FADED else 1f, Motion.effects(), label = "stepBack")
     Column(modifier.fillMaxSize().background(Ink.ground).safeDrawingPadding()) {
         // The top bar draws its shadow over the timeline's edge when it grows, so it comes first in z, not only in order.
         Box(Modifier.zIndex(1f)) { top() }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Box(Modifier.fillMaxSize().fade { fade }, content = body)
             // Gesture: TAP_DAY_TO_CLOSE
-            if (onBodyTap != null) Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onBodyTap))
+            if (onBodyTap != null) Box(
+                Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onBodyTap)
+                    .semantics { if (bodyTapLabel != null) contentDescription = bodyTapLabel },
+            )
             overlay()
+            if (floats) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, content = bottom)
         }
-        Column(Modifier.fillMaxWidth().zIndex(1f), horizontalAlignment = Alignment.CenterHorizontally, content = bottom)
+        if (!floats) Column(Modifier.fillMaxWidth().zIndex(1f), horizontalAlignment = Alignment.CenterHorizontally, content = bottom)
     }
 }
 
@@ -112,7 +121,7 @@ fun TopBar(
                 if (todo != null && todo.count > 0) {
                     val count = todo.count.toString()
                     ActionButton(
-                        count, todo.onClick, if (todo.warm) Tone.Warm else Tone.Soft, Modifier.padding(horizontal = Space.Xxs).pulseOn(count),
+                        count, todo.onClick, if (todo.warm) Tone.Warm else Tone.Option, Modifier.padding(horizontal = Space.Xxs).pulseOn(count),
                         glyph = Glyph.LIST, spoken = todo.label,
                     )
                 }

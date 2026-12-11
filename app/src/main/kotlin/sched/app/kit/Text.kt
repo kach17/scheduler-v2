@@ -25,6 +25,7 @@ enum class Role {
     /** A block, a row. */ Item,
     /** A sheet's or a panel's title: the item size, emphasized. */ Heading,
     /** A large button's label. */ Action,
+    /** The words being heard, over the mic. */ Said,
     Body,
     /** Status lines, details, values: said quietly. */ Quiet,
     /** Group labels and buttons. */ Label,
@@ -37,6 +38,7 @@ enum class Role {
             Next -> t.titleLargeEmphasized
             Item -> t.titleMedium
             Heading, Action -> t.titleMediumEmphasized
+            Said -> t.titleLarge
             Body -> t.bodyLarge
             Quiet -> t.bodyMedium
             Label -> t.labelLarge
