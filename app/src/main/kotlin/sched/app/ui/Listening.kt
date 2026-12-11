@@ -4,25 +4,38 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import sched.engine.Words
 import sched.engine.Input
+import sched.engine.Failure
+import sched.app.kit.AnswerWindow
 
 /**
  * One voice session at a time. Hold and tap both work (decision 3): a press starts listening; releasing after a hold sends;
  * a tap keeps listening until silence or the next press; sliding away cancels and nothing is said.
- * What was heard goes to `onInput` as one [Input], the same as typed text.
+ * What was heard goes to `onInput` as one [Input], the same as typed text. After a spoken question it can also listen by
+ * itself for one short [window] ([follow]); silence then ends it quietly (`onQuiet`), with no "didn't catch that".
  */
-class Listening(platform: Platform, private val onInput: (Input) -> Unit) {
+class Listening(platform: Platform, private val onQuiet: () -> Unit, private val onInput: (Input) -> Unit) {
     private val voice = platform.voice(
-        { words -> if (active) heard = words },
+        { words -> if (active) { heard = words; if (words.isNotEmpty()) window = null } },
         { l -> if (active) level = l },
-        { input -> heard = null; busy = false; level = 0f; onInput(input) },
+        { input ->
+            val silent = window != null && input is Input.Fault && input.failure == Failure.NOTHING_HEARD
+            heard = null; busy = false; level = 0f; window = null
+            if (silent) onQuiet() else onInput(input)
+        },
     )
+    /** Listening by itself for an answer: the time left to start it. Gone once words are heard. */
+    var window by mutableStateOf<AnswerWindow?>(null); private set
+    private var windows = 0
 
     /** Null when not listening; otherwise the words heard so far. */
     var heard by mutableStateOf<String?>(null); private set
     val active get() = heard != null
     /** How loud the voice is, 0 to 1, while listening. */
     var level by mutableFloatStateOf(0f); private set
+    /** What the dock shows while it listens: the words heard so far, or that it is listening; nothing when it is not. */
+    val line: String? get() = heard?.ifEmpty { Words.LISTENING }
     /** Let go, and the words are being turned into text: the mic shows it is busy. */
     var busy by mutableStateOf(false); private set
     /** A press while already listening means "stop" when it is let go. */
@@ -30,12 +43,27 @@ class Listening(platform: Platform, private val onInput: (Input) -> Unit) {
 
     fun press() {
         if (active) { pressedAgain = true; return }
+        window = null
         heard = ""
         pressedAgain = false
         voice.start()
     }
 
+    /** Listens as a tap does, for an answer, without a press; nothing said within [millis] ends it quietly. */
+    fun follow(millis: Int) {
+        if (active) return
+        press()
+        window = AnswerWindow(millis, ++windows)
+    }
+
+    /** The window's time is up: if nothing has been said, listening stops and nothing is sent. */
+    fun windowEnded(w: AnswerWindow) {
+        if (window != w) return
+        window = null
+        if (heard.isNullOrEmpty()) { cancel(); onQuiet() }
+    }
+
     fun holdEnded() { if (active) { busy = true; voice.stop() } }
     fun tapped() { if (active && pressedAgain) { busy = true; voice.stop() } }
-    fun cancel() { voice.cancel(); heard = null; busy = false; level = 0f }
+    fun cancel() { voice.cancel(); heard = null; busy = false; level = 0f; window = null }
 }

@@ -70,7 +70,7 @@ class ChoiceSlot<T : Any>(question: String, val choices: List<Choice<T>>) : Slot
         /** Which of several matching items: by a word of its title, or first, second, third. */
         fun which(options: List<Occurrence>, c: Context) = ChoiceSlot(Words.ASK_WHICH, options.take(ORDINALS.size).mapIndexed { i, o ->
             Choice(listOfNotNull(o.item.title, o.start?.let { Words.at(it, c) }).joinToString(", "),
-                Target.Id(o.id, o.at), words(o.item.title) - FILLER + ORDINALS[i])
+                o.target, words(o.item.title) - FILLER + ORDINALS[i])
         })
 
         private val ORDINALS = listOf(setOf("first", "1st", "1"), setOf("second", "2nd", "2"), setOf("third", "3rd", "3"))

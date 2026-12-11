@@ -36,5 +36,5 @@ private fun parseQuery(t: String, now: LocalDateTime): Command.Query {
 private val NEXT_Q = Regex("""^(?:what'?s|what is|whats|what)\s+(?:(?:up )?next|now|on now|coming up)$|^what (?:do i do|should i do) now$""")
 private val QUERY = Regex("""^(?:what|show|do i have|have i got|am i free|list|read out|tell me|any)\b""")
 private val WHAT_SCHEDULE = Regex("""\b(?:on|have|got|schedule|calendar|agenda|plans?|tasks?|to-?dos?|meetings?|events?|appointments?|reminders?|free|busy|left|pending|today|tomorrow|tonight|week|${Lex.WD})\b""")
-private val QUESTION = Regex("""^(?:what|who|why|how|where|when)\b|^(?:is|are|was|were|does|did|should|could|would|can|will|am)\s+(?:i|it|there|that|this|we|you|the|my|he|she|they)\b""")
+private val QUESTION = Regex("""^(?:what|who|why|how|where|when)\b|^(?:is|are|was|were|does|should|could|would|can|will|am)\s+(?:i|it|there|that|this|we|you|the|my|he|she|they)\b""")
 private val TASK_WORD = Regex("""\b(?:tasks?|to-?dos?|pending|unfinished|open)\b""")

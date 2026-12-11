@@ -24,7 +24,7 @@ private fun <T> eq(actual: T, expected: T, what: String = "") {
 
 private val START: LocalDateTime = LocalDateTime.of(2026, 12, 7, 8, 0)
 
-private class Session {
+private class Session(report: (Throwable) -> Unit = { throw it }) {
     var now = START
     val tables = MemoryTables()
     var unmet = emptySet<Requirement>()
@@ -32,7 +32,7 @@ private class Session {
     val engine = Engine(TableStore(tables), { now }, object : Device {
         override fun has(r: Requirement) = r !in unmet
         override val clock24 get() = twentyFour
-    })
+    }, report)
     var seq = 0
     var lastReply: Reply? = null
 
@@ -87,7 +87,24 @@ private fun runExamples(): List<String> {
     return bad
 }
 
+/** Runs [TALK]: each line on a fresh copy of the same day. */
+private fun runTalk(): List<String> = TALK.trim().lines().filter { " => " in it }.mapNotNull { raw ->
+    val s = Session()
+    TALK_DAY.forEach { s.say(it) }
+    s.now = START.withHour(10).withMinute(30)
+    val (input, want) = raw.split(" => ", limit = 2).let { it[0].trim() to it[1].trim() }
+    val rang = Regex("""^\[ring (.+?)] """).find(input)
+    rang?.let { m -> s.engine.snapshot.items.values.first { it.title == m.groupValues[1] }.let { s.engine.ring(it.id, s.engine.occurrence(it.id, null)?.at) } }
+    val got = brief(s.say(rang?.let { input.removeRange(it.range) } ?: input))
+    if (got == want) null else "$input\n          want $want\n          got  $got"
+}
+
 fun main() {
+    check("items first: what is said about an item changes it; only a new thing is added") {
+        val bad = runTalk()
+        if (bad.isNotEmpty()) throw AssertionError("\n        " + bad.joinToString("\n        "))
+    }
+
     check("engine: example tables (input to reply)") {
         val bad = runExamples()
         if (bad.isNotEmpty()) throw AssertionError("\n        " + bad.joinToString("\n        "))
@@ -348,9 +365,9 @@ fun main() {
         s.say("dentist appointment today at 11")
         val off = START.withHour(8).withMinute(30)
         s.now = START.withHour(12)
-        eq(s.engine.reconcile(off).missed.map { it.item.title }, listOf("Take pills", "Call mom"))
-        eq(s.engine.reconcile(START.withHour(11).withMinute(50)).missed, emptyList<Occurrence>(), "already listed before")
-        eq(s.engine.reconcile().missed, emptyList<Occurrence>(), "nothing to compare without a last run")
+        eq(s.engine.missed(off).map { it.item.title }, listOf("Take pills", "Call mom"))
+        eq(s.engine.missed(START.withHour(11).withMinute(50)), emptyList<Occurrence>(), "already listed before")
+        eq(s.engine.reconcile() === s.engine.reconcile(), true, "one plan per change or minute: asked twice, the same plan")
         val w = s.engine.reconcile().widget
         eq(w.lead, "Nothing else today"); eq(w.after, emptyList<Occurrence>()); eq(w.todo to w.warm, 2 to true, "what passed is counted, warm")
         s.say("gym today at 6pm"); s.say("read today at 9pm")
@@ -361,6 +378,35 @@ fun main() {
         eq(s.engine.reconcile().widget.lead to s.engine.reconcile().wake.time.toString(), "Gym until 18:30" to "18:30")
         s.now = START.withHour(22)
         eq(s.engine.reconcile().wake, Moment.startOf(START.toLocalDate().plusDays(1)), "with nothing left, when the day turns")
+    }
+
+    check("plan: a ring shows while it is open and has rung; finished, deleted or moved later, it is taken back") {
+        val s = Session()
+        s.say("remind me to take pills at 9am")
+        s.say("remind me to call mom at 10am")
+        s.say("remind me to water plants at 11am")
+        val ids = s.engine.snapshot.items.values.associate { it.title to it.id }
+        // As the phone holds them: each ring names its occurrence as it rang.
+        val showing = s.engine.day(START.toLocalDate()).map { it.target }
+        fun gone() = s.engine.reconcile().withdraw(showing).map { t -> ids.entries.first { it.value == t.id }.key }.sorted()
+        s.now = START.withHour(11).withMinute(5)
+        eq(gone(), emptyList<String>(), "all three have rung and are open")
+        s.send(Input.Run("c1", Complete(Target.Id(ids.getValue("Take pills")))))
+        s.say("delete call mom")
+        eq(gone(), listOf("Call mom", "Take pills"))
+        s.say("move water plants to 3pm")
+        eq(gone(), listOf("Call mom", "Take pills", "Water plants"), "moved later: it rings again then")
+    }
+
+    check("engine: a listener that fails is reported; the writer still saves and replies") {
+        val failures = mutableListOf<Throwable>()
+        val s = Session(report = { failures += it })
+        s.engine.observe { if (it.snapshot.items.isNotEmpty()) error("listener broke") }
+        s.engine.events { error("event listener broke") }
+        val r = s.say("call mom today at 10")
+        eq(r.notice?.text?.isNotEmpty(), true, "the reply came back")
+        eq(s.engine.snapshot.items.size, 1, "and the change is saved")
+        eq(failures.size >= 1, true, "the failure was reported")
     }
 
     check("snooze: rings again after the snooze length, from a ringing reminder; undoable") {
@@ -410,7 +456,7 @@ fun main() {
         val a = s.engine.observe { states += it }; val b = s.engine.events { events += it }
         eq(states.size, 1, "observing gives the current state at once")
         s.say("call mom at 5pm", Source.VOICE)
-        eq(states.size, 2); eq(events.map { it::class.simpleName }, listOf("Speak", "Pulse"))
+        eq(states.size, 2); eq(events.map { it::class.simpleName }, listOf("Speak"), "spoken once; the highlight comes with the reply")
         val mom = s.engine.snapshot.items.values.single().id
         events.clear(); s.engine.ring(mom, null)
         eq(events.map { (it as? Event.Rang)?.ring?.item }, listOf<Long?>(mom), "a ring reaches an open app, which says it with Done")

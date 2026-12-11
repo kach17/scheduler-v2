@@ -26,7 +26,6 @@ import sched.engine.Words
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
-import kotlin.math.abs
 
 private const val PAGES = 20_001
 private const val TODAY_PAGE = PAGES / 2
@@ -40,19 +39,18 @@ private const val PULSE_MS = 2_000L
 fun Days(screen: Screen) {
     val base = remember { screen.today }
     fun pageOf(d: LocalDate) = (TODAY_PAGE + ChronoUnit.DAYS.between(base, d)).toInt().coerceIn(0, PAGES - 1)
+    fun dayOf(page: Int): LocalDate = base.plusDays((page - TODAY_PAGE).toLong())
     val pager = rememberPagerState(initialPage = pageOf(screen.day)) { PAGES }
-    val glide = rememberGlide()
-    // A day chosen elsewhere: the pager glides to it. A long way jumps to the day next to it first, then glides the last one.
+    val spec = rememberGlide()
+    // A day chosen elsewhere: the pager glides to it, a day at a time being one step.
     LaunchedEffect(screen.day) {
         val target = pageOf(screen.day)
-        if (pager.targetPage == target) return@LaunchedEffect
-        if (abs(pager.currentPage - target) > 1) pager.scrollToPage(if (target > pager.currentPage) target - 1 else target + 1)
-        pager.animateScrollToPage(target, animationSpec = glide)
+        if (pager.targetPage != target) glide(pager.currentPage, target, step = 1, { pager.scrollToPage(it) }) { pager.animateScrollToPage(it, animationSpec = spec) }
     }
     // The day in view is the one the pager is heading for: it changes as a swipe passes halfway, not after it settles, so the
     // title changes with the finger.
-    LaunchedEffect(pager) { snapshotFlow { pager.targetPage }.collect { screen.showDay(base.plusDays((it - TODAY_PAGE).toLong())) } }
-    HorizontalPager(pager, beyondViewportPageCount = 1) { page -> Day(screen, base.plusDays((page - TODAY_PAGE).toLong())) }
+    LaunchedEffect(pager) { snapshotFlow { pager.targetPage }.collect { screen.showDay(dayOf(it)) } }
+    HorizontalPager(pager, beyondViewportPageCount = 1) { page -> Day(screen, dayOf(page)) }
 }
 
 /**

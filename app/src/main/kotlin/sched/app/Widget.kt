@@ -12,9 +12,9 @@ import sched.engine.Engine
 import sched.engine.Widget
 import sched.engine.Words
 
-/** The home-screen widget. The launcher asks for it every half hour; the app pushes it after every change. */
+/** The home-screen widget. When the launcher asks for it, it comes through the one door like every other change. */
 class WidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = Widgets.refresh(context, force = true)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = App.of(context).phone.reconcile(redraw = true)
 }
 
 /**
@@ -28,8 +28,8 @@ object Widgets {
         SMALL(SizeF(110f, 50f)), MEDIUM(SizeF(180f, 110f)), LARGE(SizeF(250f, 180f));
     }
 
-    /** Redraws only when what it shows has changed, so a minute tick costs nothing. */
-    fun refresh(context: Context, widget: Widget = App.of(context).engine.reconcile().widget, force: Boolean = false) {
+    /** Redraws only when what it shows has changed. Only [Phone] calls it, with the plan's widget. */
+    fun refresh(context: Context, widget: Widget, force: Boolean) {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java))
         if (ids.isEmpty()) return

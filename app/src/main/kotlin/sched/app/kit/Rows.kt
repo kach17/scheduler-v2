@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import sched.engine.Look
@@ -56,79 +57,85 @@ fun <T> Group(label: String?, items: List<T>, modifier: Modifier = Modifier, row
 
 /**
  * One row: its label (and a quiet line under it), and on the right what it holds now, or a chevron when it opens something.
- * Its state is a [Look]: changed shows the value in the accent, needs-you is warm.
+ * Its state is a [Look]: changed shows the value in the accent, needs-you is warm. Busy shows in the value's place while the
+ * phone answers.
  */
 @Composable
 fun ValueRow(
     label: String, value: String?, shape: Shape, onClick: () -> Unit, detail: String? = null, look: Look = Look.REST, chevron: Chevron? = null,
     busy: Boolean = false,
 ) = Tap(onClick, Modifier.fillMaxWidth(), look, shape = shape) {
-        val stacked = stacked()
-        Row(Modifier.heightIn(min = Measure.Touch + Space.S).padding(horizontal = Space.L, vertical = Space.S), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Txt(label, Role.Body, ink = Color.Unspecified)
-                if (detail != null) Txt(detail, Role.Quiet, ink = if (look == Look.NEEDS_YOU) Ink.onWarm else Ink.quiet)
-                if (stacked && value != null) Txt(value, Role.Body, ink = look.valueInk())
-            }
-            // Busy shows in the row that was tapped, in the value's place, while the phone answers.
-            if (busy) Busy(look.valueInk())
-            else if (!stacked && value != null) Txt(value, Role.Body, Modifier.padding(start = Space.M), ink = look.valueInk(), lines = 1)
-            if (chevron != null && !busy) ChevronIcon(chevron)
-        }
-    }
+    RowLayout(
+        label, detail, if (look == Look.NEEDS_YOU) Ink.onWarm else Ink.quiet,
+        held = when {
+            busy -> { _ -> Busy(look.valueInk()) }
+            value != null -> { stacked -> Txt(value, Role.Body, ink = look.valueInk(), lines = if (stacked) Int.MAX_VALUE else 1) }
+            else -> null
+        },
+        end = if (chevron != null && !busy) ({ ChevronIcon(chevron) }) else null,
+    )
+}
 
 /**
  * A row with one step that settles it (a to-do row, a permission): its icon if any, its title and quiet line (a tap opens
  * it), and the step as a tonal button at the end. The step is busy in itself while it works; once done the row turns soft
- * accent and a tick takes the step's place. At large text sizes the step goes under the words, like a row's value.
+ * accent and a tick takes the step's place.
  */
 @Composable
 fun StepRow(
     label: String, detail: String?, step: String?, shape: Shape, onClick: () -> Unit, onStep: () -> Unit,
     glyph: Glyph? = null, busy: Boolean = false, done: Boolean = false,
 ) = Tap(onClick, Modifier.fillMaxWidth(), shape = shape, base = if (done) Ink.accentSoft else Ink.group, baseContent = if (done) Ink.onAccentSoft else Ink.main) {
-        val stacked = stacked()
-        val end: @Composable () -> Unit = {
-            if (done) GlyphIcon(Glyph.CHECK)
-            else if (step != null) ActionButton(step, onStep, Tone.Tonal, busy = busy)
-        }
-        Row(
-            Modifier.heightIn(min = Measure.Touch + Space.S).padding(start = Space.L, end = Space.S, top = Space.S, bottom = Space.S),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.M),
-        ) {
-            if (glyph != null) GlyphIcon(glyph)
-            Column(Modifier.weight(1f)) {
-                Txt(label, Role.Body, ink = Color.Unspecified)
-                if (detail != null) Txt(detail, Role.Quiet, ink = Color.Unspecified)
-                if (stacked) end()
-            }
-            if (!stacked) end()
-        }
-    }
-
-/** At large text sizes a row's value goes under its label instead of beside it, so no word has to break in half. */
-@Composable
-private fun stacked() = LocalDensity.current.fontScale >= STACK_AT
-
-private const val STACK_AT = 1.5f
+    RowLayout(
+        label, detail, Color.Unspecified, glyph, endPadding = Space.S,
+        held = when {
+            done -> { _ -> GlyphIcon(Glyph.CHECK) }
+            step != null -> { _ -> ActionButton(step, onStep, Tone.Tonal, busy = busy) }
+            else -> null
+        },
+    )
+}
 
 /** A row that is one switch: the whole row toggles it, the switch only shows its state. Same press and haptic as any row. */
 @Composable
 fun SwitchRow(label: String, detail: String?, on: Boolean, shape: Shape, onChange: (Boolean) -> Unit) {
     val haptic = rememberHaptics()
+    val press = rememberPress()
     Surface(
         checked = on, onCheckedChange = { haptic(Haptic.Tick); onChange(it) },
-        modifier = Modifier.fillMaxWidth(), shape = shape, color = Ink.group,
+        modifier = Modifier.fillMaxWidth(), shape = if (press.pressed) Corners.pressed else shape, color = Ink.group, interactionSource = press.source,
     ) {
-        Row(Modifier.heightIn(min = Measure.Touch + Space.S).padding(horizontal = Space.L, vertical = Space.S), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Txt(label, Role.Body)
-                if (detail != null) Txt(detail, Role.Quiet)
-            }
-            Switch(checked = on, onCheckedChange = null)
-        }
+        RowLayout(label, detail, Ink.quiet, end = { Switch(checked = on, onCheckedChange = null) })
     }
 }
+
+/**
+ * Every row's layout: an icon if any, the label and its quiet line, then what the row [held] (a value, a step), and its [end]
+ * (a chevron, a switch). At large text sizes what it holds goes under the words, so no word has to break in half; the end
+ * stays at the end.
+ */
+@Composable
+private fun RowLayout(
+    label: String, detail: String?, detailInk: Color, glyph: Glyph? = null, endPadding: Dp = Space.L,
+    held: (@Composable (stacked: Boolean) -> Unit)? = null, end: (@Composable () -> Unit)? = null,
+) {
+    val stacked = LocalDensity.current.fontScale >= STACK_AT
+    Row(
+        Modifier.heightIn(min = Measure.Touch + Space.S).padding(start = Space.L, end = endPadding, top = Space.S, bottom = Space.S),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.M),
+    ) {
+        if (glyph != null) GlyphIcon(glyph)
+        Column(Modifier.weight(1f)) {
+            Txt(label, Role.Body, ink = Color.Unspecified)
+            if (detail != null) Txt(detail, Role.Quiet, ink = detailInk)
+            if (stacked) held?.invoke(true)
+        }
+        if (!stacked) held?.invoke(false)
+        end?.invoke()
+    }
+}
+
+private const val STACK_AT = 1.5f
 
 /**
  * The title field, as the first row of its group: one line, a sentence's capital. A missing title needs you: the row turns warm

@@ -55,6 +55,8 @@ data class Occurrence(val item: Item, val at: Moment?, val start: Moment?, val d
     val id: Long get() = item.id
     val open: Boolean get() = !done && !skipped
     val span: Span? get() = start?.let { Span(it, it + item.length) }
+    /** This one occurrence, as a command names it. */
+    val target: Target.Id get() = Target.Id(id, at)
 }
 
 /** One edit of one row, carrying what was there before, so its inverse is free. Create: before is null. Delete: after is null. */

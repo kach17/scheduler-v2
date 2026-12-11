@@ -9,10 +9,9 @@ import java.time.YearMonth
 /** What is true now, for every surface to draw. A new state is published after each change and each new minute. */
 data class State(val snapshot: Snapshot, val now: Moment, val attention: Attention)
 
-/** What just happened, once: kept apart from [State] so a redraw never repeats a spoken answer or a pulse. */
+/** What just happened, once: kept apart from [State] so a redraw never repeats a spoken answer or a ring. */
 sealed interface Event {
     data class Speak(val line: String) : Event
-    data class Pulse(val item: Long) : Event
     /** A reminder rang: an open app pulses its block and says so in the dock, with Done. */
     data class Rang(val ring: Ring) : Event
 }
@@ -22,7 +21,11 @@ sealed interface Event {
  * It holds what must outlive a single input: the open question, the item "it" refers to, and the ids already handled.
  * Reads are pure and served from [Derived] views, so asking twice costs nothing.
  */
-class Engine(private val store: Store, private val clock: Clock, private val device: Device = Device.Allowing) {
+class Engine(
+    private val store: Store, private val clock: Clock, private val device: Device = Device.Allowing,
+    /** Where a listener's failure goes: it is reported, never thrown back into the writer that has already saved. */
+    private val report: (Throwable) -> Unit = { it.printStackTrace() },
+) {
     var snapshot: Snapshot = store.load()
         private set
 
@@ -36,6 +39,7 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
     private var pending: Pending? = null
     private var last: Long? = null
     private var created: Pair<Long, LocalDateTime>? = null
+    private var rang: Pair<Target.Id, LocalDateTime>? = null
     private val handled = LinkedHashMap<String, Reply>()
 
     @Synchronized
@@ -56,7 +60,6 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
         minute = c.moment
         if (snapshot !== before) publish(c)
         reply.spoken?.let { emit(Event.Speak(it)) }
-        if (snapshot !== before) reply.highlight?.let { emit(Event.Pulse(it)) }
         return reply
     }
 
@@ -86,8 +89,9 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
         publish(c)
     }
 
-    private fun publish(c: Context) { val s = state(c); stateListeners.toList().forEach { it(s) } }
-    private fun emit(e: Event) = eventListeners.toList().forEach { it(e) }
+    private fun publish(c: Context) { val s = state(c); stateListeners.toList().forEach { safely { it(s) } } }
+    private fun emit(e: Event) = eventListeners.toList().forEach { safely { it(e) } }
+    private inline fun safely(call: () -> Unit) = try { call() } catch (e: Exception) { report(e) }
     private fun state(c: Context) = State(snapshot, c.moment, attentionView.get(snapshot, c, Unit))
 
     // ---------------------------------------------------------------- reads, all pure
@@ -137,6 +141,7 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
             else -> o.item.title
         }
         val ring = Ring(o.id, o.at, o.item.title, heading, label(start), o.item.kind.glyph, o.item.kind.finishable)
+        rang = ring.target to clock.now()
         // An open app answers the ring too: its block pulses and the dock says it, with Done (the notification keeps Snooze).
         emit(Event.Rang(ring))
         return ring
@@ -153,20 +158,24 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
     /** "15:00" or "3:00 PM". */
     fun clock(m: Moment): String = Words.time(m.time, now())
 
-    /** What the phone should hold now. `since`: when it last ran, so what was missed in between can be listed once. */
-    fun reconcile(since: LocalDateTime? = null): Plan = planView.get(snapshot, now(), since?.let { Moment.of(it) })
+    /** What the phone should hold now: one plan per change or minute, built from the screens' own models. */
+    fun reconcile(): Plan = planView.get(snapshot, now(), Unit)
+
+    /** What became missed since the phone last ran ([since]): asked once, after a restart. */
+    fun missed(since: LocalDateTime): List<Occurrence> = Plan.missed(snapshot, now(), Moment.of(since))
 
     private val dayView = Derived<LocalDate, List<Occurrence>>(usesClock = false) { s, _, d -> Views.day(s, d) }
     private val monthView = Derived<YearMonth, Map<LocalDate, Int>>(usesClock = false) { s, _, ym -> Views.month(s, ym) }
     private val attentionView = Derived<Unit, Attention>(usesClock = true) { s, c, _ -> Attention.of(Scene(s, c.moment, c)) }
     private val dayModelView = Derived<LocalDate, DayModel>(usesClock = true) { s, c, d -> DayModel.of(s, c, d) }
-    private val toDoView = Derived<Unit, ToDoModel>(usesClock = true) { s, c, _ -> ToDoModel.of(s, c) }
-    private val planView = Derived<Moment?, Plan>(usesClock = true) { s, c, since -> Plan.of(s, c, since) }
+    private val toDoView = Derived<Unit, ToDoModel>(usesClock = true) { s, c, _ -> ToDoModel.of(s, c, attentionView.get(s, c, Unit)) }
+    private val planView = Derived<Unit, Plan>(usesClock = true) { s, c, _ -> Plan.of(s, c, dayModelView.get(s, c, c.today), toDoView.get(s, c, Unit)) }
 
     private fun now() = context(clock.now())
     private fun context(now: LocalDateTime, source: Source = Source.KEYBOARD, screen: Long? = null) = Context(
         now, source, screen, last, device.clock24,
         Requirement.entries.filterTo(HashSet()) { !device.has(it) },
+        rang?.takeIf { Duration.between(it.second, now) <= RANG_FRESH }?.first,
     )
 
     private fun text(t: String, c: Context): Reply {
@@ -238,6 +247,8 @@ class Engine(private val store: Store, private val clock: Clock, private val dev
     private fun speak(line: String, c: Context) = line.takeIf { c.source == Source.VOICE }
 
     private companion object {
+        /** How long "done" or "later" alone still means what just rang: its nags and a little after. */
+        val RANG_FRESH: Duration = Duration.ofMinutes(40)
         val QUESTION_LIFETIME: Duration = Duration.ofMinutes(2)
         val CORRECTION_WINDOW: Duration = Duration.ofMinutes(10)
         const val HANDLED_KEPT = 64

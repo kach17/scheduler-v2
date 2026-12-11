@@ -8,22 +8,24 @@ class Parser {
 
     /** The order is the order of precedence: put a new intent where it must win. `create` is last and takes everything left over. */
     private val intents: List<Intent> = listOf(
-        UndoIntent, NextIntent, QueryIntent, QuestionIntent, CompleteIntent, ShiftIntent, SkipIntent, CancelIntent, RescheduleIntent, UnsupportedIntent, OrphanCorrectionIntent, CreateIntent,
+        UndoIntent, NextIntent, QueryIntent, AskedIntent, QuestionIntent, CompleteIntent, ShiftIntent, SkipIntent, CancelIntent, RescheduleIntent, UnsupportedIntent, OrphanCorrectionIntent, CreateIntent,
     )
 
     fun parse(text: String, now: LocalDateTime): Command {
-        val t = Phrasing.clean(text)
-        if (t.isEmpty() || t in Phrasing.NOISE) return Command.Unknown(text)
-        val u = Utterance(text, t, now)
+        val u = utterance(text, now) ?: return Command.Unknown(text)
         return intents.firstNotNullOf { if (it.claims(u)) it.build(u) else null }
     }
 
     /** Names of the specific intents whose trigger fits this sentence (not the catch-all). More than one is an overlap to be declared. */
     internal fun claimedBy(text: String, now: LocalDateTime): List<String> {
-        val t = Phrasing.clean(text)
-        if (t.isEmpty() || t in Phrasing.NOISE) return emptyList()
-        val u = Utterance(text, t, now)
+        val u = utterance(text, now) ?: return emptyList()
         return intents.filter { it !== CreateIntent && it.claims(u) }.map { it.name }
+    }
+
+    /** The sentence, cleaned, as every intent reads it; none when nothing is left of it or it is only noise. */
+    private fun utterance(text: String, now: LocalDateTime): Utterance? {
+        val t = Phrasing.clean(text)
+        return if (t.isEmpty() || t in Phrasing.NOISE) null else Utterance(text, t, now)
     }
 
     /** A short answer read as a moment: "5", "tomorrow", "at 6 tonight". Empty when it names none. */

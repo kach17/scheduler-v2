@@ -66,3 +66,15 @@ if grep -rnE '\.(alpha|rotate|scale)\(|(fill|level|progress) = [A-Za-z]+\.value\
     echo "FAIL  motion is read while composing; read it when drawing"; exit 1
 fi
 echo "ok    motion is read when drawing"
+
+# One press (DESIGN.md: every press looks the same): only the kit's rememberPress reads whether something is held.
+if grep -rln "collectIsPressedAsState" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/States.kt$"; then
+    echo "FAIL  a press is read outside rememberPress"; exit 1
+fi
+echo "ok    one press"
+
+# One door to the phone (DESIGN.md): only Phone reads the plan and redraws the widget; everything else asks Phone.
+if grep -rlnE "engine\.(reconcile|missed)\(|Widgets\.refresh\(" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/Phone.kt$"; then
+    echo "FAIL  the plan is applied outside Phone"; exit 1
+fi
+echo "ok    one door to the phone"

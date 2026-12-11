@@ -128,7 +128,7 @@ data class ToDoModel(val earlier: List<ToDoRow>, val anytime: List<ToDoRow>, val
             val earlier = attention.waitingEntries.map { e ->
                 val o = e.occurrence
                 val was = o.start?.let { Words.was(it, c) } ?: e.reason
-                val target = Target.Id(o.id, o.at)
+                val target = o.target
                 // A timed thing moves to the first free time later today, or to its own time tomorrow when today is full. A
                 // deadline with no time is settled in its form: moving it would give it a time it never had.
                 val free = slot(o.item.length)
@@ -145,7 +145,7 @@ data class ToDoModel(val earlier: List<ToDoRow>, val anytime: List<ToDoRow>, val
                 ToDoRow(Occurrence(item, null, null, false, false), item.title, null, null)
             }
             val pile = earlier.filter { it.occurrence.start != null }
-            val all = if (pile.size >= PILE) Step(Words.MOVE_ALL, MoveAll(pile.map { Target.Id(it.occurrence.id, it.occurrence.at) })) else null
+            val all = if (pile.size >= PILE) Step(Words.MOVE_ALL, MoveAll(pile.map { it.occurrence.target })) else null
             return ToDoModel(earlier, anytime, all)
         }
     }
@@ -176,6 +176,9 @@ data class FormDraft(
     }
 
     fun fields() = Fields(kind, title.trim(), time?.let { Moment.of(date, it) }, minutes, deadline, repeat, remindBefore)
+
+    /** The item it edits, as a command names it; none while it is new. */
+    val target: Target.Id? get() = id?.let { Target.Id(it, at) }
 
     /** The length it will have: the one given, or its kind's. Said on the form, never asked. */
     val length: Int get() = minutes ?: kind.defaultMinutes

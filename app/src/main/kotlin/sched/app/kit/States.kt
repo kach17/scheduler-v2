@@ -34,6 +34,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.animation.expandVertically
@@ -50,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -106,6 +108,15 @@ object Motion {
 @Composable
 fun rememberGlide(): AnimationSpec<Float> = remember { spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow) }
 
+/**
+ * The glide's way there, for anything that scrolls: more than a [step] away, it jumps to one step short first, then [move]s the
+ * rest, so a long way is never a long rush. [jump] and [move] take the position to go to.
+ */
+suspend fun glide(from: Int, to: Int, step: Int, jump: suspend (Int) -> Unit, move: suspend (Int) -> Unit) {
+    if (step > 0 && abs(to - from) > step) jump(if (to > from) to - step else to + step)
+    move(to)
+}
+
 /** The haptic vocabulary: four, and nothing else vibrates. */
 enum class Haptic(val type: HapticFeedbackType) {
     Start(HapticFeedbackType.LongPress), Tick(HapticFeedbackType.SegmentTick), Commit(HapticFeedbackType.Confirm), Reject(HapticFeedbackType.Reject)
@@ -117,6 +128,29 @@ fun rememberHaptics(): (Haptic) -> Unit {
     val haptic = LocalHapticFeedback.current
     return remember(haptic) { { h: Haptic -> haptic.performHapticFeedback(h.type) } }
 }
+
+/**
+ * One press, for everything you can press (DESIGN.md: every press looks the same): whether it is held now, which shapes
+ * tighten by, and the settle its content shrinks by while held (read when drawing, [settles]).
+ */
+class Press internal constructor(val source: MutableInteractionSource, pressed: State<Boolean>, settle: State<Float>) {
+    val pressed by pressed
+    internal val settle by settle
+}
+
+@Composable
+fun rememberPress(source: MutableInteractionSource? = null): Press {
+    val s = source ?: remember { MutableInteractionSource() }
+    val pressed = s.collectIsPressedAsState()
+    val settle = animateFloatAsState(if (pressed.value) PRESSED_SCALE else 1f, Motion.fastSpatial(), label = "settle")
+    return remember(s) { Press(s, pressed, settle) }
+}
+
+/** The content of something pressed settles a little smaller while held. */
+fun Modifier.settles(press: Press): Modifier = graphicsLayer { scaleX = press.settle; scaleY = press.settle }
+
+/** How much a pressed thing's content settles. */
+private const val PRESSED_SCALE = 0.94f
 
 /** The container of a thing in this state; `base` is its resting colour. */
 @Composable
@@ -164,8 +198,7 @@ fun Tap(
     content: @Composable () -> Unit,
 ) {
     val haptic = rememberHaptics()
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
+    val press = rememberPress()
     var held by remember { mutableStateOf(false) }
     val container by animateColorAsState(look.container(base), Motion.effects(), label = "container")
     val ink by animateColorAsState(look.content(baseContent), Motion.effects(), label = "content")
@@ -192,8 +225,8 @@ fun Tap(
         }
     }
     if (onHold == null) Surface(
-        onClick = { haptic(Haptic.Tick); onClick() }, modifier = outer, shape = if (pressed) Corners.pressed else shape,
-        color = container, contentColor = ink, interactionSource = source, content = inner,
+        onClick = { haptic(Haptic.Tick); onClick() }, modifier = outer, shape = if (press.pressed) Corners.pressed else shape,
+        color = container, contentColor = ink, interactionSource = press.source, content = inner,
     ) else Surface(
         modifier = outer
             .pointerInput(Unit) {

@@ -16,12 +16,12 @@ data class Widget(val lead: String, val leadItem: Occurrence?, val after: List<O
 }
 
 /**
- * What the phone should look like now: every alarm to hold, the widget, and what was missed since the last run
- * (shown as one notification). It runs after every change, on boot, on a time or zone change and when a permission changes,
- * and at [wake]: the next moment the widget would say something else (what is on now ends, the next thing starts, or the day
- * turns). Nothing polls: the phone is told when to look again.
+ * What the phone should look like now: every alarm to hold, the widget, and which rings may still show ([ringing]). It runs
+ * after every change, on boot, on a time or zone change and when a permission changes, and at [wake]: the next moment the
+ * widget would say something else (what is on now ends, the next thing starts, or the day turns). Nothing polls: the phone is
+ * told when to look again. Alarms and notifications are reconciled the same way: what the phone holds, against the plan.
  */
-data class Plan(val alarms: List<Alarm>, val widget: Widget, val missed: List<Occurrence>, val wake: Moment) {
+data class Plan(val alarms: List<Alarm>, val widget: Widget, val ringing: Set<Target.Id>, val wake: Moment) {
 
     /**
      * What to set and what to cancel, given what the phone holds now (key to time, as the app saved it after the last run).
@@ -31,45 +31,51 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val missed: List<Oc
     fun against(held: Map<String, Moment>): AlarmChanges =
         AlarmChanges(set = alarms.filter { held[it.key] != it.at }, cancel = held.keys.filter { k -> alarms.none { it.key == k } })
 
+    /**
+     * Which ring notifications to take back, given those showing: a ring stays while its occurrence is open and its first ring
+     * has come. Finished, skipped, deleted or moved later, it goes; moved later, it rings again at its new time.
+     */
+    fun withdraw(showing: Collection<Target.Id>): List<Target.Id> = showing.filter { it !in ringing }
+
     companion object {
         /** How far ahead alarms are set, and how many at most: the phone limits how many an app may hold. */
         const val DAYS_AHEAD = 7
         const val MAX_ALARMS = 100
 
-        fun of(s: Snapshot, c: Context, since: Moment?): Plan {
+        /** From the models the screens already use ([today], [todo]), so the widget and the app say the same thing. */
+        fun of(s: Snapshot, c: Context, today: DayModel, todo: ToDoModel): Plan {
             val now = c.moment
             val settings = s.settings
             val nags = settings.nags
             val window = Span(now - (nags * NAG_GAP + Moment.DAY), now + DAYS_AHEAD * Moment.DAY)
-            val alarms = s.occurrences(window).asSequence()
-                .filter { it.open && it.item.kind.alerts && it.start != null }
-                .flatMap { o ->
-                    ringsOf(o, nags, settings).asSequence().withIndex().mapNotNull { (n, at) ->
+            val ringable = s.occurrences(window).filter { it.open && it.item.kind.alerts && it.start != null }.map { it to ringsOf(it, nags, settings) }
+            val alarms = ringable.asSequence()
+                .flatMap { (o, rings) ->
+                    rings.asSequence().withIndex().mapNotNull { (n, at) ->
                         if (at <= now) null else Alarm(keyOf(o, n), at, o.id, o.at, o.item.title, n)
                     }
                 }
                 .sortedBy { it.at }.take(MAX_ALARMS).toList()
+            val ringing = ringable.filter { (_, rings) -> rings.first() <= now }.mapTo(HashSet()) { (o, _) -> o.target }
 
-            val look = Scene(s, now, c)
-            val attention = Attention.of(look)
-            val ahead = DayModel.of(s, c, c.today).blocks.filter { it.state == BlockState.RUNNING || it.state == BlockState.NEXT || it.state == BlockState.NORMAL }
+            val ahead = today.blocks.filter { it.state == BlockState.RUNNING || it.state == BlockState.NEXT || it.state == BlockState.NORMAL }
             val first = ahead.firstOrNull()
             val lead = when {
                 first == null -> Words.NOTHING_ELSE
                 first.state == BlockState.RUNNING -> Words.until(first.title, first.occurrence.span!!.end.time, c)
                 else -> Words.entry(first.occurrence, c)
             }
-            val todo = ToDoModel.of(s, c, attention)
             val widget = Widget(lead, first?.occurrence, ahead.drop(1).take(Widget.THEN).map { it.occurrence }, todo.count, todo.warm)
             val turn = Moment.startOf(c.today.plusDays(1))
             val change = first?.occurrence?.span?.let { if (first.state == BlockState.RUNNING) it.end else it.start }
             val wake = if (change != null && change > now && change < turn) change else turn
+            return Plan(alarms, widget, ringing, wake)
+        }
 
-            // Missed by the attention rule, and only what became missed since the last run.
-            val missed = if (since == null) emptyList() else look.around.filter { o ->
-                Missed.reason(o, look) != null && o.item.kind.missedAt(o, settings)!! > since
-            }
-            return Plan(alarms, widget, missed, wake)
+        /** What became missed (by the attention rule) since [since], when the phone last ran: listed once after a restart. */
+        fun missed(s: Snapshot, c: Context, since: Moment): List<Occurrence> {
+            val look = Scene(s, c.moment, c)
+            return look.around.filter { o -> Missed.reason(o, look) != null && o.item.kind.missedAt(o, s.settings)!! > since }
         }
 
         /**
@@ -99,6 +105,9 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val missed: List<Oc
  * What a ring shows: its [heading] ("Dentist in 15 min", "Dentist, now", "Time to start: Pay rent", or a reminder's title) and
  * when. Done and Snooze act on `item` at `at`, and only on what can be finished: an appointment just passes.
  */
-data class Ring(val item: Long, val at: Moment?, val title: String, val heading: String, val time: String, val glyph: String, val finishable: Boolean)
+data class Ring(val item: Long, val at: Moment?, val title: String, val heading: String, val time: String, val glyph: String, val finishable: Boolean) {
+    /** What rang, as a command names it. */
+    val target: Target.Id get() = Target.Id(item, at)
+}
 
 data class AlarmChanges(val set: List<Alarm>, val cancel: List<String>)

@@ -121,10 +121,13 @@ fun Capture(screen: Screen, onDone: () -> Unit) = Closes(screen) {
 private fun DockArea(screen: Screen, standalone: Boolean) {
     val z = screen.zones
     val message = message(screen, z.message)
+    // The time to answer by voice without a press: when it is up with nothing said, listening stops quietly.
+    val window = screen.listening.window
+    LaunchedEffect(window) { window?.let { delay(it.millis.toLong()); screen.listening.windowEnded(it) } }
     Swap(z.dock, key = { if (it == DockState.LISTENING) DockState.REST else it }, grow = true) { dock ->
         when (dock) {
             DockState.REST, DockState.LISTENING -> Dock(
-                heard = if (dock == DockState.LISTENING) screen.listening.heard?.ifEmpty { Words.LISTENING } ?: Words.LISTENING else null,
+                heard = if (dock == DockState.LISTENING) screen.listening.line ?: Words.LISTENING else null,
                 message = message,
                 hint = if (screen.learned) null else Words.HOLD_TO_TALK,
                 standalone = standalone,
@@ -169,7 +172,7 @@ private fun Mic(screen: Screen, large: Boolean = false) {
     val state = when { l.busy -> MicState.Busy; l.active -> MicState.Listening; else -> MicState.Idle }
     MicButton(
         Words.TALK, Words.LET_GO_TO_CANCEL, state, { l.level }, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled,
-        large,
+        large, l.window,
     )
 }
 
@@ -208,7 +211,7 @@ private fun ReadingSheet(screen: Screen, r: Focus.Reading) =
 @Composable
 private fun VoiceRow(screen: Screen) =
     Row(verticalAlignment = Alignment.CenterVertically) {
-        screen.listening.heard?.let { Txt(it.ifEmpty { Words.LISTENING }, Role.Quiet, Modifier.weight(1f), latest = true) } ?: Spacer(Modifier.weight(1f))
+        screen.listening.line?.let { Txt(it, Role.Quiet, Modifier.weight(1f), latest = true) } ?: Spacer(Modifier.weight(1f))
         GlyphButton(Words.TYPE, Glyph.KEYBOARD, screen::startTyping)
         Mic(screen)
     }

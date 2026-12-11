@@ -7,6 +7,7 @@ import sched.app.ui.VoiceControl
 import sched.engine.Device
 import sched.engine.Engine
 import sched.engine.Input
+import sched.engine.Source
 import sched.engine.MemoryTables
 import sched.engine.Requirement
 import sched.engine.TableStore
@@ -37,16 +38,21 @@ class Stage(unmet: Set<Requirement> = emptySet(), capture: Boolean = false) {
 class FakePlatform : Platform {
     private val flags = mutableSetOf("firstRunDone", "hintedFinish")
     var hearing = "Dentist on Thursday at 3"
+    /** Words the next sessions hear, in order, before [hearing]; and what a session sends when it is stopped, said aloud. */
+    val next = ArrayDeque<String>()
+    var sends: String? = null
     override fun flag(name: String) = name in flags
     override fun setFlag(name: String) { flags += name }
     fun clear(name: String) { flags -= name }
     override val micAllowed = true
     override fun fix(r: Requirement) {}
     override fun voice(hearing: (String) -> Unit, level: (Float) -> Unit, heard: (Input) -> Unit) = object : VoiceControl {
-        override fun start() { hearing(this@FakePlatform.hearing); level(0.7f) }
-        override fun stop() {}
+        override fun start() { hearing(next.removeFirstOrNull() ?: this@FakePlatform.hearing); level(0.7f) }
+        override fun stop() { sends?.let { sends = null; heard(Input.Text("voice${it.hashCode()}", it, Source.VOICE)) } }
         override fun cancel() {}
     }
+    override fun whenQuiet(then: () -> Unit) = then()
+    override val screenReader = false
     override fun readTime(millis: Int, hasButton: Boolean) = millis
     override fun write(uri: Uri, text: String) = true
     override fun read(uri: Uri): String? = null

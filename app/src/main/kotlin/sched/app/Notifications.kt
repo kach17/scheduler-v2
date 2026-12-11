@@ -6,9 +6,13 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
+import android.os.Bundle
 import sched.engine.Button
+import sched.engine.Moment
 import sched.engine.Notice
+import sched.engine.Plan
 import sched.engine.Ring
+import sched.engine.Target
 import sched.engine.Words
 
 /**
@@ -39,6 +43,8 @@ object Notifications {
             .setContentTitle(r.heading)
             .setContentText(r.time)
             .setCategory(Notification.CATEGORY_REMINDER)
+            // What it rang for, so the plan can say when it no longer holds (withdraw).
+            .addExtras(Bundle().apply { putLong(ITEM, r.item); r.at?.let { putInt(AT, it.minutes) } })
             .setContentIntent(Open.app(context, Destination.Item(r.item, r.at), id))
             .setAutoCancel(true)
         // An appointment just passes: its heads-up and its start ring have nothing to finish or put off.
@@ -47,6 +53,19 @@ object Notifications {
             n.addAction(action(context, Words.SNOOZE, R.drawable.ic_bell, ActionReceiver.SNOOZE, id) { onItem(r) })
         }
         post(context, id, n.build())
+    }
+
+    /**
+     * Takes back the rings that no longer hold (finished, deleted or moved since), reconciled against the plan as alarms are.
+     * Only rings: a notice that replaced one keeps its own time.
+     */
+    fun withdraw(context: Context, plan: Plan) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val showing = nm.activeNotifications.filter { it.notification.channelId == RINGS }.mapNotNull { sbn ->
+            val e = sbn.notification.extras
+            if (!e.containsKey(ITEM)) null else Target.Id(e.getLong(ITEM), if (e.containsKey(AT)) Moment(e.getInt(AT)) else null)
+        }
+        plan.withdraw(showing).forEach { nm.cancel(idOf(it.id, it.at?.minutes)) }
     }
 
     /** The result of a notification action, in place of the ring, gone after the notice's own time. */
@@ -98,4 +117,6 @@ object Notifications {
     }
 
     private const val MAX_LINES = 6
+    private const val ITEM = "sched.item"
+    private const val AT = "sched.at"
 }

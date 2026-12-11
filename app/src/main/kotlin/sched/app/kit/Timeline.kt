@@ -35,7 +35,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.max
-import kotlin.math.abs
 import sched.engine.Look
 
 /** Where one block sits: its start and length in minutes from midnight, and its lane of `lanes` beside what overlaps it. */
@@ -66,13 +65,9 @@ fun TimelineSurface(
     val topPx = with(density) { top.toPx() }
     fun y(minute: Int): Dp = top + hour * (minute - base) / 60f
     fun px(minute: Int) = ((minute - base) * hourPx / 60).toInt().coerceAtLeast(0)
-    val glide = rememberGlide()
-    // A glide settles, never rushes: a long way jumps to a screen away first, then glides the rest.
-    suspend fun glideTo(target: Int) {
-        val far = scroll.viewportSize
-        if (far > 0 && abs(scroll.value - target) > far * 2) scroll.scrollTo(if (target > scroll.value) target - far else target + far)
-        scroll.animateScrollTo(target, glide)
-    }
+    val spec = rememberGlide()
+    // A screen's height is one step.
+    suspend fun glideTo(target: Int) = glide(scroll.value, target, scroll.viewportSize, { scroll.scrollTo(it) }) { scroll.animateScrollTo(it, spec) }
     LaunchedEffect(focus) { if (focus != null) glideTo(px(focus - LEAD_MINUTES)) }
     LaunchedEffect(home) { if (home > 0) glideTo(0) }
     // Scrolling changes the position every frame; only crossing the line is news, so only that recomposes.

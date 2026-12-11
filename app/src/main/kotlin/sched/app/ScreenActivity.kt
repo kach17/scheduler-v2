@@ -1,0 +1,87 @@
+package sched.app
+
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import sched.app.kit.SchedTheme
+import sched.app.ui.Screen
+import sched.engine.Event
+
+/**
+ * A window onto the one [Screen]: the app and the capture screen are both one. The engine lives in [App]; this connects it to
+ * what is drawn while it is in front (changes, rings, the minute) and lets go when it is not.
+ */
+abstract class ScreenActivity(private val capture: Boolean) : ComponentActivity() {
+    protected lateinit var screen: Screen
+        private set
+    private var links: List<AutoCloseable> = emptyList()
+    private val ticker = Handler(Looper.getMainLooper())
+
+    /** The one clock while it is open: it wakes as each minute turns, not on a loop, so the now-line is never late. */
+    private val tick = object : Runnable {
+        override fun run() {
+            App.of(this@ScreenActivity).engine.tick()
+            ticker.postDelayed(this, MINUTE_MS - System.currentTimeMillis() % MINUTE_MS + TURN_SLACK_MS)
+        }
+    }
+
+    /** What it draws of the screen. */
+    @Composable protected abstract fun Content()
+
+    /** Where the intent that opened it wants to go. Not called again when Android recreates it: that was already handled. */
+    protected abstract fun opened(intent: Intent?)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        screen = Screen(App.of(this).engine, AndroidPlatform(this), capture)
+        setContent {
+            val dark = screen.dark(isSystemInDarkTheme())
+            // The bar icons follow the app's theme, not the phone's: a dark app on a light phone keeps light icons.
+            SideEffect { bars(dark) }
+            SchedTheme(dark = dark) { Content() }
+        }
+        if (savedInstanceState == null) opened(intent)
+    }
+
+    private var barsDark: Boolean? = null
+    private fun bars(dark: Boolean) {
+        if (dark == barsDark) return
+        barsDark = dark
+        val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val engine = App.of(this).engine
+        links = listOf(
+            engine.observe { runOnUiThread { screen.changed() } },
+            engine.events { e -> if (e is Event.Rang) runOnUiThread { screen.rang(e.ring) } },
+        )
+        screen.resumed()
+        ticker.post(tick)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        links.forEach { it.close() }
+        links = emptyList()
+        ticker.removeCallbacks(tick)
+        screen.pause()
+    }
+}
+
+private const val MINUTE_MS = 60_000L
+
+/** Wakes just after the minute turns, so the clock it reads has already turned. */
+private const val TURN_SLACK_MS = 50L

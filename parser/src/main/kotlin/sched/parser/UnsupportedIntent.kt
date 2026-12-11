@@ -8,8 +8,13 @@ package sched.parser
 internal val UnsupportedIntent = Intent("unsupported", { UNSUPPORTED.containsMatchIn(it.t) }) { Command.Unknown(it.text) }
 
 private val UNSUPPORTED = Regex(
-    """^(?:rename\b.+\bto\b|snooze\b|(?:extend|shorten|lengthen)\b|(?:set|start)(?: me)? (?:a |an )?timer\b|timer for\b|stop\b.+\bseries$)""",
+    """^(?:rename\b.+\bto\b|(?:extend|shorten|lengthen)\b|(?:set|start)(?: me)? (?:a |an )?timer\b|timer for\b|stop\b.+\bseries$)""",
 )
 
-/** A correction with nothing to correct ("no, Thursday" as the first thing said) must not become a task titled "No". */
-internal val OrphanCorrectionIntent = Intent("correction", { Correction.moment(it.text, it.now) != null }) { Command.Unknown(it.text) }
+/**
+ * A correction with nothing just made to correct ("actually Thursday"): a change to the item in focus, if there is one. It
+ * never becomes a task titled "No".
+ */
+internal val OrphanCorrectionIntent = Intent("correction", { Correction.moment(it.text, it.now) != null }) { u ->
+    Command.Open(null, Said(emptyList(), Status.CHANGE, strong = false, asks = false, at = Correction.moment(u.text, u.now)!!))
+}

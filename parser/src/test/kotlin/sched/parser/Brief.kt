@@ -17,6 +17,9 @@ internal fun brief(c: Command): String {
         is Command.Skip -> "skip|${c.target}|${c.date?.toString()?.substring(5) ?: ""}"
         is Command.Shift -> "shift|${c.target}|${c.minutes}"
         is Command.Query -> "query|${c.scope.name.lowercase()}"
+        // A plain new thing reads as the item it would be; a report or question as what it says, for the engine to place.
+        is Command.Open -> if (c.create != null && c.said.status == null && !c.said.asks) brief(c.create)
+            else "said|${if (c.said.asks) "asks" else c.said.status?.name?.lowercase() ?: ""}${if (c.said.strong) "!" else ""}|${c.said.words.joinToString(" ")}|${w(c.said.at)}"
         is Command.Unknown -> "unknown"
         Command.Undo -> "undo"
     }

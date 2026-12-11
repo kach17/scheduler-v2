@@ -38,8 +38,8 @@ what is the capital of france => unknown
 should i call mom => unknown
 every other Tuesday at 7pm judo => task|Judo|19:00|due ||every 2 weekly tue
 rename dentist to orthodontist => unknown
-snooze that => unknown
-no, Thursday => unknown
+snooze that => said|later!||
+no, Thursday => said|change||12-10
 set a timer for 10 minutes => unknown
 extend the meeting by 15 minutes => unknown
 stop the judo series => unknown
@@ -160,13 +160,99 @@ its due saturday => task|||due 12-12||
 I need to get the form done by friday => task|The form||due 12-11||
 alarm at 6:30 tomorrow => task|Alarm|12-08 06:30|due ||
 gym tomorrow evening => task|Gym|12-08|due ||
+# Items first (README): reports and questions about an item are described, not decided; the engine finds the item.
+# `said|status|words|when`, "!" when it is plainly a report that never becomes a new item.
+done take pills => said|done!|take pills|
+done with take pills => done|take pills
+done with the pills => done|the pills
+took my pills => said|done!|take pills|
+i took my pills => said|done!|take pills|
+took pills => said|done!|take pills|
+pills done => said|done!|pills|
+took the pills => said|done!|take pills|
+i've taken my pills => said|done!|take pills|
+done pills => said|done!|pills|
+called mom => task|Called mom||due ||
+i called mom => task|I called mom||due ||
+call mom done => said|done!|call mom|
+done calling mom => said|done!|calling mom|
+finished calling mom => said|done!|calling mom|
+i finished calling mom => done|calling mom
+mark call mom as done => done|call mom
+mark call mom done => done|call mom
+check off call mom => done|call mom
+tick off buy milk => done|buy milk
+bought milk => said|done!|buy milk|
+i bought milk => said|done!|buy milk|
+got milk => said|done!|get milk|
+buy milk done => said|done!|buy milk|
+done buy milk => said|done!|buy milk|
+went to the gym => said|done!|gym|
+did gym => said|done!|gym|
+gym done => said|done!|gym|
+did the gym => said|done!|gym|
+finished gym => said|done!|gym|
+completed gym => said|done!|gym|
+i'm done with gym => done|gym
+that's done => said|done!||
+done => said|done!||
+i did it => said|done!||
+finished => said|done!||
+did it => said|done!||
+skip gym => skip|gym|
+skip gym today => skip|gym|12-07
+skipping gym => said|skip|gym|
+not going to the gym today => said|skip|gym|12-07
+no gym today => said|skip|gym|12-07
+cancel dentist => cancel|dentist
+dentist is cancelled => said|cancel!|dentist|
+dentist cancelled => said|cancel!|dentist|
+forget the dentist => said|cancel!|dentist|
+never mind the dentist => said|cancel!|dentist|
+don't need to buy milk => said|cancel!|buy milk|
+remove buy milk => cancel|buy milk
+delete milk => cancel|milk
+remind me again in 10 minutes => said|later!||12-07 08:10
+snooze => said|later!||
+snooze pills => said|later!|pills|
+later => said|later||
+pills later => said|later|pills|
+push call mom to 3pm => move|call mom|15:00
+call mom at 3pm instead => said|change|call mom|15:00
+move call mom to tomorrow => move|call mom|12-08
+postpone gym => move|gym|
+did i take my pills => said|asks!|take pills|
+have i called mom => said|asks!|called mom|
+what did i miss => unknown
+running late => task|Running late||due ||
+i'm running late for the dentist => task|I'm running late for the dentist||due ||
+dentist is at 2 now => task|Dentist is now|14:00|due ||
+dentist moved to 2pm => said|change|dentist|14:00
+change dentist to 2pm => move|dentist|14:00
+make gym 7pm => task|Gym|19:00|due ||
+gym at 7 instead => said|change|gym|07:00
+tomorrow instead => said|change||12-08
+actually tomorrow => said|change||12-08
+no, at 3 => said|change||15:00
+rename buy milk to buy oat milk => unknown
+call mom is done => said|done!|call mom|
+pills are done => said|done!|pills|
+already took my pills => said|done!|take pills|
+just took my pills => said|done!|take pills|
+i've done my pills => done|my pills
+not today => said|skip||12-07
+not now => said|later||
+can't make the dentist => said|cancel!|dentist|
+dentist isn't happening => said|cancel!|dentist|
+start gym => task|Start gym||due ||
+starting gym now => task|Starting gym now||due ||
+remind me about the dentist 30 minutes before => remind|Dentist||
 """
 
 /** Sentences that parse wrongly or not at all today. Not asserted; promote one to [CORPUS] when it is fixed. */
 internal val GAPS = mapOf(
     "pay rent on the 1st of every month at 9" to "day of month ignored; 'on the 1st' stays in the title",
     "cancel all meetings tomorrow" to "bulk cancel is not understood",
-    "the meeting got moved to 4" to "a statement, not a command: becomes an appointment without a time",
     "twice a week gym" to "'twice a week' not understood",
     "first Monday of every month at 10 team sync" to "'first Monday of the month' not understood",
     "judo every Tuesday at 7pm until January" to "end of a series not understood",

@@ -10,28 +10,36 @@ import android.text.format.DateFormat
 import sched.engine.Alarm
 import sched.engine.Engine
 import sched.engine.Moment
+import sched.engine.Plan
 import sched.engine.Device
 import sched.engine.Requirement
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * Brings the phone in line with the engine's plan: sets and cancels alarms, refreshes the widget, sets one wake for when the
- * widget would next say something else, and after a restart lists what was missed. It saves which alarms it set, so it knows
- * what to cancel even after the process was killed. The wake comes back here, through the same plan: nothing polls.
+ * The one door to the phone: brings it in line with the engine's plan. Sets and cancels alarms, takes back rings that no
+ * longer hold, redraws the widget, sets one wake for when the widget would next say something else, and after a restart
+ * lists what was missed. It saves which alarms it set, so it knows what to cancel even after the process was killed. The
+ * wake comes back here, through the same plan: nothing polls. A plan it has already applied costs nothing.
  */
 class Phone(private val context: Context, private val engine: Engine) {
     private val prefs = context.getSharedPreferences("phone", Context.MODE_PRIVATE)
     private val alarms = context.getSystemService(AlarmManager::class.java)
+    private var applied: Plan? = null
 
     /**
      * `fresh`: the clock or zone changed or the app was replaced, so every alarm is set again.
      * `booted`: the phone just started, so whatever was missed while it was off is listed in one notification.
+     * `redraw`: the launcher asked for the widget, so it is drawn even if it shows the same.
      */
     @Synchronized
-    fun reconcile(fresh: Boolean = false, booted: Boolean = false) {
-        val since = prefs.getString(RAN, null)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
-        val plan = engine.reconcile(since)
+    fun reconcile(fresh: Boolean = false, booted: Boolean = false, redraw: Boolean = false) {
+        val plan = engine.reconcile()
+        if (booted) prefs.getString(RAN, null)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }?.let { since ->
+            engine.missed(since).takeIf { it.isNotEmpty() }?.let { m -> Notifications.missed(context, m.map { engine.line(it, withDay = true) }) }
+        }
+        if (redraw) Widgets.refresh(context, plan.widget, force = true)
+        if (plan == applied && !fresh) return
         val held = if (fresh) emptyMap() else prefs.getStringSet(HELD, emptySet()).orEmpty().mapNotNull { e ->
             val (key, at) = e.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
             at.toIntOrNull()?.let { key to Moment(it) }
@@ -40,9 +48,11 @@ class Phone(private val context: Context, private val engine: Engine) {
         val changes = plan.against(held)
         changes.cancel.forEach { alarms.cancel(ring(it, null)) }
         changes.set.forEach { set(it) }
-        Widgets.refresh(context, plan.widget, force = fresh)
+        Notifications.withdraw(context, plan)
+        if (!redraw) Widgets.refresh(context, plan.widget, force = fresh)
         at(plan.wake, wake())
-        if (booted && plan.missed.isNotEmpty()) Notifications.missed(context, plan.missed.map { engine.line(it, withDay = true) })
+        applied = plan
+        // When it last ran, for what was missed while the phone was off. Every ring changes the plan, so it stays current.
         prefs.edit()
             .putStringSet(HELD, plan.alarms.map { "${it.key}=${it.at.minutes}" }.toSet())
             .putString(RAN, LocalDateTime.now().toString())

@@ -35,6 +35,12 @@ sealed interface Command {
     /** Move an existing item by an amount: positive = later, negative = earlier. */
     data class Shift(val target: String, val minutes: Int) : Command
 
+    /**
+     * A sentence no clear rule claims: the engine decides with the person's items in hand (README: items first). [create] is the
+     * new item it would be if it names nothing on the list; null when it can never be one (a question, a correction).
+     */
+    data class Open(val create: Command?, val said: Said) : Command
+
     data class Query(val scope: QueryScope, val range: TimeRange) : Command
     data class Unknown(val text: String) : Command
     /** "undo", "undo that": take back the last change. */

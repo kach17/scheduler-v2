@@ -14,8 +14,6 @@ internal object Vocab {
     val KIND_WORDS: List<String> = KINDS.values.flatten()
     val APPOINTMENT_WORDS: List<String> = KINDS.getValue(Kind.APPOINTMENT)
 
-    fun kindOf(word: String): Kind? = KINDS.entries.firstOrNull { word in it.value }?.key
-
     /** Small words that link a thing to its details; they never belong at the end of a title. */
     val CONNECTIVES = listOf(
         "at", "on", "for", "by", "in", "to", "from", "before", "until", "due", "about", "around", "approximately", "roughly",
@@ -24,7 +22,6 @@ internal object Vocab {
     )
     /** Words that say nothing about which item is meant when matching a spoken target against titles. */
     val FILLER = setOf("my", "the", "a", "an", "to", "of", "for", "that", "please", "with")
-    val TARGET_STOP: Set<String> = FILLER + KIND_WORDS
 
     private fun alt(words: List<String>) = words.joinToString("|")
     val KIND_ONLY = Regex("""^(${alt(KIND_WORDS)})$""")

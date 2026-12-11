@@ -22,10 +22,14 @@ internal fun Parsed.toCommand(): Command = when (this) {
     )
     Parsed.Undo -> Undo()
     is Parsed.Unknown -> Unknown(text)
+    is Parsed.Open -> Statement(create?.toCommand(), said)
 }
 
 /** It names something that already exists, or asks about the plan: said while a question is open, it replaces the question. */
-internal fun Parsed.isAboutExisting() = this !is Parsed.Unknown && this !is Parsed.CreateTask &&
-    this !is Parsed.CreateAppointment && this !is Parsed.AddReminder
+internal fun Parsed.isAboutExisting() = when (this) {
+    is Parsed.Unknown, is Parsed.CreateTask, is Parsed.CreateAppointment, is Parsed.AddReminder -> false
+    is Parsed.Open -> said.status != null || said.asks
+    else -> true
+}
 
 private fun named(t: String): Target? = t.takeIf { it.isNotBlank() }?.let { Target.Named(it) }

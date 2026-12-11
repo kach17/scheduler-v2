@@ -4,6 +4,9 @@ import sched.app.ui.VoiceControl
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.speech.tts.UtteranceProgressListener
+import android.os.Looper
+import android.os.Handler
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -110,20 +113,45 @@ class Voice(private val context: Context, private val listener: Listener) : Voic
     private fun fault(f: Failure, missing: Requirement? = null) = Input.Fault(UUID.randomUUID().toString(), f, missing)
 }
 
-/** Speaks the engine's spoken lines. Only answers to spoken input are ever spoken. */
+/**
+ * Speaks the engine's spoken lines. Only answers to spoken input are ever spoken. It says when it has finished ([whenQuiet]),
+ * so the mic listening for an answer never hears the question. Use it on the main thread.
+ */
 class Speaker(context: Context) {
     private var ready = false
     private lateinit var tts: TextToSpeech
+    private val main = Handler(Looper.getMainLooper())
+    private var speaking = false
+    private val waiting = ArrayList<() -> Unit>()
 
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
             ready = status == TextToSpeech.SUCCESS
-            if (ready) tts.language = Locale.US
+            if (ready) {
+                tts.language = Locale.US
+                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) { main.post { quiet() } }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) { main.post { quiet() } }
+                    override fun onError(utteranceId: String?, errorCode: Int) { main.post { quiet() } }
+                })
+            }
         }
     }
 
     fun say(line: String) {
-        if (ready) tts.speak(line, TextToSpeech.QUEUE_FLUSH, null, "sched")
+        if (!ready) return
+        speaking = tts.speak(line, TextToSpeech.QUEUE_FLUSH, null, "sched") == TextToSpeech.SUCCESS
+    }
+
+    fun whenQuiet(then: () -> Unit) { if (speaking) waiting += then else then() }
+
+    private fun quiet() {
+        speaking = false
+        val now = waiting.toList()
+        waiting.clear()
+        now.forEach { it() }
     }
 }
 

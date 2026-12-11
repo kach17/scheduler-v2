@@ -50,7 +50,7 @@ One vocabulary (`Look`), drawn once in `kit/States.kt`.
 | Busy | the loading indicator inside the thing touched |
 
 ## Interaction
-- **Touches:** tap does or opens · hold the mic to speak, slide away to cancel · tap the mic to speak until silence · hold a block to finish it (it fills as you hold) · swipe the day sideways. No other gestures.
+- **Touches:** tap does or opens · hold the mic to speak, slide away to cancel · tap the mic to speak until silence · asked something after you spoke, the mic listens again by itself once the question has been said, for a few seconds (a ring drains around it; silence ends it quietly; never after typing or a result, nor with a screen reader on) · hold a block to finish it (it fills as you hold) · swipe the day sideways. No other gestures.
 - **Haptics:** start, tick, commit, reject. Nothing else vibrates.
 - **Motion:** the theme's springs. A container grows out of what was pressed and folds back into it; when it opens, its rows come in one after another, once; a state change morphs; a refused press shakes once. Only presses bounce.
   - **Change goes the way you moved it.** A swiped day or month slides with the finger, and the title changes with it, at the halfway point, not after it settles. Tapping a later day or month slides the same way.
@@ -61,6 +61,7 @@ One vocabulary (`Look`), drawn once in `kit/States.kt`.
   - **The phone's animations off**: things change at once; a fill that means time still takes its time.
   - **Motion is read when drawing**: what moves every frame repaints, never rebuilds. Unchanged data is skipped, and the clock wakes on the minute.
 - **Nothing is lost to the phone**: turning it, or changing its theme or text size, keeps everything where it was.
+- **Nothing stale stays out**: a ring for something finished, deleted or moved later goes away by itself.
 - **One way back to today**: the same Today button in the top bar and in the month, shown whenever you are away from today.
 - **A fill means progress**, everywhere: a hold as it goes, a block happening now, the time left on a message's button. Nothing else fills.
 - **Finding a time** (the to-do list's Later today, "later" by voice, a day with no time named, the ready answers to "When?"): never sooner than 15 minutes from now, starting on a quarter hour, with 10 minutes kept free before and after what is planned, and the whole length fitting. Nothing today fits: tomorrow, at its own time.

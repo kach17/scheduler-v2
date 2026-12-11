@@ -27,6 +27,9 @@ class AndroidPlatform(private val activity: Activity) : Platform {
         override fun heard(input: Input) = heard(input)
     })
 
+    override fun whenQuiet(then: () -> Unit) = App.of(activity).speaker.whenQuiet(then)
+    override val screenReader get() = activity.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
+
     override fun readTime(millis: Int, hasButton: Boolean): Int {
         val flags = AccessibilityManager.FLAG_CONTENT_TEXT or if (hasButton) AccessibilityManager.FLAG_CONTENT_CONTROLS else 0
         return activity.getSystemService(AccessibilityManager::class.java).getRecommendedTimeoutMillis(millis, flags)

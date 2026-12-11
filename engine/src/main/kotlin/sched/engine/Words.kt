@@ -150,6 +150,13 @@ object Words {
     fun deleted(title: String, one: Moment?, c: Context) = line("Deleted", title, one?.let { at(it, c) }, emptyList())
     fun done(title: String) = "Done, $title"
     fun alreadyDone(title: String) = "$title is already done"
+    fun notFound(words: String) = if (words.isBlank()) "Couldn't find that" else "Couldn't find $words"
+    /** "did I take my pills": done, or not yet with when it is. */
+    fun doneYet(o: Occurrence, c: Context) = if (o.done) "Yes, ${o.item.title} is done"
+        else listOfNotNull("Not yet: ${o.item.title}", o.start?.let { at(it, c) }).joinToString(", ")
+    fun askNewOrChange(title: String) = "A new one, or move $title?"
+    const val ADD_NEW = "Add new"
+    fun moveItem(title: String) = "Move $title"
     fun skipped(title: String, m: Moment?, c: Context) = line("Skipped", title, m?.let { at(it, c) }, emptyList())
     fun alreadySkipped(title: String) = "$title is already skipped"
     fun overlaps(title: String) = "overlaps $title"

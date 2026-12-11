@@ -5,8 +5,6 @@ package sched.app.kit
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -25,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
@@ -46,23 +43,20 @@ enum class Heft { Regular, Large }
 fun ActionButton(
     label: String, onClick: () -> Unit, tone: Tone = Tone.Quiet, modifier: Modifier = Modifier,
     heft: Heft = Heft.Regular, glyph: Glyph? = null, busy: Boolean = false, fill: (() -> Float)? = null, refused: Int = 0,
-    spoken: String? = null, index: Int = 0, count: Int = 1, source: MutableInteractionSource? = null,
+    spoken: String? = null, index: Int = 0, count: Int = 1, press: Press = rememberPress(),
 ) {
     val haptic = rememberHaptics()
-    val press = source ?: remember { MutableInteractionSource() }
-    val pressed by press.collectIsPressedAsState()
     val waits = busy && tone == Tone.Main
     val container by animateColorAsState(if (waits) Ink.accentSoft else tone.container(), Motion.effects(), label = "button")
     val ink by animateColorAsState(if (waits) Ink.onAccentSoft else tone.ink(), Motion.effects(), label = "buttonInk")
-    val settle by animateFloatAsState(if (pressed) PRESSED_SCALE else 1f, Motion.fastSpatial(), label = "buttonScale")
     val pad = if (heft == Heft.Large) Space.Xl else Space.L
     Surface(
         onClick = { if (!busy) { haptic(if (tone == Tone.Main) Haptic.Commit else Haptic.Tick); onClick() } },
         modifier = modifier.marksOrigin().heightIn(min = if (heft == Heft.Large) Measure.ButtonLarge else Measure.Button).shake(refused)
             .then(if (spoken != null) Modifier.semantics { contentDescription = spoken } else Modifier),
-        shape = Corners.button(pressed, index, count), color = container, contentColor = ink,
+        shape = Corners.button(press.pressed, index, count), color = container, contentColor = ink,
         border = if (tone == Tone.Quiet) BorderStroke(Measure.Outline, Ink.outline) else null,
-        interactionSource = press,
+        interactionSource = press.source,
     ) {
         Box(
             Modifier.heightIn(min = if (heft == Heft.Large) Measure.ButtonLarge else Measure.Button).drawBehind {
@@ -74,7 +68,7 @@ fun ActionButton(
             Swap(busy) { waiting ->
                 if (waiting) Busy(ink, Modifier.padding(horizontal = pad))
                 else Row(
-                    Modifier.padding(horizontal = pad).graphicsLayer { scaleX = settle; scaleY = settle },
+                    Modifier.padding(horizontal = pad).settles(press),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Xs),
                 ) {
                     if (glyph != null) GlyphIcon(glyph, size = Measure.IconSmall)
@@ -115,11 +109,10 @@ data class Act(val label: String, val onClick: () -> Unit, val tone: Tone, val b
 fun ButtonRow(acts: List<Act>, connected: Boolean = false, heft: Heft = Heft.Large, modifier: Modifier = Modifier) =
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (connected) ButtonGroupDefaults.ConnectedSpaceBetween else Space.S)) {
         acts.forEachIndexed { i, a ->
-            val source = remember { MutableInteractionSource() }
-            val pressed by source.collectIsPressedAsState()
-            val share by animateFloatAsState(if (pressed) PRESSED_SHARE else 1f, Motion.fastSpatial(), label = "share")
+            val press = rememberPress()
+            val share by animateFloatAsState(if (press.pressed) PRESSED_SHARE else 1f, Motion.fastSpatial(), label = "share")
             ActionButton(
-                a.label, a.onClick, a.tone, Modifier.weight(share), heft, busy = a.busy, source = source,
+                a.label, a.onClick, a.tone, Modifier.weight(share), heft, busy = a.busy, press = press,
                 index = if (connected) i else 0, count = if (connected) acts.size else 1,
             )
         }
@@ -154,20 +147,16 @@ fun Answers(options: List<String>, onPick: (Int) -> Unit) =
 @Composable
 fun GlyphButton(label: String, glyph: Glyph, onClick: () -> Unit, modifier: Modifier = Modifier, filled: Boolean = false) {
     val haptic = rememberHaptics()
-    val press = remember { MutableInteractionSource() }
-    val pressed by press.collectIsPressedAsState()
-    val settle by animateFloatAsState(if (pressed) PRESSED_SCALE else 1f, Motion.fastSpatial(), label = "iconScale")
-    val disc by animateColorAsState(if (filled) Ink.accent else if (pressed) Ink.block else Color.Transparent, Motion.effects(), label = "iconDisc")
+    val press = rememberPress()
+    val disc by animateColorAsState(if (filled) Ink.accent else if (press.pressed) Ink.block else Color.Transparent, Motion.effects(), label = "iconDisc")
     Surface(
         onClick = { haptic(if (filled) Haptic.Commit else Haptic.Tick); onClick() },
         modifier = modifier.marksOrigin().size(if (filled) Measure.Mic else Measure.Touch).semantics { contentDescription = label },
-        shape = Corners.button(pressed), color = disc, contentColor = if (filled) Ink.onAccent else LocalContentColor.current, interactionSource = press,
+        shape = Corners.button(press.pressed), color = disc, contentColor = if (filled) Ink.onAccent else LocalContentColor.current, interactionSource = press.source,
     ) {
-        Box(contentAlignment = Alignment.Center) { Box(Modifier.graphicsLayer { scaleX = settle; scaleY = settle }) { GlyphIcon(glyph) } }
+        Box(contentAlignment = Alignment.Center) { Box(Modifier.settles(press)) { GlyphIcon(glyph) } }
     }
 }
 
-/** How much a pressed button's label settles. */
-private const val PRESSED_SCALE = 0.94f
 /** How much wider a pressed button in a shared row grows while its neighbours make room. */
 private const val PRESSED_SHARE = 1.25f

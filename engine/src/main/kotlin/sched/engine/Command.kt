@@ -17,6 +17,8 @@ data class Context(
     val clock24: Boolean = true,
     /** Requirements the phone does not meet right now. */
     val unmet: Set<Requirement> = emptySet(),
+    /** What rang a moment ago: what "done" or "later" alone means. */
+    val rang: Target.Id? = null,
 ) {
     val moment: Moment get() = Moment.of(now)
     val today: LocalDate get() = now.toLocalDate()

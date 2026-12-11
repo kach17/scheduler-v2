@@ -61,6 +61,24 @@ no => - | Okay, nothing changed
 dentist appointment tomorrow at 3pm => ask You already have Dentist appointment Tomorrow 15:00. Add it again? [Yes/No]
 @pick 1 => day 12-08 | Added, Dentist appointment, overlaps Dentist appointment [Undo]
 
+# Items first: an item named with more words asks once, a new one or a change to it
+seed: gym every day at 6pm
+gym with sam tomorrow => ask A new one, or move Gym? [Add new/Move Gym]
+@pick 1 => day 12-08 | Added, Gym with sam [Undo]
+
+# Items first: the change it offers moves the item named
+seed: gym every day at 6pm
+gym with sam tomorrow => ask A new one, or move Gym? [Add new/Move Gym]
+@pick 2 => day 12-08 | Moved, Gym [Undo]
+
+# Items first: "done" alone, with nothing ringing or on now, asks which; the answer finishes it
+seed: call mom today at 9am
+seed: take pills today at 9:30am
+@clock 10:30 => -
+done => ask Which one? [Take pills, Today 09:30/Call mom, Today 09:00]
+@pick 2 => day 12-07 | Done, Call mom [Undo]
+did i take my pills => - | Not yet: Take pills, Today 09:30
+
 # A time that has passed asks first
 call mom today at 7am => ask Today 07:00 has passed. Keep it? [Yes/No]
 yes => day 12-07 | Added, Call mom [Undo]

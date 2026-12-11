@@ -22,6 +22,10 @@ interface Platform {
     fun fix(r: Requirement)
     /** Speech: `hearing` gets the words so far, `level` how loud the voice is (0 to 1), `heard` the one input at the end. */
     fun voice(hearing: (String) -> Unit, level: (Float) -> Unit, heard: (Input) -> Unit): VoiceControl
+    /** Runs [then] once the app has finished saying something aloud; at once when it is saying nothing. */
+    fun whenQuiet(then: () -> Unit)
+    /** A screen reader is on: it reads the screen aloud, so the mic never opens by itself to hear it. */
+    val screenReader: Boolean
     /** How long something that disappears by itself should stay: `millis`, stretched to the phone's own accessibility setting. */
     fun readTime(millis: Int, hasButton: Boolean): Int
     fun write(uri: Uri, text: String): Boolean

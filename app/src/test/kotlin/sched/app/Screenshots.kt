@@ -77,6 +77,11 @@ class Screenshots(private val state: String, private val look: String) {
             "hint" to { s -> s.usualDay(); s.at(9, 10); s.platform.clear("hintedFinish") },
             "question" to { s -> s.usualDay(); s.screen.send("remind me to call dad") },
             "question-answers" to { s -> s.add("gym every day at 6pm"); s.screen.send("cancel gym") },
+            // Asked by voice: the mic listens again by itself, its ring draining, the question still showing.
+            "question-listening" to { s ->
+                s.usualDay(); s.platform.next += listOf("remind me to call dad", ""); s.platform.sends = "remind me to call dad"
+                s.screen.micPressed(); s.screen.listening.holdEnded()
+            },
             "answer" to { s -> s.usualDay(); s.add("swim tomorrow at 7am", "lunch with Sam tomorrow at 1pm"); s.screen.send("what's on tomorrow") },
             "form-new" to { s -> s.usualDay(); s.screen.openNew(MONDAY, LocalTime.of(14, 0)) },
             "form-existing" to { s -> s.usualDay(); s.screen.openItem(s.screen.dayModel(MONDAY).blocks.first { it.title.startsWith("Dentist") }.occurrence) },
@@ -92,16 +97,16 @@ class Screenshots(private val state: String, private val look: String) {
             "month" to { s -> s.usualDay(); s.screen.toggleMonth() },
             "settings" to { s -> s.screen.openSettings() },
             "settings-setup" to { s -> s.missing += Requirement.NOTIFICATIONS; s.screen.openSettings() },
-            "capture" to { s -> s.usualDay(); s.screen.listenNow() },
+            "capture" to { s -> s.usualDay(); s.screen.micPressed() },
             "capture-todo" to { s -> s.usualDay(); s.at(9, 45); s.screen.openToDo() },
-            "capture-result" to { s -> s.usualDay(); s.screen.listenNow(); s.screen.micCancelled(); s.screen.send("dentist on thursday at 3pm") },
+            "capture-result" to { s -> s.usualDay(); s.screen.micPressed(); s.screen.micCancelled(); s.screen.send("dentist on thursday at 3pm") },
             "first-run" to { s -> s.missing += Requirement.MICROPHONE; s.platform.clear("firstRunDone") },
         )
 
         /** The few drawn by default; the rest of [STATES] only with `-Pshots=all`. */
         private val NOW = listOf(
             "day-before", "day-during", "day-away", "todo", "month", "listening", "mic-busy", "message", "hint",
-            "question", "answer", "typing", "form-new", "form-changed", "settings", "first-run", "capture", "capture-result", "capture-todo",
+            "question", "question-listening", "answer", "typing", "form-new", "form-changed", "settings", "first-run", "capture", "capture-result", "capture-todo",
         )
 
         @JvmStatic

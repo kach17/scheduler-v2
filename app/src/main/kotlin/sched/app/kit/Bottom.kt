@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Matrix
@@ -67,6 +68,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -253,12 +255,14 @@ private const val HOLD_MS = 350L
  * listening until silence or the next tap. It shows the five beats in itself: pressed, it morphs and gives the start haptic;
  * listening, its shape follows the voice [level]; sliding away, it turns to cancel before the finger lifts; after release, the
  * loading indicator sits inside it; refused (or unavailable, when it is also faded), it shakes whenever [refused] changes.
- * A screen reader's activation is a tap.
+ * A screen reader's activation is a tap. Listening by itself for an answer ([window]), it gives the start haptic as a press
+ * does, and a ring around it drains over the time left; empty, it stops.
  */
 @Composable
 fun MicButton(
     label: String, cancelLabel: String, state: MicState, level: () -> Float, look: Look, refused: Int,
     onPress: () -> Unit, onHoldEnd: () -> Unit, onTap: () -> Unit, onSlideAway: () -> Unit, large: Boolean = false,
+    window: AnswerWindow? = null,
 ) {
     val size = if (large) Measure.MicLarge else Measure.Mic
     val haptic = rememberHaptics()
@@ -282,11 +286,28 @@ fun MicButton(
         when { away -> Ink.block; state == MicState.Idle -> Ink.accent; else -> Ink.accentSoft }, Motion.effects(), label = "micColor",
     )
     val ink = when { away -> Ink.main; state == MicState.Idle -> Ink.onAccent; else -> Ink.onAccentSoft }
+    // The time to answer in: real time, so it keeps its pace with the phone's animations off.
+    val left = remember { Animatable(0f) }
+    LaunchedEffect(window) {
+        if (window == null) left.snapTo(0f) else { haptic(Haptic.Start); left.snapTo(1f); left.runFor(window.millis, 0f) }
+    }
+    val ringInk = Ink.accent
+    val ring = with(LocalDensity.current) { RING_WIDTH.toPx() to RING_GAP.toPx() }
     // Busy shows only if interpreting takes noticeable time: a quick result never flashes the indicator.
     var slow by remember { mutableStateOf(false) }
     LaunchedEffect(state) { slow = false; if (state == MicState.Busy) { delay(BUSY_AFTER_MS); slow = true } }
     Box(
-        Modifier.marksOrigin().size(size).shake(refused).fade { look.fade }.clipTo { MorphShape(morph, amount.value) }.background(container)
+        Modifier.marksOrigin().size(size).shake(refused)
+            .drawWithContent {
+                drawContent()
+                val f = left.value
+                if (f > 0f) {
+                    val (w, gap) = ring
+                    val r = this.size.minDimension / 2 + gap + w / 2
+                    drawArc(ringInk, -90f, 360f * f, false, topLeft = center - Offset(r, r), size = Size(r * 2, r * 2), style = Stroke(w, cap = StrokeCap.Round))
+                }
+            }
+            .fade { look.fade }.clipTo { MorphShape(morph, amount.value) }.background(container)
             .semantics { contentDescription = if (away) cancelLabel else label; role = SemanticsRole.Button; onClick(null) { tap(); true } }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -321,6 +342,12 @@ fun MicButton(
 
 /** Busy shows after this long, and not before. */
 private const val BUSY_AFTER_MS = 300L
+
+/** A short time to answer in, by voice, without a press: drawn as a ring that drains around the mic. [key]: each window anew. */
+data class AnswerWindow(val millis: Int, val key: Int)
+
+private val RING_WIDTH = 3.dp
+private val RING_GAP = 4.dp
 
 /** How far toward the cookie the mic moves as soon as it listens, before any voice. */
 private const val LISTENING_SHAPE = 0.2f

@@ -24,32 +24,28 @@ jobs:
       # Caches Gradle downloads and build outputs between runs: the second build is much faster than the first.
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Generate debug keystore if missing
-        run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey \
-              -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
-
       - name: Scans
         run: sh tools/scan.sh
 
-      # The checks run in the same Gradle run as the build: one wait, and an APK is never built from code that fails them.
+      # The checks run in the same Gradle run as the build: one wait, and an APK is never built from code that fails them. The
+      # debug key is committed (debug.keystore), so every build installs over the last one.
       - name: Checks, then the debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :parser:checks :engine:checks :app:assembleDebug --no-daemon
+          ./gradlew :parser:checks :engine:checks :app:assembleDebug
 
       # What Compose compares by identity (so cannot skip when equal): each kit or screen parameter it calls unstable, with a
       # count. Expected: only the screen model and the kit's own lambdas. Informational; it never fails the build.
       - name: Parameters Compose compares by identity
         continue-on-error: true
-        run: grep -ho "unstable [a-zA-Z]*: [A-Za-z.<>?, ]*" app/build/compose/*-composables.txt | sort | uniq -c | sort -rn || echo "none"
+        run: |
+          grep -ho "unstable [a-zA-Z]*: [A-Za-z.<>?, ]*" app/build/compose/*-composables.txt | sort | uniq -c | sort -rn || echo "none"
 
-      # Every state in SCREENS.md in light, dark and the largest font. A failure here does not hold back the APK.
+      # Every state in SCREENS.md in light, dark and the largest font, on the build's warm Gradle. A failure here does not hold
+      # back the APK.
       - name: Screenshots
         continue-on-error: true
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: ./gradlew :app:testDebugUnitTest
 
       - name: Upload screenshots
         if: always()

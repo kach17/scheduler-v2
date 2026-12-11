@@ -2,6 +2,7 @@ package sched.app
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import sched.engine.Clock
 import sched.engine.Engine
 import sched.engine.Event
@@ -15,12 +16,13 @@ class App : Application() {
         private set
     lateinit var phone: Phone
         private set
-    private lateinit var speaker: Speaker
+    lateinit var speaker: Speaker
+        private set
 
     override fun onCreate() {
         super.onCreate()
         Notifications.channels(this)
-        engine = Engine(TableStore(Db(this)), Clock { LocalDateTime.now() }, AndroidDevice(this))
+        engine = Engine(TableStore(Db(this)), Clock { LocalDateTime.now() }, AndroidDevice(this)) { Log.e(TAG, "a listener failed", it) }
         phone = Phone(this, engine)
         speaker = Speaker(this)
         // After every change and every new minute: bring the alarms in line with the plan.
@@ -31,5 +33,6 @@ class App : Application() {
 
     companion object {
         fun of(context: Context): App = context.applicationContext as App
+        private const val TAG = "sched"
     }
 }
