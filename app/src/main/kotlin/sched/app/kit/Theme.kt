@@ -45,7 +45,7 @@ fun SchedTheme(dark: Boolean, dynamic: Boolean = true, content: @Composable () -
 }
 
 /**
- * Every colour, by what it means (DESIGN.md, Colour). The accent marks only the now-line, the next thing, what is selected and
+ * Every colour, by what it means (DESIGN.md, Tokens). The accent marks only the now-line, the next thing, what is selected and
  * the one primary button. The widget's res/values/colors.xml carries the same roles.
  */
 object Ink {
@@ -68,7 +68,7 @@ object Ink {
 }
 
 /**
- * The three shapes (DESIGN.md, Shapes), chosen by what a thing is, never by its state.
+ * The three shapes (DESIGN.md, Tokens), chosen by what a thing is, never by its state.
  */
 object Corners {
     /** Anything you press: buttons, the mic, the dock's bar, days. Fully round. */

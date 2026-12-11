@@ -14,7 +14,7 @@ enum class Dock {
 enum class Layer { SETTINGS, FIRST_RUN }
 
 /**
- * What the two containers show, for each mode (DESIGN.md, The system). At most one of them is grown; while one is, the
+ * What the two containers show, for each mode (BLUEPRINT.md, The parts). At most one of them is grown; while one is, the
  * timeline steps back and a tap on it closes what is open. `today` is the bar's way back to now, shown only at rest.
  */
 data class Zones(

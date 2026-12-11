@@ -77,9 +77,11 @@ fun TimelineSurface(
     // Scrolling changes the position every frame; only crossing the line is news, so only that recomposes.
     val away by remember(hourPx) { derivedStateOf { scroll.value > hourPx * AWAY_HOURS } }
     LaunchedEffect(away) { onAway(away) }
+    // Gesture: SCROLL
     Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
         BoxWithConstraints(
             Modifier.fillMaxWidth().height(top + hour * (toHour - fromHour) + if (ending == null) Space.Xl else Space.M)
+                // Gesture: TAP_EMPTY
                 .pointerInput(fromHour) {
                     detectTapGestures { p -> onEmpty(((base + (p.y - topPx).coerceAtLeast(0f) / hourPx * 60).toInt() / 15 * 15).coerceIn(0, 24 * 60 - 15)) }
                 }
@@ -125,7 +127,7 @@ enum class Emphasis { None, Next, Running }
  * One item on the timeline; its height is its length. Its state is a [Look] like everything else's; the next thing and the
  * one happening now are tinted and larger, and one happening now fills as it goes. With [onFinish], holding it finishes it.
  *
- * Content decides what to drop (DESIGN.md, rule 4), never cutting a word while something less important can go: the mark goes
+ * Content decides what to drop (BLUEPRINT.md, The parts), never cutting a word while something less important can go: the mark goes
  * first when the title would not fit beside it, then the time; the title wraps to a second line before the time is given up
  * for height, and its size steps down before a line of it is cut. Only a title too long for two lines is cut. A block never
  * counts down: the status line is the one place that says how long.

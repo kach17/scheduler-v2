@@ -13,7 +13,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * Choosing a day (SCREENS.md, Month). Opens on the month of the day in view, that day selected. A day closes it and turns to
+ * Choosing a day (SCREENS.md, Top bar). Opens on the month of the day in view, that day selected. A day closes it and turns to
  * that day; Today (whenever the month or the day is not today's) closes it at the now-line (decision 11); Back or a tap on the day below (the screen's one rule) closes it and nothing moves.
  */
 @Composable

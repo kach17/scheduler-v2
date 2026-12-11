@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -49,7 +48,7 @@ import androidx.graphics.shapes.Morph
 import sched.engine.Look
 
 /**
- * The one screen frame (DESIGN.md, The system): the top bar, the timeline, the dock, in one column. What the top bar grows into
+ * The one screen frame (BLUEPRINT.md, The parts): the top bar, the timeline, the dock, in one column. What the top bar grows into
  * ([overlay]) lies over the day, under the bar, so the day stays where it is; what the dock grows into makes room. While one
  * is grown the timeline steps back, and `onBodyTap` makes a tap on it close what is open instead of acting.
  */
@@ -69,6 +68,7 @@ fun Frame(
         Box(Modifier.zIndex(1f)) { top() }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Box(Modifier.fillMaxSize().fade { fade }, content = body)
+            // Gesture: TAP_DAY_TO_CLOSE
             if (onBodyTap != null) Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onBodyTap))
             overlay()
         }
@@ -131,8 +131,9 @@ fun TopBar(
 fun BoxScope.TopPanel(open: Boolean, label: String, content: @Composable ColumnScope.() -> Unit) =
     Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
         Appear(open, fromTop = true, grow = true) {
-            Surface(Modifier.fillMaxWidth().shrinksWithBack(TransformOrigin(0.5f, 0f)).semantics { paneTitle = label }, shape = Corners.panel, color = Ink.overlay, shadowElevation = Measure.Lift) {
+            Surface(Modifier.fillMaxWidth().container(Edge.TOP, label), shape = Corners.panel, color = Ink.overlay, shadowElevation = Measure.Lift) {
                 Column(
+                    // Gesture: SCROLL
                     Modifier.fillMaxWidth().heightIn(max = Measure.PanelMax).verticalScroll(rememberScrollState())
                         .padding(start = Space.L, end = Space.L, top = Space.S, bottom = Space.L),
                     verticalArrangement = Arrangement.spacedBy(Space.S), content = content,
@@ -147,8 +148,9 @@ fun BoxScope.TopPanel(open: Boolean, label: String, content: @Composable ColumnS
  */
 @Composable
 fun CentredScreen(bottom: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) =
-    Frame(top = {}, stepBack = false, onBodyTap = null, bottom = bottom) {
+    Frame(top = {}, stepBack = false, onBodyTap = null, bottom = bottom, modifier = Modifier.container(Edge.WHOLE, null)) {
         Column(
+            // Gesture: SCROLL
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.L),
             verticalArrangement = Arrangement.spacedBy(Space.L, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally, content = content,
         )
@@ -181,6 +183,6 @@ fun LayerScreen(title: String, back: String?, onBack: () -> Unit, bottom: @Compo
                 scrollBehavior = behavior,
             )
         },
-        stepBack = false, onBodyTap = null, bottom = bottom, modifier = Modifier.nestedScroll(behavior.nestedScrollConnection),
+        stepBack = false, onBodyTap = null, bottom = bottom, modifier = Modifier.container(Edge.WHOLE, title).nestedScroll(behavior.nestedScrollConnection),
     ) { content(Modifier.fillMaxSize()) }
 }

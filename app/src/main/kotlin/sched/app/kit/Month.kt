@@ -47,6 +47,7 @@ fun <M> MonthPanel(
     val turn by rememberUpdatedState(onTurn)
     var dragged by remember { mutableFloatStateOf(0f) }
     val swipe = with(LocalDensity.current) { Measure.Touch.toPx() }
+    // Gesture: SWIPE_MONTH
     Box(Modifier.pointerInput(Unit) {
         detectHorizontalDragGestures(
             onDragEnd = { if (dragged < -swipe) turn(1) else if (dragged > swipe) turn(-1); dragged = 0f },

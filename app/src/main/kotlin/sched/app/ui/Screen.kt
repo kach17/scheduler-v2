@@ -20,8 +20,10 @@ import sched.engine.FormAction
 import sched.engine.FormDraft
 import sched.engine.FormModel
 import sched.engine.Import
+import sched.engine.Hint
 import sched.engine.Input
 import sched.engine.Look
+import sched.engine.Messages
 import sched.engine.Mode
 import sched.engine.Nav
 import sched.engine.Moment
@@ -67,15 +69,25 @@ class Screen(
 
     // The capture screen is only the dock: it never shows the permission screen; the mic asks for what it needs when pressed.
     /** Where the person is: what is open, over what. Every move goes through [Nav], so each behaves the same from everywhere. */
-    var nav by mutableStateOf(if (capture || platform.flag(FIRST_RUN_DONE)) Nav.DAY else Nav.FIRST_RUN); private set
+    private var place by mutableStateOf(if (capture || platform.flag(FIRST_RUN_DONE)) Nav.DAY else Nav.FIRST_RUN)
+    var nav: Nav
+        get() = place
+        private set(v) {
+            // A step back to something already there (closing what was over it), not opening anew.
+            returning = v.stack.size < place.stack.size && place.stack.take(v.stack.size) == v.stack
+            place = v
+        }
+    /** The last move went back to what was there: it returns from where it first grew, and its rows do not come in again. */
+    var returning by mutableStateOf(false); private set
     val mode: Mode get() = nav.top
     var day by mutableStateOf(engine.today()); private set
-    var notice by mutableStateOf<Notice?>(null); private set
-    /** Bumped for each new notice, so the same words twice still restart its timer. */
-    var noticeCount by mutableIntStateOf(0); private set
+    /** The messages waiting to be said, the first on show (BLUEPRINT: interruptions). */
+    var messages by mutableStateOf(Messages()); private set
+    /** The message on show, if any. */
+    val notice: Notice? get() = messages.current?.notice
     var highlight by mutableStateOf<Long?>(null); private set
     /** The hold label stays in the dock until the first successful add (decision 12). */
-    var learned by mutableStateOf(platform.flag(LEARNED)); private set
+    var learned by mutableStateOf(platform.flag(Hint.HOLD_TO_TALK.key)); private set
     /** Today's timeline is scrolled away from now: the top bar offers the way back. */
     var scrolledAway by mutableStateOf(false); private set
     /** Asks the open day to glide back to now; bumped by Today. */
@@ -87,7 +99,7 @@ class Screen(
     /** Bumped each time the app comes back to the front, after a permission dialog or the phone's settings. */
     var resumes by mutableIntStateOf(0); private set
     /** "Hold a block to finish it" is said once, the first time a block that can be finished is on screen. */
-    private var hintedFinish = platform.flag(HINTED_FINISH)
+    private var hintedFinish = platform.flag(Hint.FINISH.key)
     /** Bumped whenever the engine's state changes; the reads below depend on it, so what uses them redraws by itself. */
     private var version by mutableIntStateOf(0)
 
@@ -105,8 +117,25 @@ class Screen(
 
     fun changed() {
         version++
+        // What no longer holds (a ring for something since finished) leaves the line.
+        messages = messages.settle(engine::holds)
         val t = engine.today()
         if (t != seenToday) { if (day == seenToday) day = t; seenToday = t }
+    }
+
+    /**
+     * Kept across Android closing the app (BLUEPRINT: surviving): where you were, the day in view, and a form being filled in.
+     * Typed text is kept by the field itself.
+     */
+    fun saved(): Map<String, String> = forms.saved() + mapOf("nav" to nav.saved(), "day" to "$day")
+
+    /** Back after Android closed the app: as it was left, minus what may be stale; a form whose item is gone is not restored. */
+    fun restore(m: Map<String, String>) {
+        val place = m["nav"]?.let(Nav::restore) ?: return
+        m["day"]?.let { runCatching { day = LocalDate.parse(it) } }
+        val form = forms.restore(m) && forms.draft?.id?.let { engine.item(it) != null } != false
+        if (!form) forms.close()
+        nav = if (form) place else place.without(Mode.Editing)
     }
 
     /** Back in front. After a new day or a while away it comes back at today and now ([Nav.resume]). */
@@ -171,9 +200,9 @@ class Screen(
 
     /** A block that can be finished is on screen: the first time, the dock says how (a hint is a message like any other). */
     fun finishable() {
-        if (hintedFinish || notice != null || mode != Mode.Day) return
-        hintedFinish = true; platform.setFlag(HINTED_FINISH)
-        local(Words.HINT_FINISH)
+        if (hintedFinish || mode != Mode.Day) return
+        messages = messages.hint(Notice(Hint.FINISH.words)) ?: return
+        hintedFinish = true; platform.setFlag(Hint.FINISH.key)
     }
 
     /** What any row's pick does, carried out in one place (choosing a file needs the screen, so settings does those two). */
@@ -263,7 +292,7 @@ class Screen(
         highlight = ring.item
         local(ring.heading, Button.Done(ring.target).takeIf { ring.finishable }, subject = ring.title)
     }
-    /** What opened it closes it (DESIGN.md, rule 2): the title for the month, the count for the to-do list. */
+    /** What opened it closes it (BLUEPRINT.md, The parts): the title for the month, the count for the to-do list. */
     private fun fromBar(m: Mode) { listening.cancel(); nav = nav.fromBar(m) }
     fun toggleMonth() = fromBar(Mode.Month)
     fun openSettings() = fromBar(Mode.Settings)
@@ -334,8 +363,8 @@ class Screen(
         // still takes the last change back at any time.
         r.notice?.let { n ->
             // The capture screen shows no day, so it says the whole line; the app says what is not already in view.
-            local(if (capture) n.full else n.text, n.button, spoken = r.spoken != null, subject = n.subject)
-            if (n.button is Button.Undo && !learned) { learned = true; platform.setFlag(LEARNED) }
+            say(if (capture) n.copy(text = n.full) else n, spoken = r.spoken != null)
+            if (n.button is Button.Undo && !learned) { learned = true; platform.setFlag(Hint.HOLD_TO_TALK.key) }
         }
         highlight = r.highlight ?: highlight
         if (r.focus is Focus.Asking && voice) listenForAnswer()
@@ -357,26 +386,22 @@ class Screen(
         }
     }
 
-    /** The notice has had its time, and its button goes with it. */
-    fun noticeGone(count: Int) { if (count == noticeCount) notice = null }
+    /** The message on show has had its time, and its button goes with it; the next in line comes. */
+    fun messageGone(id: Int) { messages = messages.gone(id) }
 
-    private fun local(text: String, button: Button? = null, spoken: Boolean = false, subject: String? = null) {
-        notice = Notice(text, button, subject = subject); noticeCount++; noticeSpoken = spoken
-    }
+    private fun say(n: Notice, spoken: Boolean = false) { messages = messages.add(n, spoken) }
+    private fun local(text: String, button: Button? = null, subject: String? = null) = say(Notice(text, button, subject = subject))
 
     /** Something the app itself could not do (a file, a gone item): a fault, worded and said as every failure is. */
     private fun failed(f: Failure) = handle(Input.Fault(Input.id(), f, source = Source.KEYBOARD))
 
-    /** The last notice is also being said aloud: its time starts once the words have been spoken. */
-    private var noticeSpoken = false
-
     /**
-     * How long the message stays (DESIGN.md, timing): its own time (longer with a button and for a long line), plus the time to
+     * How long the message stays (BLUEPRINT: messages): its own time (longer with a button and for a long line), plus the time to
      * say it when it is spoken, stretched to the phone's own accessibility setting for time to act.
      */
-    fun messageMillis(n: Notice): Int {
-        val speaking = if (noticeSpoken) n.full.split(' ').size * SPOKEN_WORD_MS else 0
-        return platform.readTime(n.seconds * 1000 + speaking, n.button != null)
+    fun messageMillis(m: Messages.Shown): Int {
+        val speaking = if (m.spoken) m.notice.full.split(' ').size * SPOKEN_WORD_MS else 0
+        return platform.readTime(m.notice.seconds * 1000 + speaking, m.notice.button != null)
     }
 
     /** Dark, from the Theme setting; System follows the phone. */
@@ -384,9 +409,7 @@ class Screen(
         when (read { engine.settings()[Setting.THEME] }) { Words.THEME_DARK -> true; Words.THEME_LIGHT -> false; else -> system }
 
     private companion object {
-        const val LEARNED = "learned"
         const val FIRST_RUN_DONE = "firstRunDone"
-        const val HINTED_FINISH = "hintedFinish"
         /** Roughly how long a spoken word takes. */
         const val SPOKEN_WORD_MS = 400
     }

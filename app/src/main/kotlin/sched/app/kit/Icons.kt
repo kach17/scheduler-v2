@@ -21,7 +21,7 @@ enum class Glyph(val res: Int) {
 
     companion object {
         /**
-         * The one mark an item gets, if any (DESIGN.md: an icon means one thing everywhere). The tick means done and nothing
+         * The one mark an item gets, if any (DESIGN.md, Tokens: an icon means one thing everywhere). The tick means done and nothing
          * else; the bell marks a reminder, a moment rather than a stretch of time. Appointments and tasks need no mark.
          */
         fun markOf(kind: String, done: Boolean): Glyph? = when {

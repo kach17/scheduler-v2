@@ -1,7 +1,7 @@
 # Architecture
 
 Three pictures of how the app holds together. Each arrow is a rule `tools/scan.sh` or the checks enforce, named under its
-picture: change the code and the picture together, or the build fails. What the person sees is in DESIGN.md and SCREENS.md.
+picture: change the code and the picture together, or the build fails. How the parts behave together is in BLUEPRINT.md; what the person sees, in DESIGN.md and SCREENS.md.
 
 ## 1. Modules
 

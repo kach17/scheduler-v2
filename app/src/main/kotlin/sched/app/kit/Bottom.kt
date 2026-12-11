@@ -4,6 +4,7 @@ package sched.app.kit
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -78,7 +79,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -93,13 +93,19 @@ import kotlinx.coroutines.flow.collectLatest
 import sched.engine.Look
 
 /*
- * The dock (DESIGN.md, The system; SCREENS.md, Dock): the one container at the bottom, for everything said and every answer.
+ * The dock (BLUEPRINT.md, The parts; SCREENS.md, Dock): the one container at the bottom, for everything said and every answer.
  * At rest and while listening it is one round bar with the mic at its end. Grown, it becomes a sheet square against the
  * bottom edge (a question, an answer, the form). Typing opens the bar into a field. Nothing else is ever drawn at the bottom.
  */
 
-/** A message the dock is showing: one line or two, at most one button, and how long it stays. A new `key` restarts its time. */
-data class DockMessage(val text: String, val button: String?, val millis: Int, val key: Any, val onButton: () -> Unit, val strong: String? = null)
+/**
+ * A message on show (BLUEPRINT: messages): one line or two, at most one button, how long it stays, and what to call when its
+ * time is up. Its time runs only while it is drawn and [running] (not while the app is away); a new `key` starts it again.
+ */
+data class DockMessage(
+    val text: String, val button: String?, val millis: Int, val key: Any, val onButton: () -> Unit, val strong: String? = null,
+    val running: Boolean = true, val onGone: () -> Unit = {},
+)
 
 /**
  * The dock at rest or listening: the mic, large and centred (the main action, in reach of either hand), the keyboard beside
@@ -113,7 +119,9 @@ fun Dock(
     heard: String?, message: DockMessage?, hint: String?,
     typeLabel: String, onType: () -> Unit, mic: (@Composable () -> Unit)?, standalone: Boolean = false,
 ) = Surface(
-    Modifier.fillMaxWidth(), shape = Corners.sheet, color = if (standalone) Ink.overlay else Color.Transparent,
+    // On the capture screen the dock is a container of its own; in the app it is the frame's foot.
+    Modifier.fillMaxWidth().then(if (standalone) Modifier.container(Edge.BOTTOM, null) else Modifier), shape = Corners.sheet,
+    color = if (standalone) Ink.overlay else Color.Transparent,
     shadowElevation = if (standalone) Measure.Lift else 0.dp,
 ) { Column(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.S), horizontalAlignment = Alignment.CenterHorizontally) {
     val says = when { heard != null -> 0; message != null -> 1; hint != null -> 2; else -> 3 }
@@ -143,9 +151,13 @@ fun Dock(
  * tap anywhere else closes it.
  */
 @Composable
-fun CaptureFrame(onOutside: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+fun CaptureFrame(open: Boolean, onOutside: () -> Unit, onClosed: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+    // Gesture: TAP_OUTSIDE
     Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onOutside)) {
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding(), content = content)
+        // It grows up from the bottom edge as the screen opens, and folds back into it before the window closes.
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            Appear(open, onHidden = onClosed) { Column(Modifier.fillMaxWidth().safeDrawingPadding(), content = content) }
+        }
     }
 
 /**
@@ -154,23 +166,25 @@ fun CaptureFrame(onOutside: () -> Unit, content: @Composable ColumnScope.() -> U
  */
 @Composable
 private fun MessageLine(message: DockMessage) = Surface(Modifier.fillMaxWidth(), shape = Corners.content, color = Ink.block) {
+    // Its life is its button's fill: one clock for both, running only while it is drawn.
+    val left = rememberDrain(message.millis, message.key, message.running, message.onGone)
     Row(
         Modifier.heightIn(min = Measure.Touch).padding(start = Space.M, end = if (message.button != null) Space.Xs else Space.M, top = Space.Xs, bottom = Space.Xs),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S),
     ) {
         Txt(message.text, Role.Body, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, lines = 2, strong = message.strong)
-        if (message.button != null) TimedButton(message.button, message.millis, message.key, message.onButton)
+        if (message.button != null) TimedButton(message.button, left, message.onButton)
     }
 }
 
 /**
- * Typing: the bar opened into a field. Its end holds one thing with two purposes: the mic while the field is empty, send
- * (the one primary) once there is something to send. The keyboard's own key sends too.
+ * Typing: the bar opened into a field, ending in Send, filled once there is something to send. The keyboard's own key sends
+ * too.
  */
 @Composable
 fun TypingBar(value: String, onValue: (String) -> Unit, hint: String, sendLabel: String, onSend: () -> Unit, focus: FocusRequester) =
     // The keyboard was chosen, so the bar ends in Send, filled once there is something to send. The mic is in the dock it closes to.
-    Bar(end = { GlyphButton(sendLabel, Glyph.SEND, onSend, filled = value.isNotBlank()) }) {
+    Box(Modifier.container(Edge.BOTTOM, null)) { Bar(end = { GlyphButton(sendLabel, Glyph.SEND, onSend, filled = value.isNotBlank()) }) {
         Box(Modifier.width(Measure.BarText).padding(horizontal = Space.M), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) Txt(hint, Role.Body, ink = Ink.quiet, lines = 1)
             BasicTextField(
@@ -180,7 +194,7 @@ fun TypingBar(value: String, onValue: (String) -> Unit, hint: String, sendLabel:
                 keyboardActions = KeyboardActions(onSend = { onSend() }),
             )
         }
-    }
+    } }
 
 /** A screen with no dock (settings) still answers in the same way: the message with its timed button, centred at the foot. */
 @Composable
@@ -210,11 +224,7 @@ private fun Bar(end: @Composable () -> Unit, content: @Composable RowScope.() ->
  * time is drawn the same way as every other progress.
  */
 @Composable
-fun TimedButton(label: String, millis: Int, key: Any, onClick: () -> Unit) {
-    val left = remember { Animatable(1f) }
-    LaunchedEffect(key) { left.snapTo(1f); left.runFor(millis, 0f) }
-    ActionButton(label, onClick, Tone.Tonal, fill = { left.value })
-}
+fun TimedButton(label: String, left: () -> Float, onClick: () -> Unit) = ActionButton(label, onClick, Tone.Tonal, fill = left)
 
 /**
  * The dock grown into a sheet: one task at a time (a question, an answer, the form), square against the bottom edge, the
@@ -229,15 +239,18 @@ fun Sheet(
 ) {
     // A list stops at three and a half rows: the half row shows there is more.
     val cap = listRows?.let { Modifier.heightIn(max = (Measure.Touch + Space.S + Space.Xxs) * it) } ?: Modifier
+    // Dragged down far enough it closes from where the finger left it; not far enough, it settles back.
     var drag by remember { mutableFloatStateOf(0f) }
     val closeAt = with(LocalDensity.current) { Measure.Touch.toPx() * 2 }
+    val settle = Motion.spatial<Float>()
+    // Gesture: DRAG_SHEET
     val dragging = if (onClose == null) Modifier else Modifier.draggable(
         orientation = Orientation.Vertical,
         state = rememberDraggableState { d -> drag = (drag + d).coerceAtLeast(0f) },
-        onDragStopped = { if (drag > closeAt) onClose(); drag = 0f },
+        onDragStopped = { if (drag > closeAt) onClose() else animate(drag, 0f, animationSpec = settle) { v, _ -> drag = v } },
     )
     Surface(
-        modifier.fillMaxWidth().shrinksWithBack(TransformOrigin(0.5f, 1f)).offset { IntOffset(0, drag.roundToInt()) }.semantics { paneTitle = spoken ?: ""; isTraversalGroup = true },
+        modifier.fillMaxWidth().container(Edge.BOTTOM, spoken ?: "").offset { IntOffset(0, drag.roundToInt()) },
         shape = Corners.sheet, color = Ink.overlay, shadowElevation = Measure.Lift,
     ) {
         Column(Modifier.padding(start = Space.L, end = Space.L, bottom = Space.M)) {
@@ -245,13 +258,14 @@ fun Sheet(
                 if (onClose != null) BottomSheetDefaults.DragHandle() else Box(Modifier.padding(top = Space.L))
             }
             if (title != null) Txt(title, titleRole, Modifier.padding(bottom = Space.S), heading = true)
+            // Gesture: SCROLL
             Column(Modifier.weight(1f, fill = false).then(cap).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S), content = content)
             if (actions != null) Box(Modifier.padding(top = Space.S)) { actions() }
         }
     }
 }
 
-/** What the mic is doing; it shows each in itself (DESIGN.md, Interactions: the mic). */
+/** What the mic is doing; it shows each in itself (BLUEPRINT: touches). */
 enum class MicState { Idle, Listening, Busy }
 
 /** How long a press must last to count as holding; anything shorter is a tap. */
@@ -269,7 +283,7 @@ private const val HOLD_MS = 350L
 fun MicButton(
     label: String, cancelLabel: String, state: MicState, level: () -> Float, look: Look, refused: Int,
     onPress: () -> Unit, onHoldEnd: () -> Unit, onTap: () -> Unit, onSlideAway: () -> Unit, large: Boolean = false,
-    window: AnswerWindow? = null,
+    window: AnswerWindow? = null, onWindowEnd: (AnswerWindow) -> Unit = {},
 ) {
     val size = if (large) Measure.MicLarge else Measure.Mic
     val haptic = rememberHaptics()
@@ -277,6 +291,7 @@ fun MicButton(
     val holdEnd by rememberUpdatedState(onHoldEnd)
     val tap by rememberUpdatedState(onTap)
     val slide by rememberUpdatedState(onSlideAway)
+    val windowEnd by rememberUpdatedState(onWindowEnd)
     val reach = with(LocalDensity.current) { size.toPx() * 1.5f }
     var away by remember { mutableStateOf(false) }
     // Round at rest; while listening it moves toward the cookie shape with the voice, so you can see it hears you.
@@ -296,7 +311,8 @@ fun MicButton(
     // The time to answer in: real time, so it keeps its pace with the phone's animations off.
     val left = remember { Animatable(0f) }
     LaunchedEffect(window) {
-        if (window == null) left.snapTo(0f) else { haptic(Haptic.Start); left.snapTo(1f); left.runFor(window.millis, 0f) }
+        // Its ring is the window's one clock: empty, the window is over.
+        if (window == null) left.snapTo(0f) else { haptic(Haptic.Start); left.snapTo(1f); left.runFor(window.millis, 0f); windowEnd(window) }
     }
     val ringInk = Ink.accent
     val ring = with(LocalDensity.current) { RING_WIDTH.toPx() to RING_GAP.toPx() }
@@ -317,6 +333,7 @@ fun MicButton(
             }
             .fade { look.fade }.clipTo { MorphShape(morph, amount.value) }.background(container)
             .semantics { contentDescription = if (away) cancelLabel else label; role = SemanticsRole.Button; onClick(null) { press(); tap(); true } }
+            // Gesture: MIC
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()

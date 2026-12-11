@@ -18,7 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 
-/** What a piece of text is for (DESIGN.md, Type). The kit turns the role into a Material type role and a default ink. */
+/** What a piece of text is for (DESIGN.md, Tokens). The kit turns the role into a Material type role and a default ink. */
 enum class Role {
     /** A screen's or a question's own title: the day at the top, a question, the permission screen. */ Title,
     /** The next thing on the timeline. */ Next,

@@ -320,6 +320,47 @@ fun main() {
         eq(nav(Mode.Settings).resume(), nav(Mode.Settings), "settings is kept")
     }
 
+    check("interruptions: one message at a time, in the order they came, reminders too; what no longer holds is dropped") {
+        val s = Session()
+        val added = s.say("call mom at 9am").notice!!
+        val ringing = Notice("Call mom, now", Button.Done(Target.Id(1, null)))
+        var m = Messages().add(added).add(ringing)
+        eq(m.current?.notice, added, "a ring right after a change waits: the change keeps its Undo")
+        m = m.gone(m.current!!.id)
+        eq(m.current?.notice, ringing, "then the ring has its full time")
+        eq(m.add(ringing).queue.size, 1, "the same again as the one on show starts again, not twice")
+        eq(Messages().add(added).add(ringing).add(ringing).queue.size, 2, "the same again while waiting is not queued twice")
+        eq(Messages().add(added).hint(Notice("Hold a block to finish it")), null, "a hint never covers a message")
+        eq(Messages().hint(Notice("Hold a block to finish it"))?.queue?.size, 1, "with nothing waiting, it comes")
+        eq(Messages().add(added).gone(-1).current?.notice, added, "only the one on show can be gone")
+        eq(s.engine.holds(ringing), true)
+        s.say("done with call mom")
+        eq(s.engine.holds(ringing), false, "finished since it rang: it no longer holds")
+        eq(Messages().add(added).add(ringing).settle(s.engine::holds).queue.map { it.notice }, listOf(added), "and leaves the line")
+    }
+
+    check("surviving: where you were and a form being filled in come back after Android closes the app; what may be stale does not") {
+        val list = Focus.Reading("Tomorrow", emptyList())
+        fun nav(vararg m: Mode) = Nav(listOf(Mode.Day) + m)
+        eq(Nav.restore(nav(Mode.ToDo, Mode.Editing).saved()), nav(Mode.ToDo, Mode.Editing), "the list with a row's form open")
+        eq(Nav.restore(nav(Mode.Reading(list), Mode.Editing).saved()), nav(Mode.Editing), "an answer list may be stale: left out")
+        eq(Nav.restore(nav(Mode.Asking, Mode.Typing).saved()), nav(Mode.Typing), "the question too; the keyboard and its words stay")
+        eq(Nav.restore(nav(Mode.Listening).saved()), nav(), "listening never comes back by itself")
+        eq(Nav.restore(Nav.FIRST_RUN.saved()), Nav.FIRST_RUN)
+        eq(Nav.restore("nonsense"), null, "what cannot be read is dropped")
+        val item = Item(7, Kind.TASK, "Water plants", Moment.of(START.withHour(18)), 20, repeat = Repeat.Preset.DAILY.repeat(START.toLocalDate(), null), remindBefore = 10)
+        val draft = FormDraft.of(Occurrence(item, item.start, item.start, false, false), START.toLocalDate()).copy(title = "Water the plants")
+        eq(FormDraft.restore(draft.saved()), draft, "a form with changes comes back exactly")
+        val new = FormDraft.new(START.toLocalDate(), null)
+        eq(FormDraft.restore(new.saved()), new, "a new one with nothing set too")
+        eq(FormDraft.restore(mapOf("title" to "x")), null, "a broken one is dropped, never half restored")
+    }
+
+    check("hints: each from one table, each remembered by its own flag, each said in words") {
+        eq(Hint.entries.map { it.key }.toSet().size, Hint.entries.size, "no two hints share a flag")
+        eq(Hint.entries.none { it.words.isBlank() || it.until.isBlank() }, true, "each says something, and when it stops")
+    }
+
     check("question: one owner; closed on screen, it is dropped, so the next sentence is new") {
         val s = Session()
         s.say("remind me to call mom")

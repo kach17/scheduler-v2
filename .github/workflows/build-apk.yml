@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build:
@@ -41,6 +42,11 @@ jobs:
         run: |
           grep -ho "unstable [a-zA-Z]*: [A-Za-z.<>?, ]*" app/build/compose/*-composables.txt | sort | uniq -c | sort -rn || echo "none"
 
+      # The screen half of the journeys (BLUEPRINT: proof): the real screen on the real engine, walked step by step. It holds
+      # the build back like the engine checks do.
+      - name: Screen journeys
+        run: ./gradlew :app:testDebugUnitTest --tests "sched.app.Journeys"
+
       # Every state in SCREENS.md in light, dark and the largest font, on the build's warm Gradle. A failure here does not hold
       # back the APK.
       - name: Screenshots
@@ -56,6 +62,33 @@ jobs:
             app/build/screenshots
             app/build/reports/tests/testDebugUnitTest
           if-no-files-found: warn
+
+      # BLUEPRINT: proof. This run's screenshots against the last run's: what changed is listed in the run's summary, with a
+      # before | after | difference sheet for each. Informational.
+      - name: Last run's screenshots
+        continue-on-error: true
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          workflow: build-apk.yml
+          name: screenshots
+          path: previous-screenshots
+          workflow_conclusion: ""
+          if_no_artifact_found: warn
+
+      - name: Compare screenshots
+        continue-on-error: true
+        run: |
+          pip install --quiet pillow
+          python3 tools/shots_diff.py previous-screenshots app/build/screenshots screenshot-changes
+          cat screenshot-changes/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload screenshot changes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-changes
+          path: screenshot-changes
+          if-no-files-found: ignore
 
       # A release asset can be downloaded straight from the phone's browser; a workflow artifact cannot be opened in the GitHub app.
       - name: Publish APK to the "latest-debug" release

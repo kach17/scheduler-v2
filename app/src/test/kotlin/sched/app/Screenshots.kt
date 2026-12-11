@@ -64,7 +64,7 @@ class Screenshots(private val state: String, private val look: String) {
         private const val SETTLE_MS = 1_500L
 
         /** The states of SCREENS.md, each set up from a fresh stage. */
-        private val STATES: Map<String, (Stage) -> Unit> = linkedMapOf(
+        internal val STATES: Map<String, (Stage) -> Unit> = linkedMapOf(
             "day-before" to { s -> s.usualDay(); s.at(8, 20) },
             "day-during" to { s -> s.usualDay(); s.at(9, 10) },
             "day-free" to { s -> s.usualDay(); s.at(9, 45) },

@@ -7,13 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Modifier
 import sched.app.kit.Actions
-import sched.app.kit.Role
-import sched.app.kit.Space
-import sched.app.kit.Txt
 import sched.app.kit.Sheet
+import sched.app.kit.MessageBar
 import sched.app.kit.TitleField
 import sched.engine.FormDraft
 import sched.engine.Words
@@ -45,6 +41,21 @@ class FormHolder {
     /** The discarded form, open again as it was left. */
     fun restore(): FormDraft? = discarded?.also { draft = it; tried = false; discarded = null }
 
+    /** Kept across Android closing the app (BLUEPRINT: surviving): the draft, what it held when opened, and More. */
+    fun saved(): Map<String, String> {
+        val d = draft ?: return emptyMap()
+        val o = opened ?: d
+        return d.saved().mapKeys { "draft.${it.key}" } + o.saved().mapKeys { "opened.${it.key}" } + ("more" to "$moreOpen")
+    }
+
+    /** The form kept by [saved], open again as it was left. False if there was none, or it cannot be read. */
+    fun restore(m: Map<String, String>): Boolean {
+        fun part(p: String) = m.filterKeys { it.startsWith(p) }.mapKeys { it.key.removePrefix(p) }
+        val d = FormDraft.restore(part("draft.")) ?: return false
+        draft = d; opened = FormDraft.restore(part("opened.")) ?: d; moreOpen = m["more"] == "true"; tried = false
+        return true
+    }
+
     /** The draft if it can be saved; otherwise null, and the form marks what is missing. */
     fun validated(): FormDraft? {
         val f = draft ?: return null
@@ -55,7 +66,7 @@ class FormHolder {
 }
 
 /**
- * The one form for adding and changing (SCREENS.md, Form), in the dock's place: the title and the form model's rows in one
+ * The one form for adding and changing (SCREENS.md, Dock), in the dock's place: the title and the form model's rows in one
  * group, More opening in place, and one row of buttons with one primary. The rows work like every other row ([Rows]).
  */
 @Composable
@@ -69,7 +80,7 @@ fun FormSheet(screen: Screen) {
     // The dock grew into the form, so a reply that keeps the form open (a save that could not go through) is said here.
     val said = message(screen, shown = true)
     Sheet(null, onClose = screen::close, spoken = m.spoken, actions = {
-        if (said != null) Txt(said.text, Role.Quiet, Modifier.padding(vertical = Space.S), lines = 2)
+        MessageBar(said)
         Actions(m.primary.label, screen::primary, m.secondary?.label, screen::secondary, if (m.moreOpen && m.canDelete) Words.DELETE else null, screen::deleteForm)
     }) {
         Rows(null, m.rows, screen.clock24, screen::apply) { shape ->

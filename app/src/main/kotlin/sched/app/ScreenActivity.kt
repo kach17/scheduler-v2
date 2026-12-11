@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import sched.app.kit.SchedTheme
 import sched.app.ui.Screen
@@ -53,8 +54,19 @@ abstract class ScreenActivity(private val capture: Boolean) : ComponentActivity(
             // The bar icons follow the app's theme, not the phone's: a dark app on a light phone keeps light icons.
             SideEffect { bars(dark) }
             SchedTheme(dark = dark) { Content() }
+            // BLUEPRINT: performance. The phone measures the time to the first full screen from here.
+            LaunchedEffect(Unit) { reportFullyDrawn() }
         }
+        // Back after Android closed the app (BLUEPRINT: surviving): as it was left. The capture screen is a moment, never restored.
         if (savedInstanceState == null) opened(intent)
+        else if (!capture) screen.restore(
+            savedInstanceState.keySet().filter { it.startsWith(SAVED) }.associate { it.removePrefix(SAVED) to savedInstanceState.getString(it).orEmpty() },
+        )
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!capture) screen.saved().forEach { (k, v) -> outState.putString(SAVED + k, v) }
     }
 
     private var barsDark: Boolean? = null
@@ -87,6 +99,9 @@ abstract class ScreenActivity(private val capture: Boolean) : ComponentActivity(
 }
 
 private const val MINUTE_MS = 60_000L
+
+/** The app's own keys among Android's in the saved state. */
+private const val SAVED = "sched:"
 
 /** Wakes just after the minute turns, so the clock it reads has already turned. */
 private const val TURN_SLACK_MS = 50L

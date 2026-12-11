@@ -46,7 +46,7 @@ object Views {
 
     /**
      * Free time on `date` inside the waking day (and inside [from, to) if given), by the one placement rule every "find a time"
-     * uses (DESIGN.md): never sooner than [LATER] minutes from now, starting on a quarter hour, and [GAP] minutes kept free
+     * uses (BLUEPRINT: finding a time): never sooner than [LATER] minutes from now, starting on a quarter hour, and [GAP] minutes kept free
      * before and after what is already planned, so there is time to switch.
      */
     internal fun free(s: Snapshot, c: Context, date: LocalDate, from: java.time.LocalTime? = null, to: java.time.LocalTime? = null): List<Span> {

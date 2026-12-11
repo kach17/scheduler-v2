@@ -1,21 +1,25 @@
 package sched.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import kotlinx.coroutines.delay
 import sched.app.kit.Answers
+import sched.app.kit.LocalReturn
+import sched.app.kit.Through
 import sched.app.kit.BackToClose
 import sched.app.kit.CaptureFrame
 import sched.app.kit.Dock
@@ -39,6 +43,7 @@ import sched.app.kit.Txt
 import sched.app.kit.TypingBar
 import sched.app.kit.ValueRow
 import sched.engine.Focus
+import sched.engine.Hint
 import sched.engine.Layer
 import sched.engine.Mode
 import sched.engine.Top
@@ -46,24 +51,27 @@ import sched.engine.Words
 import sched.engine.Dock as DockState
 
 /**
- * The app's one screen (DESIGN.md, The system): the top bar, the timeline, the dock. Nothing else is ever drawn. What each
+ * The app's one screen (BLUEPRINT.md, The parts): the top bar, the timeline, the dock. Nothing else is ever drawn. What each
  * container shows, and which one is grown, comes from one table, [sched.engine.Zones].
  */
 @Composable
-fun Shell(screen: Screen) = Closes(screen) { Body(screen) }
+fun Shell(screen: Screen) = Closes(screen) {
+    // A screen of its own (settings, first run) and the day replace each other the one way (BLUEPRINT: containers).
+    CompositionLocalProvider(LocalReturn provides screen.returning) { Through(screen.zones.layer) { layer -> Body(screen, layer) } }
+}
 
 /** The one Back rule: it closes whatever is open; on the day itself, Back is the phone's own. */
 @Composable
 private fun Closes(screen: Screen, content: @Composable () -> Unit) = BackToClose(!screen.nav.atRest, screen.mode, screen::close, content)
 
 @Composable
-private fun Body(screen: Screen) {
-    val z = screen.zones
-    when (z.layer) {
+private fun Body(screen: Screen, layer: Layer?) {
+    when (layer) {
         Layer.SETTINGS -> return SettingsScreen(screen)
         Layer.FIRST_RUN -> return FirstRun(screen)
         null -> {}
     }
+    val z = screen.zones
     val model = screen.dayModel(screen.day)
     val todo = screen.toDo()
     // What the top bar grew into stays drawn while it folds away.
@@ -85,10 +93,15 @@ private fun Body(screen: Screen) {
         // What the top bar grows into lies over the day, under the bar; the day stays where it is.
         overlay = {
             TopPanel(z.top != Top.REST, if (grown == Top.TODO) Words.TODO else Words.OPEN_MONTH) {
-                when (grown) {
-                    Top.MONTH -> MonthPanelOf(screen)
-                    Top.TODO -> ToDoList(screen, todo)
-                    Top.REST -> {}
+                // The month and the to-do list replace each other in place, the one way things swap.
+                Swap(grown) { g ->
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                        when (g) {
+                            Top.MONTH -> MonthPanelOf(screen)
+                            Top.TODO -> ToDoList(screen, todo)
+                            Top.REST -> {}
+                        }
+                    }
                 }
             }
         },
@@ -107,10 +120,13 @@ fun Capture(screen: Screen, onDone: () -> Unit) = Closes(screen) {
     val busy = l.active || l.busy || screen.waiting > 0 || !screen.nav.atRest || screen.notice != null
     var started by remember { mutableStateOf(false) }
     if (busy) started = true
-    val idle = started && !busy
-    LaunchedEffect(idle) { if (idle) onDone() }
+    // It grows up as it opens; done, or tapped outside, it folds away first, and only then does the window close.
+    var shown by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    LaunchedEffect(started && !busy) { if (started && !busy) leaving = true }
     // There is no top bar here, so the to-do list grows from the dock: it appears where it was asked for.
-    CaptureFrame(onOutside = onDone) {
+    CaptureFrame(open = shown && !leaving, onOutside = { leaving = true }, onClosed = onDone) {
         Swap(screen.mode == Mode.ToDo, grow = true) { list ->
             if (list) Sheet(Words.TODO, onClose = screen::close) { ToDoList(screen, screen.toDo()) }
             else DockArea(screen, standalone = true)
@@ -123,9 +139,6 @@ fun Capture(screen: Screen, onDone: () -> Unit) = Closes(screen) {
 private fun DockArea(screen: Screen, standalone: Boolean) {
     val z = screen.zones
     val message = message(screen, z.message)
-    // The time to answer by voice without a press: when it is up with nothing said, listening stops quietly.
-    val window = screen.listening.window
-    LaunchedEffect(window) { window?.let { delay(it.millis.toLong()); screen.listening.windowEnded(it) } }
     val mic: @Composable () -> Unit = { Mic(screen, large = true) }
     // Listening and the capture screen's message are the dock itself, so they do not swap.
     Swap(z.dock, key = { if (it == DockState.LISTENING || it == DockState.MESSAGE) DockState.REST else it }, grow = true) { dock ->
@@ -133,7 +146,7 @@ private fun DockArea(screen: Screen, standalone: Boolean) {
             DockState.REST, DockState.LISTENING, DockState.MESSAGE -> Dock(
                 heard = if (dock == DockState.LISTENING) heard(screen) else null,
                 message = message,
-                hint = if (screen.learned || dock == DockState.MESSAGE) null else Words.HOLD_TO_TALK,
+                hint = if (screen.learned || dock == DockState.MESSAGE) null else Hint.HOLD_TO_TALK.words,
                 standalone = standalone,
                 typeLabel = Words.TYPE, onType = screen::startTyping, mic = mic.takeIf { dock != DockState.MESSAGE },
             )
@@ -147,19 +160,19 @@ private fun DockArea(screen: Screen, standalone: Boolean) {
 }
 
 /**
- * The message the dock shows now, if any: the last reply's line with its one button, for its time ([Screen.messageMillis]);
- * the button goes with it. Its time does not run while the app is away, and starts again in full when it is back, so it is
- * never gone unread. Settings shows the same.
+ * The message on show, if any (BLUEPRINT: messages, interruptions): the first in line, with its one button, for its time
+ * ([Screen.messageMillis]). Its time runs only while it is drawn and the app is in front, and starts again in full when it is
+ * back, so it is never gone unread; then the next in line comes. Settings and the form say it the same way.
  */
 @Composable
 fun message(screen: Screen, shown: Boolean): DockMessage? {
-    val n = screen.notice
-    val count = screen.noticeCount
-    val millis = n?.let(screen::messageMillis) ?: 0
-    val key = count to screen.resumes
-    LaunchedEffect(key, screen.away) { if (n != null && !screen.away) { delay(millis.toLong()); screen.noticeGone(count) } }
-    if (n == null || !shown) return null
-    return DockMessage(n.text, n.button?.label, millis, key, { n.button?.let(screen::press) }, n.subject)
+    val m = screen.messages.current ?: return null
+    if (!shown) return null
+    val n = m.notice
+    return DockMessage(
+        n.text, n.button?.label, screen.messageMillis(m), m.id to screen.resumes, { n.button?.let(screen::press) }, n.subject,
+        running = !screen.away, onGone = { screen.messageGone(m.id) },
+    )
 }
 
 /** The bottom of a screen with no dock: its message, said as the dock says it. */
@@ -179,7 +192,7 @@ private fun Mic(screen: Screen, large: Boolean = false) {
     val state = when { l.busy || screen.waiting > 0 -> MicState.Busy; l.active -> MicState.Listening; else -> MicState.Idle }
     MicButton(
         Words.TALK, Words.LET_GO_TO_CANCEL, state, { l.level }, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled,
-        large, l.window,
+        large, l.window, l::windowEnded,
     )
 }
 
@@ -193,7 +206,8 @@ private fun QuestionSheet(screen: Screen, q: Focus.Asking) =
 /** Typing: the dock opened into a field, answering an open question when there is one (its words sit just above). */
 @Composable
 private fun Typing(screen: Screen, q: Focus.Asking?) {
-    var text by remember { mutableStateOf("") }
+    // Kept by the field itself across Android closing the app (BLUEPRINT: surviving).
+    var text by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     fun send() { val t = text; text = ""; screen.send(t) }

@@ -15,22 +15,22 @@ if grep -rln "import androidx.compose.material3" app/src/main/kotlin | grep -v "
 fi
 echo "ok    only the kit imports Material"
 
-# Screens draw models with kit components and decide nothing about looks or time (DESIGN.md, Layers): no styling, colours,
+# Screens draw models with kit components and decide nothing about looks or time (BLUEPRINT: layers): no styling, colours,
 # click or gesture handling, raw text, sizes in dp, or the system clock outside the kit.
 if grep -rnE 'MaterialTheme\.|Color\(|clickable|pointerInput|LocalDate\.now|LocalTime\.now|LocalDateTime\.now|[^a-zA-Z.]Text\(|[0-9]\.dp' app/src/main/kotlin/sched/app/ui; then
     echo "FAIL  a screen styles, handles a gesture or reads the clock itself; use the kit"; exit 1
 fi
 echo "ok    screens use only the kit"
 
-# One Back rule, in one place: the kit's BackToClose handles Back, and only the shell uses it (DESIGN.md, Behaviour).
-if grep -rln "BackHandler" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/States.kt$" \
-    || grep -rln "BackToClose(" app/src/main/kotlin | grep -vE "^app/src/main/kotlin/sched/app/(kit/States|ui/Shell)\.kt$"; then
+# One Back rule, in one place: the kit's BackToClose handles Back, and only the shell uses it (BLUEPRINT: containers).
+if grep -rln "BackHandler" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Container.kt$" \
+    || grep -rln "BackToClose(" app/src/main/kotlin | grep -vE "^app/src/main/kotlin/sched/app/(kit/Container|ui/Shell)\.kt$"; then
     echo "FAIL  Back is handled outside the shell"; exit 1
 fi
 echo "ok    one Back rule"
 
 # One motion: things come and go only through the kit's Appear and Swap.
-if grep -rln "AnimatedVisibility\|AnimatedContent" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/States.kt$"; then
+if grep -rln "AnimatedVisibility\|AnimatedContent" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Motion.kt$"; then
     echo "FAIL  something appears or swaps its own way; use Appear or Swap"; exit 1
 fi
 echo "ok    one way to appear and swap"
@@ -41,8 +41,8 @@ if grep -rn "MaterialTheme.shapes\|RoundedCornerShape(" app/src/main/kotlin | gr
 fi
 echo "ok    shapes come from Corners"
 
-# One haptic vocabulary: only the kit's rememberHaptics vibrates (DESIGN.md, Interactions).
-if grep -rln "performHapticFeedback" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/States.kt$"; then
+# One haptic vocabulary: only the kit's rememberHaptics vibrates (BLUEPRINT: haptics).
+if grep -rln "performHapticFeedback" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Press.kt$"; then
     echo "FAIL  something vibrates outside the haptic vocabulary"; exit 1
 fi
 echo "ok    one haptic vocabulary"
@@ -56,27 +56,27 @@ echo "ok    trailing blocks reach a function parameter"
 # What a screen uses from the kit is imported: the local checks cannot compile Compose, so only CI would say.
 python3 tools/imports.py || exit 1
 
-# Two containers and one body: nothing else is drawn over the timeline (DESIGN.md, The system). No snackbars, floating
+# Two containers and one body: nothing else is drawn over the timeline (BLUEPRINT.md, The parts). No snackbars, floating
 # buttons, popups, menus or modal sheets; only the frame layers the containers; pickers are the kit's dialogs.
 if grep -rn "Snackbar\|ModalBottomSheet\|Popup(\|DropdownMenu\|FloatingActionButton\|zIndex(" app/src/main/kotlin --include=*.kt | grep -v "import \|kit/Frame.kt:"; then
     echo "FAIL  something is drawn over the day outside the top bar and the dock"; exit 1
 fi
 echo "ok    only the two containers come over the day"
 
-# Motion is read when drawing (DESIGN.md, Motion): fades, turns and shapes go through the kit's fade, turned and clipTo, and a
+# Motion is read when drawing (BLUEPRINT: performance): fades, turns and shapes go through the kit's fade, turned and clipTo, and a
 # moving value is handed on as a way to read it, not read while composing.
 if grep -rnE '\.(alpha|rotate|scale)\(|(fill|level|progress) = [A-Za-z]+\.value\b|val [A-Za-z]+ = [A-Za-z]+\.value [<>]' app/src/main/kotlin; then
     echo "FAIL  motion is read while composing; read it when drawing"; exit 1
 fi
 echo "ok    motion is read when drawing"
 
-# One press (DESIGN.md: every press looks the same): only the kit's rememberPress reads whether something is held.
-if grep -rln "collectIsPressedAsState" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/States.kt$"; then
+# One press (BLUEPRINT: presses): only the kit's rememberPress reads whether something is held.
+if grep -rln "collectIsPressedAsState" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Press.kt$"; then
     echo "FAIL  a press is read outside rememberPress"; exit 1
 fi
 echo "ok    one press"
 
-# One door to the phone (DESIGN.md): only Phone reads the plan and redraws the widget; everything else asks Phone.
+# One door to the phone (BLUEPRINT: effects): only Phone reads the plan and redraws the widget; everything else asks Phone.
 if grep -rlnE "engine\.(reconcile|missed)\(|Widgets\.refresh\(" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/Phone.kt$"; then
     echo "FAIL  the plan is applied outside Phone"; exit 1
 fi
@@ -102,7 +102,21 @@ if grep -rln "getSharedPreferences" app/src/main/kotlin | grep -v "^app/src/main
 fi
 echo "ok    one memory"
 
-# Moving around (DESIGN.md): the screen only calls Nav's moves; it never builds a place of its own.
+# Nothing leaves the phone (BLUEPRINT: privacy): Android's own backup is off, and its transfer rules take nothing.
+python3 - <<'PY' || exit 1
+import re, sys
+m = open("app/src/main/AndroidManifest.xml").read()
+rules = open("app/src/main/res/xml/data_extraction_rules.xml").read()
+domains = {"root", "file", "database", "sharedpref", "external"}
+ok = 'android:allowBackup="false"' in m and 'android:dataExtractionRules="@xml/data_extraction_rules"' in m and "<include" not in rules
+for part in ("cloud-backup", "device-transfer"):
+    block = re.search(f"<{part}>(.*?)</{part}>", rules, re.S)
+    ok = ok and block is not None and set(re.findall(r'exclude domain="(\w+)"', block.group(1))) == domains
+if not ok: print("FAIL  something could leave the phone through Android's backup or transfer"); sys.exit(1)
+print("ok    nothing leaves the phone through Android's backup")
+PY
+
+# Moving around (BLUEPRINT: moving around): the screen only calls Nav's moves; it never builds a place of its own.
 if grep -rn "Nav(listOf\|Nav(stack" app/src/main/kotlin; then
     echo "FAIL  the app builds a Nav itself; every move is one of Nav's, so each behaves the same from everywhere"; exit 1
 fi
@@ -110,6 +124,61 @@ echo "ok    moving around goes through Nav"
 
 # Theme tokens are @Composable getters: read inside a remember, an effect, a gesture or a draw, only the CI build would say so.
 python3 tools/composables.py || exit 1
+
+# One message (BLUEPRINT: messages): only the shell makes one, only the kit's card draws it.
+if grep -rln "DockMessage(" app/src/main/kotlin | grep -vE "/ui/Shell\.kt$|/kit/Bottom\.kt$"; then
+    echo "FAIL  a message made outside the shell; every reply is said through message()"; exit 1
+fi
+echo "ok    one message"
+
+# One container contract (BLUEPRINT: containers): only the kit's container() previews Back and tells a screen reader it opened.
+if grep -rn "shrinksWithBack\|paneTitle" app/src/main/kotlin --include=*.kt | grep -v "import \|/kit/Container\.kt:"; then
+    echo "FAIL  a container held its own way; use Modifier.container"; exit 1
+fi
+echo "ok    one container contract"
+
+# One gesture table (BLUEPRINT: gestures): every handler names its row; every row is taken somewhere.
+python3 tools/gestures.py || exit 1
+
+# One hint table (BLUEPRINT: hints): what the screen remembers is a hint from the engine's table, or first run done.
+if grep -n "platform\.\(set\)\?[fF]lag(" app/src/main/kotlin/sched/app/ui/*.kt | grep -v "Hint\.[A-Z_]*\.key\|FIRST_RUN_DONE"; then
+    echo "FAIL  a flag of its own; hints come from the engine's Hint table"; exit 1
+fi
+echo "ok    one hint table"
+
+# Every word in Words (BLUEPRINT: words): nothing a person reads is written in the app itself.
+python3 - <<'PY' || exit 1
+import os, re, sys
+bad = []
+for root, _, files in os.walk("app/src/main/kotlin"):
+    for f in files:
+        if not f.endswith(".kt") or f == "Gestures.kt": continue
+        for i, l in enumerate(open(os.path.join(root, f)), 1):
+            code = l.split("//")[0]
+            if code.lstrip().startswith(("*", "/*", "@")) or "label = \"" in code: continue
+            if re.search(r'"[A-Z][a-z]+[ ,.!?:][^"]*"', code): bad.append(f"{root}/{f}:{i}: {l.strip()}")
+if bad:
+    print("\n".join(bad)); print("FAIL  words written in the app; every word a person reads is in Words"); sys.exit(1)
+print("ok    every word a person reads is in Words")
+PY
+
+# Time running out (BLUEPRINT: time running out): one real-time clock, and no screen keeps its own delay for it.
+if grep -rln "withFrameMillis" app/src/main/kotlin | grep -v "/kit/Timed\.kt$" || grep -rln "delay(" app/src/main/kotlin/sched/app/ui | grep -v "/ui/Days\.kt$"; then
+    echo "FAIL  time kept outside the one clock (kit/Timed.kt)"; exit 1
+fi
+echo "ok    one clock for time running out"
+
+# The blueprint names the check that keeps each rule true; a name with nothing behind it is a rule nothing keeps.
+python3 tools/blueprint.py || exit 1
+
+# Citations (BLUEPRINT: citations): every rule and section the code cites exists.
+python3 tools/citations.py || exit 1
+
+# Alerting (BLUEPRINT: alerting): only the rings channel may sound; every other channel is created quiet.
+if grep -n "IMPORTANCE_\(HIGH\|DEFAULT\|MAX\)" app/src/main/kotlin/sched/app/*.kt | grep -v "NotificationChannel(RINGS,"; then
+    echo "FAIL  a channel other than rings may sound"; exit 1
+fi
+echo "ok    only a ring sounds"
 
 # Words live in Words: the few Android must read from resources (shortcut labels) say the same.
 python3 - <<'PY' || exit 1

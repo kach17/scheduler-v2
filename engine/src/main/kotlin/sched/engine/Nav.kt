@@ -33,7 +33,7 @@ sealed interface Arrival {
 }
 
 /**
- * Where the person is (DESIGN.md, Moving around): what is open, over what it was opened from. Every way of opening, closing,
+ * Where the person is (BLUEPRINT: moving around): what is open, over what it was opened from. Every way of opening, closing,
  * answering, arriving and coming back is one function here, so each behaves the same from everywhere: closing returns to
  * what was there before, never further. The first entry is the base: the day, or first run.
  */
@@ -66,6 +66,9 @@ data class Nav(val stack: List<Mode>) {
         Mode.Day, Mode.Asking -> Nav(stack + Mode.Listening)
         else -> Nav(listOf(Mode.Day, Mode.Listening))
     }
+
+    /** The same place without [m] (a form that could not come back). */
+    fun without(m: Mode): Nav = Nav(stack.filter { it != m }.ifEmpty { listOf(Mode.Day) })
 
     /** Listening ended: its reply has landed, or nothing was said. */
     fun heard(): Nav = if (top == Mode.Listening) close() else this
@@ -124,7 +127,24 @@ data class Nav(val stack: List<Mode>) {
         return if (at > 0) Nav(stack.take(at)) else this
     }
 
+    /**
+     * Kept across Android closing the app (BLUEPRINT: surviving): where you were, by name. What may be stale when it comes
+     * back (listening, the question, an answer list) is left out.
+     */
+    fun saved(): String = stack.mapNotNull { SAVED.entries.firstOrNull { e -> e.value == it }?.key }.joinToString(",")
+
     companion object {
+        private val SAVED = mapOf(
+            "day" to Mode.Day, "typing" to Mode.Typing, "editing" to Mode.Editing, "month" to Mode.Month, "todo" to Mode.ToDo,
+            "settings" to Mode.Settings, "firstRun" to Mode.FirstRun,
+        )
+
+        /** A place kept by [saved]; null if it cannot be read or does not start at a base. */
+        fun restore(s: String): Nav? {
+            val modes = s.split(",").map { SAVED[it] ?: return null }
+            return modes.takeIf { it.isNotEmpty() && (it.first() == Mode.Day || it.first() == Mode.FirstRun) }?.let(::Nav)
+        }
+
         val DAY = Nav(listOf(Mode.Day))
         val FIRST_RUN = Nav(listOf(Mode.FirstRun))
         /** Away this long, the app comes back at today and now. */

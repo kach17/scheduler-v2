@@ -21,7 +21,7 @@ value class Moment(val minutes: Int) : Comparable<Moment> {
 
     companion object {
         const val DAY = 1440
-        fun of(d: LocalDate, t: LocalTime) = Moment((d.toEpochDay() * DAY).toInt() + t.hour * 60 + t.minute)
+        fun of(d: LocalDate, t: LocalTime) = Moment((d.toEpochDay() * DAY).toInt() + t.minuteOfDay)
         fun of(dt: LocalDateTime) = of(dt.toLocalDate(), dt.toLocalTime())
         fun startOf(d: LocalDate) = of(d, LocalTime.MIDNIGHT)
     }
@@ -54,3 +54,12 @@ data class Span(val start: Moment, val end: Moment) {
         fun days(from: LocalDate, count: Int) = Span(Moment.startOf(from), Moment.startOf(from.plusDays(count.toLong())))
     }
 }
+
+/** Minutes since midnight: where a time sits in its day (BLUEPRINT: time). */
+val LocalTime.minuteOfDay: Int get() = hour * 60 + minute
+
+/** The time arithmetic every time row needs: the first time, and the minutes to the second, across midnight. */
+fun gapOf(from: LocalTime, to: LocalTime): Int = Math.floorMod(to.toSecondOfDay() / 60 - from.toSecondOfDay() / 60, 24 * 60)
+
+/** The next quarter hour from `t`. */
+fun nextQuarter(t: LocalTime): LocalTime = t.withSecond(0).withNano(0).plusMinutes((15 - t.minute % 15).toLong())

@@ -25,7 +25,7 @@ the app should do comes back as data (`Output`): one runner carries it out, one 
 rings, the widget and the wake are reconciled the same way (what the phone holds against the plan), so a phone already in
 line does nothing. All of it runs on the engine's own thread, off the main thread; the screens read finished snapshots.
 Where the screen goes is one engine model too (`Nav`): closing returns to what was there, and every way in lands in one
-place (DESIGN.md, Moving around).
+place (BLUEPRINT.md, moving around).
 
 Data: each fact is stored once, in the engine's tables (items, one-offs, Undo, settings); everything else is worked out from
 them. What happened long ago is let go: one-offs and done items older than 180 days, Undo after a few steps. Times are wall
@@ -38,7 +38,7 @@ not migrated, when its version changes.
 is a rule the scans enforce.
 
 Extending is adding: a new intent, item kind, repeat rule, check, requirement or failure is one new object in a table. What the
-person sees is not: [DESIGN.md](DESIGN.md) holds the load check, the looks and the kit, [SCREENS.md](SCREENS.md) each screen and
+person sees is not: [BLUEPRINT.md](BLUEPRINT.md) holds every part, the rules that cut across them, the pieces they are made of and what does not follow yet; [DESIGN.md](DESIGN.md) the load check and the looks, [SCREENS.md](SCREENS.md) each screen and
 its states. A new setting or screen element is added there first, with its reason.
 
 ## Running the checks

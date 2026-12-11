@@ -123,7 +123,7 @@ fun ButtonRow(acts: List<Act>, connected: Boolean = false, heft: Heft = Heft.Lar
     }
 
 /**
- * A sheet's buttons, sharing their row: Delete first when there is one, then Cancel, then the one primary (DESIGN.md: at most
+ * A sheet's buttons, sharing their row: Delete first when there is one, then Cancel, then the one primary (DESIGN.md, Load check: at most
  * three, exactly one primary). Busy shows inside the primary, which waits rather than taking another press.
  */
 @Composable

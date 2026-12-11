@@ -26,11 +26,22 @@ object Notifications {
     private const val MISSED = "missed"
     private const val MISSED_ID = 1
 
+    /**
+     * BLUEPRINT: alerting. A ring is the one thing that sounds: it comes up over what is on screen, with the phone's own sound
+     * and a vibration. A notice after an action and the list of what was missed arrive quietly.
+     */
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(RINGS, Words.CHANNEL_RINGS, NotificationManager.IMPORTANCE_HIGH))
-        nm.createNotificationChannel(NotificationChannel(NOTICES, Words.CHANNEL_NOTICES, NotificationManager.IMPORTANCE_LOW))
-        nm.createNotificationChannel(NotificationChannel(MISSED, Words.CHANNEL_MISSED, NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(RINGS, Words.CHANNEL_RINGS, NotificationManager.IMPORTANCE_HIGH).apply {
+            enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        })
+        for ((id, name) in listOf(NOTICES to Words.CHANNEL_NOTICES, MISSED to Words.CHANNEL_MISSED)) {
+            nm.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_LOW).apply {
+                setSound(null, null)
+                enableVibration(false)
+            })
+        }
     }
 
     /** One notification per occurrence: a nag replaces the earlier ring instead of stacking up. */

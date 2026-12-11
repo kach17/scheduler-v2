@@ -5,7 +5,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /*
- * Screen models: what each screen shows, picked from the engine for the person's load (DESIGN.md, the load check). A screen
+ * Screen models: what each screen shows, picked from the engine for the person's load (DESIGN.md, Load check). A screen
  * draws one of these and decides nothing. Being plain data, each load rule that can be counted is a check (EngineChecks).
  */
 
@@ -71,8 +71,8 @@ data class DayModel(
 
         /** The hours asleep on a date, from the sleep setting: two bands when bedtime is before midnight, one when after. */
         fun sleepOf(sleep: Stretch): List<Band> {
-            val bed = sleep.from.hour * 60 + sleep.from.minute
-            val wake = sleep.to.hour * 60 + sleep.to.minute
+            val bed = sleep.from.minuteOfDay
+            val wake = sleep.to.minuteOfDay
             return when {
                 bed == wake -> emptyList()
                 bed > wake -> listOf(Band(0, wake), Band(bed, Moment.DAY))
@@ -116,12 +116,12 @@ data class DayModel(
 
             // Every hour is drawn; today from the hour now is in. Another day opens at waking, or earlier if something is planned.
             val st = s.settings
-            val nowMinute = if (today) now.time.hour * 60 + now.time.minute else null
+            val nowMinute = if (today) now.time.minuteOfDay else null
             val from = nowMinute?.let { it / 60 } ?: 0
-            val wake = st.dayStart.hour * 60 + st.dayStart.minute
+            val wake = st.dayStart.minuteOfDay
             val opensAt = if (today) from * 60 else minOf(wake, blocks.minOfOrNull { it.start } ?: wake)
             val sleep = sleepOf(st.sleep).map { Band(maxOf(it.from, from * 60), it.to) }.filter { it.to > it.from }
-            val bedtime = st.sleep.from.hour * 60 + st.sleep.from.minute
+            val bedtime = st.sleep.from.minuteOfDay
             val late = nowMinute != null && (Moment.DAY - nowMinute <= ENDING_HOURS * 60 || (bedtime > wake && nowMinute >= bedtime))
             val ending = if (late) Ending(Words.TOMORROW, first(s, c, date.plusDays(1))) else null
             return DayModel(date, today, Words.dayTitle(date, c), status, from, opensAt, sleep, blocks, nowMinute, ending)
@@ -212,7 +212,23 @@ data class FormDraft(
     /** The length it will have: the one given, or its kind's. Said on the form, never asked. */
     val length: Int get() = minutes ?: kind.defaultMinutes
 
+    /** Kept across Android closing the app (BLUEPRINT: surviving): plain text, read back by [restore]. */
+    fun saved(): Map<String, String> = listOfNotNull(
+        id?.let { "id" to "$it" }, at?.let { "at" to "${it.minutes}" }, "kind" to kind.code, "title" to title, "date" to "$date",
+        time?.let { "time" to "$it" }, minutes?.let { "minutes" to "$it" }, repeat?.let { "repeat" to it.text },
+        deadline?.let { "deadline" to "${it.minutes}" }, remindBefore?.let { "remindBefore" to "$it" }, "done" to "$done",
+    ).toMap()
+
     companion object {
+        /** A form kept by [saved]; null if it cannot be read, so a broken one is dropped, never half restored. */
+        fun restore(m: Map<String, String>): FormDraft? = try {
+            FormDraft(
+                m["id"]?.toLong(), m["at"]?.let { Moment(it.toInt()) }, Kind.of(m.getValue("kind")), m.getValue("title"),
+                LocalDate.parse(m.getValue("date")), m["time"]?.let(LocalTime::parse), m["minutes"]?.toInt(), m["repeat"]?.let(Repeat::parse),
+                m["deadline"]?.let { Moment(it.toInt()) }, m["remindBefore"]?.toInt(), m["done"] == "true",
+            )
+        } catch (e: RuntimeException) { null }
+
         /** A tap on empty time: that time, a task of its usual length, the title to type. */
         fun new(date: LocalDate, time: LocalTime?) = FormDraft(null, null, Kind.TASK, "", date, time, Kind.TASK.defaultMinutes, null, null, null)
 
@@ -280,11 +296,7 @@ class RowModel(
 
 data class RowGroup(val label: String?, val rows: List<RowModel>)
 
-/** The time arithmetic every time row needs: the first time, and the minutes to the second, across midnight. */
-fun gapOf(from: LocalTime, to: LocalTime): Int = Math.floorMod(to.toSecondOfDay() / 60 - from.toSecondOfDay() / 60, 24 * 60)
 
-/** The next quarter hour from `t`. */
-fun nextQuarter(t: LocalTime): LocalTime = t.withSecond(0).withNano(0).plusMinutes((15 - t.minute % 15).toLong())
 
 // ------------------------------------------------------------------------------------------------ Form
 

@@ -133,10 +133,15 @@ class Engine(
     fun today(): LocalDate = clock.now().toLocalDate()
     fun time(): LocalDateTime = clock.now()
     fun settings(): Settings = snapshot.settings
+    /** A message still holds: a ring's Done only while what rang is still open. */
+    fun holds(n: Notice): Boolean = when (val b = n.button) {
+        is Button.Done -> occurrence(b.target.id, b.target.at)?.open ?: false
+        else -> true
+    }
     /** The question waiting for an answer, if any. The engine is its one owner: the screen shows this and keeps no copy. */
     fun asking(): Focus.Asking? = pending?.takeIf { Duration.between(it.askedAt, clock.now()) <= QUESTION_LIFETIME }?.let { Focus.Asking(it.slot.question, it.slot.options) }
 
-    // Screen models: what each screen shows (DESIGN.md). Screens draw these and decide nothing.
+    // Screen models: what each screen shows (BLUEPRINT: meaning). Screens draw these and decide nothing.
     fun dayModel(date: LocalDate): DayModel = dayModelView.get(snapshot, now(), date)
     /** Everything with no time now, behind the top bar's to-do button. */
     fun toDo(): ToDoModel = toDoView.get(snapshot, now(), Unit)

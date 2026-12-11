@@ -1,0 +1,175 @@
+# Blueprint
+
+The whole app on one page: its parts, the rules that cut across them, the piece of code that carries each rule, the check
+that keeps it true, and what does not follow yet. A part never makes its own rule; a rule changes here, for every part.
+Each rule is written once, here; [SCREENS.md](SCREENS.md) says what each part shows, [DESIGN.md](DESIGN.md) how it looks,
+[ARCHITECTURE.md](ARCHITECTURE.md) the engine's pipeline.
+
+## 1. The parts
+
+| Part | Owns | Grows into |
+|---|---|---|
+| **Top bar** | where you are, what is waiting | the top panel: the month (from the title), the to-do list (from its count) |
+| **Timeline** | the day, every hour, one day to a page | nothing: it steps back while something is open |
+| **Dock** | everything said, every answer | a sheet (a question, an answer list, the form) or the typing field |
+| **Settings, first run** | a screen of their own | — |
+| **Capture** | the dock alone over the home screen | as the dock |
+| **Widget, notifications, shortcuts** | ways in, drawn by the phone | — |
+
+Things grow from where they were asked for · one container open at a time · a component shows its own state · content
+decides what to drop · nothing moves without a cause.
+
+## 2. The rules
+
+**holds** · **partial**: the owner exists, some parts still do their own · **open**: no owner yet. A check is a scan line
+(`scan:`) or an engine or parser check (`check:`); `tools/blueprint.py` fails if a named check does not exist. Code cites a
+rule by its name (`BLUEPRINT: messages`).
+
+### Engine-wide
+
+| Rule | Says | Carried by | Checks | Status |
+|---|---|---|---|---|
+| **meaning** | the engine decides what anything means; screens decide nothing | `Engine.handle` | check: engine · check: items first | holds |
+| **effects** | what the phone does is data; one runner does it, through one door | `Output`, `Runner`, `Phone` | scan: one runner · scan: one door to the phone · check: outputs | holds |
+| **thread** | one writer, off the main thread; screens read finished snapshots | `Writer` | scan: one writer | holds |
+| **data** | one fact, one place; what is old is let go; caches are only caches | engine tables, `Memory` | scan: every stored field is read · scan: one memory · check: lifetimes | holds |
+| **words** | every word in `Words`, said once, never blaming | `Words` | check: words · scan: every word a person reads is in Words · scan: resource strings say what Words says | holds |
+| **time** | wall clock, no zone; time maths in `Time.kt`, wording in `Words` | `Moment`, `minuteOfDay` | check: time | holds |
+| **setup** | what the phone must allow is one table; asked at the press, fixed from one row | `Requirement` | check: requirements | holds |
+| **alerting** | a ring is the one thing that sounds: over what is on screen, the phone's sound and a vibration; it waits out sleep hours; only what can be finished has Done and Snooze; notices and the missed list arrive quietly | `Plan`, `Notifications.channels` | check: rings · check: plan · scan: only a ring sounds | holds |
+
+### Moving around
+
+| Rule | Says | Carried by | Checks | Status |
+|---|---|---|---|---|
+| **moving around** | detail below | `Nav`, `Arrival` | check: moving around · scan: moving around goes through Nav | holds |
+| **question** | the engine owns the open question; the screen shows it; closing drops it | `Engine.asking`, `Input.Drop` | check: question | holds |
+| **mic** | only where speaking is next (dock, question); pressing it keeps what it was pressed in | `Zones.hasMic` | check: zones | holds |
+
+### Surfaces
+
+| Rule | Says | Carried by | Checks | Status |
+|---|---|---|---|---|
+| **containers** | everything that opens keeps one contract: it grows from what opened it and returns into it; Back previews it toward its edge and closes it; a tap outside closes it; a sheet drags closed, settling from the finger; a screen reader is told it opened | `Modifier.container`, `Edge`, `BackToClose` | scan: one container contract · scan: one Back rule · scan: only the two containers come over the day | holds |
+| **motion** | detail below | `Appear`, `Swap`, `Slide`, `Through`, `LocalReturn`, `rememberGlide` | scan: one way to appear and swap · scan: motion is read when drawing | holds |
+| **messages** | every reply is one Message: one card, at most one timed button, announced politely, wherever it shows; times below | `message()`, the kit's card | scan: one message · check: messages stay long enough to read and no longer | holds |
+| **interruptions** | one message at a time, each for its full time, in the order they came, reminders too; while something is open they wait, and their time starts when shown; the same again is not queued twice; one that no longer holds (its item finished, skipped or deleted) is dropped; a ring is never lost, the phone's notification carries it too | `Messages`, `Engine.holds` | check: interruptions | holds |
+| **time running out** | anything that drains (a message, Undo, the answer ring, a hold) runs on one real-time clock | `runFor`, `rememberDrain` | scan: one clock for time running out | holds |
+| **presses** | every press looks, feels and sounds the same | `Tap`, `rememberPress` | scan: one press | holds |
+| **gestures** | one table says what each place takes and which wins | `Gesture` | scan: every gesture is in the one table | holds |
+| **haptics** | start, tick, commit, reject; nothing else vibrates | `rememberHaptics` | scan: one haptic vocabulary | holds |
+| **hints** | each hint once, from one table, never over a message | `Hint`, `Messages.hint` | check: hints · scan: one hint table | holds |
+| **empty and busy** | an empty place says so in one quiet line; busy shows in the thing touched, only after 300 ms | `Empty`, `Busy` | — | partial: no check |
+
+### Care
+
+| Rule | Says | Carried by | Checks | Status |
+|---|---|---|---|---|
+| **accessibility** | every tappable thing has a label and a 48 dp target; opening tells a screen reader what opened; results are announced once | `Modifier.container`, the kit's card, `Tap` | `Accessibility` screen test (CI) | partial: moving focus into what opens and back to what opened it is not built; it needs a phone with TalkBack to get right |
+| **surviving** | after Android closes the app: where you were, a form being filled in and typed text come back; answer lists and questions do not (they may be stale) | `Nav.saved`, `FormDraft.saved`, `Screen.saved` | check: surviving | holds |
+| **away and back** | a new day, or 30 minutes away, comes back at today and now; a form and settings are kept; short switches (a message, the phone's settings) keep your place | `Nav.resume` | check: moving around | holds |
+| **privacy** | nothing leaves the phone but a copy the person saves | manifest, `data_extraction_rules.xml`, `Backup` | scan: nothing leaves the phone through Android's backup · check: backup | holds |
+| **performance** | reads come from caches; what moves every frame repaints, never rebuilds; the phone measures time to the first full screen | `Derived`, `reportFullyDrawn` | check: derived · scan: motion is read when drawing | partial: nothing measured in CI |
+
+### Keeping it true
+
+| Rule | Says | Carried by | Checks | Status |
+|---|---|---|---|---|
+| **layers** | engine → screen models → kit → screens, each using only the one below; only the kit touches Material, colour, shape, motion, gestures | modules, kit | scan: module boundaries · scan: screens use only the kit · scan: only the kit imports Material | holds |
+| **look** | tokens, shapes and type only from the kit, read only where Compose can | `Ink`, `Space`, `Measure`, `Corners`, `Role`, `Look` | scan: shapes come from Corners · scan: theme tokens read only where Compose can | holds |
+| **proof** | the journeys are walked on the real screen and hold the build back; every state is drawn and compared with the last run | `Journeys`, `Screenshots`, `shots_diff.py` | the CI steps "Screen journeys" and "Compare screenshots" | holds |
+| **citations** | code cites rules by name and docs by section, and every one exists | — | scan: every rule and section cited exists · scan: every check the blueprint names exists | holds |
+
+### Detail
+
+**moving around.** Closing goes back to what was there, never further: a row's form to its list, the keyboard to its
+question. A step in a list stays in the list; the day turns to a result only when the day shows it. The top bar replaces
+what is open; anything else opens over what shows. Each way in lands in one place: a reminder its form, the missed list and
+To do the to-do list, Talk listening, the widget's lead today; nothing over first run, only an item's form over a form, which
+offers the old one back.
+
+**motion.** The theme's springs. A container grows out of what was pressed and folds back into it; coming back, it grows from
+where it first grew; its rows come in one after another, once per opening. A state change morphs; a refused press shakes
+once; only presses bounce. Change goes the way you moved: a day or month slides with the finger, the title changing at
+halfway. Glides settle, never rush: one spring; a long way jumps close first. In a row, things appear sideways. With the
+phone's animations off, things change at once, but a fill that means time still takes its time.
+
+**touches.** Tap does or opens. Hold the mic to speak, slide off to cancel; tap it to speak until silence. Asked something
+after you spoke, the mic listens by itself once the question is said (a ring drains; silence ends it quietly; never after
+typing or a result, nor with a screen reader on). Hold a block to finish it; it fills as you hold. A fill means progress,
+and nothing else fills.
+
+**messages.** One line, at most one button (Undo, Set up, Restore, Type it, Done). It stays 4 s, 7 s with a button, a second
+more per three words past eight, plus the time to say it when spoken, stretched to the phone's "time to take action"; not
+while the app is away. The button goes when its fill has drained; "undo" said or typed still works. Nothing repeats what is
+on screen.
+
+**finding a time.** Never sooner than 15 minutes from now, on a quarter hour, 10 minutes kept free around what is planned,
+the whole length fitting; nothing today fits, tomorrow at its own time.
+
+## 3. Every part against the surface rules
+
+Engine-wide rules hold app-wide; these are the rules each part carries itself. ✓ follows · ✗ its own way · — not there.
+
+| Part | Container | Motion | Back preview | Closes by | Messages | Focus | Survives |
+|---|---|---|---|---|---|---|---|
+| Top panel | ✓ top | ✓ grows from its button, swaps month ↔ to-do in place, returns from where it grew | ✓ | ✓ tap the day, its button, Back | ✓ wait their turn | ✗ told, not moved | ✓ |
+| Sheet | ✓ bottom | ✓ | ✓ | ✓ drag (settles), tap the day, Back | ✓ the form uses the card | ✗ told, not moved | ✓ the form |
+| Typing | ✓ bottom | ✓ | ✓ | ✓ tap the day, Back | ✓ | ✓ field focused | ✓ typed text |
+| Settings | ✓ whole | ✓ comes and goes through | ✓ | ✓ back arrow, Back | ✓ the card | ✗ heading only | ✓ |
+| First run | ✓ whole | ✓ | ✓ | ✓ Start | — | ✗ heading only | ✓ |
+| Capture | ✓ bottom | ✓ grows up, folds away before the window closes | ✓ | ✓ tap outside, Back | ✓ | ✗ told, not moved | — a moment |
+| Dock, timeline | `Frame` | ✓ | — | — | ✓ | ✓ | ✗ scroll (opens at its start) |
+| To-do rows | in the panel | ✓ once per opening | — | — | — | — | — |
+
+## 4. The pieces
+
+Components are made only of these; screens only of components.
+
+| Piece | Carries | Is |
+|---|---|---|
+| **Look** | colour, space, size, shape, type, state | `Theme.kt`, `Text.kt`, `States.kt` |
+| **Press** | how anything pressed looks and feels; the four haptics; holding to finish | `Press.kt` |
+| **Motion** | appear, swap, slide, through, glide; where things grow from, and come back to | `Motion.kt` |
+| **Container** | the containers rule; each keeps its own shape by its edge (bottom sheet, top panel, whole screen, over the home screen) | `Container.kt` |
+| **Message** | one card, its button, its life; the line it waits in | the kit's card, `message()`, `Messages` |
+| **Timed** | one real-time clock for anything that drains | `Timed.kt` |
+| **Gestures** | the gesture table | `Gestures.kt` |
+| **Saved** | where you were, the form draft, typed text | `Nav.saved`, `FormDraft.saved`, `Screen.saved` |
+| **Engine shapes** | what each part shows, where each move goes, every word and hint | `Zones`, `Nav`, `RowModel`, `FormModel`, `DayModel`, `Words`, `Hint`, `Time.kt` |
+
+**Components, as compositions** (the closed list; nothing else is drawn):
+
+| Component | Made of |
+|---|---|
+| Frame, TopBar | Look, Press, Motion (the title slides by day) |
+| Top panel, Sheet, LayerScreen, CentredScreen, CaptureFrame | Container by its edge, Motion |
+| Timeline, Block | Look, Press (tap, hold to finish), Timed (the hold), Motion (glide), Gestures |
+| Dock, TypingBar | Message, MicButton, GlyphButton, Container (on the capture screen, typing), Motion |
+| MicButton | Press, Gestures (the mic), Timed (the answer ring), Look |
+| Rows, Group, ActionButton, ButtonRow, Answers, GlyphButton | Press, Look, Motion (rows once per opening) |
+| Dialogs, MonthPanel, Txt, Empty, Busy, Hero | Look, Press, Motion |
+
+## 5. Done more than once
+
+Nothing known. The last round merged the five containers into one contract, three message renderings into one card, four
+draining clocks into one, the hand-written minute of the day into `minuteOfDay`, each hint's own flag into one table, and
+`States.kt`'s 24 helpers into the pieces above. A duplicate found later goes here, with the piece it becomes.
+
+## 6. Journeys
+
+Each is walked on the real screen and engine in `Journeys` (CI holds the build on it), and its engine half in the journey
+tables of `EngineChecks`: settle the to-do list · a question closed · a reminder rings after a change · the widget's mic ·
+opening at night · Android closes the app and it comes back.
+
+## 7. Still open
+
+1. **accessibility**: move focus into what opens and back to what opened it, tried on a phone with TalkBack.
+2. **empty and busy**: a check.
+3. **performance**: opening and scrolling measured in CI.
+4. **the timeline's scroll** across Android closing the app.
+
+## 8. Adding something
+
+A new part fills its row in 3 from the pieces in 4. A cell that no rule can fill means the rule changes here first. A new
+rule is a row in 2 with its piece and its check.

@@ -31,6 +31,7 @@ fun SettingsScreen(screen: Screen) {
         else -> screen.apply(e)
     }
     LayerScreen(Words.SETTINGS, Words.BACK, screen::close, bottom = { MessageArea(screen) }) { body ->
+        // Gesture: SCROLL
         Column(body.verticalScroll(rememberScrollState()).padding(start = Space.L, end = Space.L, bottom = Space.Xl)) {
             model.groups.forEach { g -> Rows(g.label, g.rows, screen.clock24, ::effect, busy = screen.fixing?.let { "fix:${it.name}" }) }
             Txt(model.footer, Role.Quiet, Modifier.padding(start = Space.L, top = Space.Xl))

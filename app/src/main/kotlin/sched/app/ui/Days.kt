@@ -27,6 +27,7 @@ import sched.engine.FormDraft
 import sched.engine.Look
 import sched.engine.Mode
 import sched.engine.Words
+import sched.engine.minuteOfDay
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
@@ -54,6 +55,7 @@ fun Days(screen: Screen) {
     // The day in view is the one the pager is heading for: it changes as a swipe passes halfway, not after it settles, so the
     // title changes with the finger.
     LaunchedEffect(pager) { snapshotFlow { pager.targetPage }.collect { screen.showDay(dayOf(it)) } }
+    // Gesture: SWIPE_DAY
     HorizontalPager(pager, beyondViewportPageCount = 1) { page -> Day(screen, dayOf(page)) }
 }
 
@@ -71,8 +73,7 @@ private fun Day(screen: Screen, date: LocalDate) {
     val today = date == screen.today
     LaunchedEffect(screen.highlight) { if (screen.highlight != null) { delay(PULSE_MS); screen.clearHighlight() } }
 
-    fun minuteOf(t: LocalTime) = t.hour * 60 + t.minute
-    val focus = model.blocks.firstOrNull { it.occurrence.id == (openId ?: screen.highlight) }?.start ?: ghost?.time?.let(::minuteOf)
+    val focus = model.blocks.firstOrNull { it.occurrence.id == (openId ?: screen.highlight) }?.start ?: ghost?.time?.minuteOfDay
     // The first time a block that can be finished is on screen, the dock says how to finish it.
     val canFinish = today && model.blocks.any { it.finishable }
     LaunchedEffect(canFinish) { if (canFinish) screen.finishable() }
@@ -81,7 +82,7 @@ private fun Day(screen: Screen, date: LocalDate) {
         @Composable { Group(null, listOf(e)) { _, shape -> ValueRow(e.label, null, shape, screen::nextDay, e.detail, chevron = Chevron.Forward) } }
     }
     val placed = model.blocks.map { Placed(it, it.start, it.minutes, it.lane, it.lanes) } +
-        listOfNotNull(ghost?.let { g -> Placed(g, minuteOf(g.time!!), g.length, 0, 1) })
+        listOfNotNull(ghost?.let { g -> Placed(g, g.time!!.minuteOfDay, g.length, 0, 1) })
     TimelineSurface(
         model.fromHour, screen::hour, model.now, model.opensAt, model.sleep.map { it.from until it.to },
         focus = focus, home = if (today) screen.backToNow else 0, onAway = { if (today) screen.scrolled(it) },
