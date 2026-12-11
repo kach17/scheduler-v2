@@ -3,7 +3,8 @@ package sched.engine
 import java.time.LocalDate
 
 /** Where an input came from. It changes delivery only: an answer to a voice command is also spoken. */
-enum class Source { VOICE, KEYBOARD, FORM, NOTIFICATION, WIDGET }
+/** Where an input came from. [SYSTEM]: the phone itself (the minute, an alarm, a restart). */
+enum class Source { VOICE, KEYBOARD, FORM, NOTIFICATION, WIDGET, SYSTEM }
 
 /** Everything that reaches the engine. Each carries an id, and an id seen twice is handled once. */
 sealed interface Input {
@@ -14,8 +15,19 @@ sealed interface Input {
 
     /** Heard or typed words. Also the answer to an open question. */
     data class Text(override val id: String, val text: String, override val source: Source = Source.KEYBOARD, override val screen: Long? = null) : Input
-    /** A form or a button, which already knows its command. */
-    data class Run(override val id: String, val command: Command, override val source: Source = Source.FORM, override val screen: Long? = null) : Input
+    /**
+     * A form or a button, which already knows its command. [origin]: where it was pressed (a notification's id), so the reply
+     * goes back to the same place; the engine passes it on and never reads it.
+     */
+    data class Run(
+        override val id: String, val command: Command, override val source: Source = Source.FORM, override val screen: Long? = null,
+        val origin: String? = null,
+    ) : Input
+    /** The open question was closed on screen: nothing is waiting for an answer any more. */
+    data class Drop(override val id: String) : Input {
+        override val source get() = Source.KEYBOARD
+        override val screen: Long? get() = null
+    }
     /** A tapped option of the open question. */
     data class Pick(override val id: String, val index: Int, override val source: Source = Source.KEYBOARD, override val screen: Long? = null) : Input
     companion object {
@@ -23,14 +35,32 @@ sealed interface Input {
         fun id(): String = java.util.UUID.randomUUID().toString()
     }
 
-    /** Speech could not produce text. `missing`: the requirement that stopped it, if one did. */
+    /** The minute turned. Only what reads the clock moves on. */
+    data class Tick(override val id: String) : Input {
+        override val source get() = Source.SYSTEM
+        override val screen: Long? get() = null
+    }
+
+    /** An alarm fired for this occurrence: it rings, if it still can. */
+    data class Ring(override val id: String, val item: Long, val at: Moment?) : Input {
+        override val source get() = Source.SYSTEM
+        override val screen: Long? get() = null
+    }
+
+    /** The phone started again; it last ran at [since]: what was missed in between is listed once. */
+    data class Started(override val id: String, val since: java.time.LocalDateTime) : Input {
+        override val source get() = Source.SYSTEM
+        override val screen: Long? get() = null
+    }
+
+    /** Something could not be done before it reached the engine (speech, a file): said as every failure is. `missing`: the requirement that stopped it, if one did. */
     data class Fault(
         override val id: String, val failure: Failure, val missing: Requirement? = null,
         override val source: Source = Source.VOICE, override val screen: Long? = null,
     ) : Input
 }
 
-/** What the app is doing as a result. Listening and choosing a day are the UI's own; the engine never sets them. */
+/** What a reply turns to; [Nav.after] decides how the screen follows it. */
 sealed interface Focus {
     data class Day(val date: LocalDate) : Focus
     data class Asking(val question: String, val options: List<String>) : Focus
@@ -53,12 +83,24 @@ sealed interface Button {
  * One line with at most one button: the type cannot hold two. [text] is for a screen that shows the result (it leaves out what
  * is in view); [full] says everything, for a surface that does not (the capture screen over the home screen).
  */
-data class Notice(val text: String, val button: Button? = null, val full: String = text) {
+data class Notice(
+    val text: String, val button: Button? = null, val full: String = text,
+    /** The item it is about, as it appears in the words: the screen sets it apart. */
+    val subject: String? = null,
+    /** It says something could not be done, so trying again is the next thing to do. */
+    val failed: Boolean = false,
+) {
     /**
-     * How long it stays: 6 seconds, 10 with a button to use, and a second more for every three words past eight, so a long
-     * line is never gone before it is read. The app stretches this to the phone's own accessibility timeout.
+     * How long it stays: 4 seconds, 7 with a button to use, and a second more for every three words past eight, so a long
+     * line is never gone before it is read, and a short one never lingers. The app stretches this to the phone's own
+     * accessibility timeout. "Undo" said or typed works after the button has gone.
      */
-    val seconds: Int get() = (if (button == null) 6 else 10) + (full.split(' ').size - 8).coerceAtLeast(0) / 3
+    val seconds: Int get() = (if (button == null) PLAIN_S else BUTTON_S) + (full.split(' ').size - 8).coerceAtLeast(0) / 3
+
+    private companion object {
+        const val PLAIN_S = 4
+        const val BUTTON_S = 7
+    }
 }
 
 /** What every surface draws. `focus` null keeps whatever is showing; `spoken` is set only when the input was spoken. */

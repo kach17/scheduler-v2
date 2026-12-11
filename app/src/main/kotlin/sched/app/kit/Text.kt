@@ -10,7 +10,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 
@@ -46,12 +50,22 @@ enum class Role {
     }
 }
 
-/** Every piece of text. `heading` marks it for screen readers' heading navigation; `latest` keeps one line and cuts the start, for words still coming. */
+/**
+ * Every piece of text. `heading` marks it for screen readers' heading navigation; `latest` keeps one line and cuts the start,
+ * for words still coming; `strong` sets apart the part it names (a message's item), so the line reads at a glance.
+ */
 @Composable
 fun Txt(
     text: String, role: Role = Role.Body, modifier: Modifier = Modifier, ink: Color = role.ink, lines: Int = Int.MAX_VALUE,
-    align: TextAlign? = null, heading: Boolean = false, latest: Boolean = false,
-) = Text(
-    text, if (heading) modifier.semantics { heading() } else modifier, color = ink, style = role.style, maxLines = if (latest) 1 else lines,
-    softWrap = lines != 1 && !latest, overflow = if (latest) TextOverflow.StartEllipsis else TextOverflow.Ellipsis, textAlign = align,
-)
+    align: TextAlign? = null, heading: Boolean = false, latest: Boolean = false, strong: String? = null,
+) {
+    val at = strong?.takeIf { it.isNotEmpty() }?.let { text.indexOf(it) } ?: -1
+    val words = if (at < 0) AnnotatedString(text) else buildAnnotatedString {
+        append(text)
+        addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), at, at + strong!!.length)
+    }
+    Text(
+        words, if (heading) modifier.semantics { heading() } else modifier, color = ink, style = role.style, maxLines = if (latest) 1 else lines,
+        softWrap = lines != 1 && !latest, overflow = if (latest) TextOverflow.StartEllipsis else TextOverflow.Ellipsis, textAlign = align,
+    )
+}

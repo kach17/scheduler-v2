@@ -57,6 +57,7 @@ object Words {
     const val IMPORT_WHY = "Replaces everything with the file"
     const val NOT_A_BACKUP = "that is not a saved file from this app"
     const val EXPORTED = "Saved to your file"
+    fun unreadable(n: Int) = if (n == 1) "1 saved entry couldn't be read" else "$n saved entries couldn't be read"
     const val ALLOW = "Allow"
     const val START = "Start"
     const val FIRST_RUN = "Before you start"

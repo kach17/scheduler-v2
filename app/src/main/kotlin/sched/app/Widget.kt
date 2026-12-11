@@ -8,13 +8,16 @@ import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
-import sched.engine.Engine
+import sched.engine.Arrival
 import sched.engine.Widget
 import sched.engine.Words
 
 /** The home-screen widget. When the launcher asks for it, it comes through the one door like every other change. */
 class WidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = App.of(context).phone.reconcile(redraw = true)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val app = App.of(context)
+        app.writer.later(this) { app.phone.reconcile(redraw = true) }
+    }
 }
 
 /**
@@ -28,25 +31,19 @@ object Widgets {
         SMALL(SizeF(110f, 50f)), MEDIUM(SizeF(180f, 110f)), LARGE(SizeF(250f, 180f));
     }
 
-    /** Redraws only when what it shows has changed. Only [Phone] calls it, with the plan's widget. */
-    fun refresh(context: Context, widget: Widget, force: Boolean) {
+    /** Draws it. Only the runner calls it, when the engine says it shows something else. */
+    fun draw(context: Context, widget: Widget) {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java))
         if (ids.isEmpty()) return
-        val engine = App.of(context).engine
-        val content = (listOf(widget.lead, widget.todo.toString(), widget.warm.toString()) + widget.after.map { engine.line(it) }).joinToString("\n")
-        val prefs = context.getSharedPreferences("widget", Context.MODE_PRIVATE)
-        if (!force && prefs.getString(SHOWN, null) == content) return
-        prefs.edit().putString(SHOWN, content).apply()
-        val sized = Size.entries.associate { it.dp to build(context, engine, widget, it) }
-        manager.updateAppWidget(ids, RemoteViews(sized))
+        manager.updateAppWidget(ids, RemoteViews(Size.entries.associate { it.dp to build(context, widget, it) }))
     }
 
     /**
-     * One size of the widget. Separate from [refresh] so the screenshot tests can draw each size. Small is the lead line and the
+     * One size of the widget. Separate from [draw] so the screenshot tests can draw each size. Small is the lead line and the
      * mic; medium adds the to-do count; large up to three things after it.
      */
-    fun build(context: Context, engine: Engine, widget: Widget, size: Size): RemoteViews {
+    fun build(context: Context, widget: Widget, size: Size): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget)
         // Small: less room around, and the mic smaller so it stays round.
         if (size == Size.SMALL) {
@@ -61,7 +58,7 @@ object Widgets {
         views.setTextViewText(R.id.widget_lead, widget.lead)
         views.setInt(R.id.widget_lead, "setBackgroundResource", if (lead != null) R.drawable.widget_next_background else 0)
         views.setTextColor(R.id.widget_lead, context.getColor(if (lead != null) R.color.ink_on_accent_soft else R.color.ink_muted))
-        views.setOnClickPendingIntent(R.id.widget_lead, if (lead != null) Open.app(context, Destination.Item(lead.id, lead.at), code = ITEM_CODE) else Open.app(context, Destination.Home))
+        views.setOnClickPendingIntent(R.id.widget_lead, if (lead != null) Open.app(context, Arrival.Item(lead.id, lead.at), code = ITEM_CODE) else Open.app(context, Arrival.Today))
 
         // The to-do count, as in the app's top bar: quiet, warm while something from earlier waits.
         val todo = size != Size.SMALL && widget.todo > 0
@@ -78,8 +75,8 @@ object Widgets {
             val o = widget.after.getOrNull(i)?.takeIf { size == Size.LARGE }
             views.setViewVisibility(id, if (o == null) View.GONE else View.VISIBLE)
             if (o != null) {
-                views.setTextViewText(id, engine.line(o))
-                views.setOnClickPendingIntent(id, Open.app(context, Destination.Item(o.id, o.at), code = ITEM_CODE + 1 + i))
+                views.setTextViewText(id, o.text)
+                views.setOnClickPendingIntent(id, Open.app(context, Arrival.Item(o.target.id, o.target.at), code = ITEM_CODE + 1 + i))
             }
         }
 
@@ -89,7 +86,6 @@ object Widgets {
     }
 
     private val AFTER = intArrayOf(R.id.widget_after0, R.id.widget_after1, R.id.widget_after2)
-    private const val SHOWN = "shown"
     private const val LISTEN_CODE = 1
     private const val TODO_CODE = 2
     private const val ITEM_CODE = 10

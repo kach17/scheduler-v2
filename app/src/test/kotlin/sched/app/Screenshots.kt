@@ -70,6 +70,7 @@ class Screenshots(private val state: String, private val look: String) {
             "day-free" to { s -> s.usualDay(); s.at(9, 45) },
             "day-empty" to { s -> s.platform.clear("learned") },
             "day-away" to { s -> s.usualDay(); s.screen.chooseDay(MONDAY.plusDays(1)) },
+            "night" to { s -> s.usualDay(); s.add("swim tomorrow at 7am"); s.at(23, 30) },
             "todo" to { s -> s.usualDay(); s.at(9, 45); s.screen.openToDo() },
             "listening" to { s -> s.usualDay(); s.at(9, 10); s.screen.micPressed() },
             "mic-busy" to { s -> s.usualDay(); s.at(9, 10); s.screen.micPressed(); s.screen.listening.holdEnded() },

@@ -79,6 +79,12 @@ done => ask Which one? [Take pills, Today 09:30/Call mom, Today 09:00]
 @pick 2 => day 12-07 | Done, Call mom [Undo]
 did i take my pills => - | Not yet: Take pills, Today 09:30
 
+# After or before another item: placed by it; with no such item, kept as said
+seed: judo every monday at 7pm for 90 minutes
+cook food after judo => day 12-07 | Added, Cook food [Undo]
+pack my bag before judo => day 12-07 | Added, Pack my bag [Undo]
+call dad after lunch => day 12-07 | Added, Call dad after lunch [Undo]
+
 # A time that has passed asks first
 call mom today at 7am => ask Today 07:00 has passed. Keep it? [Yes/No]
 yes => day 12-07 | Added, Call mom [Undo]

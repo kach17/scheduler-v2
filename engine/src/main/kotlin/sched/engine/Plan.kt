@@ -9,11 +9,18 @@ data class Alarm(val key: String, val at: Moment, val item: Long, val occurrence
 /**
  * What the widget shows, each thing once: the [lead] line (what is happening now with its end, or the next thing with its
  * time, or that nothing else is planned), up to [THEN] things [after] it, and the to-do count. Clock times, since a widget
- * cannot redraw every minute. [leadItem] is what the lead line opens.
+ * cannot redraw every minute. [leadItem] is what the lead line opens. Everything is worded already, so drawing it asks
+ * nothing more of the engine.
  */
-data class Widget(val lead: String, val leadItem: Occurrence?, val after: List<Occurrence>, val todo: Int, val warm: Boolean) {
+data class Widget(val lead: String, val leadItem: Target.Id?, val after: List<WidgetLine>, val todo: Int, val warm: Boolean) {
+    /** What it shows, as one text: the same text, the same widget, so it is not drawn again. */
+    val key: String get() = (listOf(lead, leadItem.toString(), todo.toString(), warm.toString()) + after.map { "${it.text}|${it.target}" }).joinToString("\n")
+
     companion object { const val THEN = 3 }
 }
+
+/** One thing after the lead line: its words, and what a tap opens. */
+data class WidgetLine(val text: String, val target: Target.Id)
 
 /**
  * What the phone should look like now: every alarm to hold, the widget, and which rings may still show ([ringing]). It runs
@@ -65,7 +72,10 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val ringing: Set<Ta
                 first.state == BlockState.RUNNING -> Words.until(first.title, first.occurrence.span!!.end.time, c)
                 else -> Words.entry(first.occurrence, c)
             }
-            val widget = Widget(lead, first?.occurrence, ahead.drop(1).take(Widget.THEN).map { it.occurrence }, todo.count, todo.warm)
+            val widget = Widget(
+                lead, first?.occurrence?.target, ahead.drop(1).take(Widget.THEN).map { WidgetLine(Words.entry(it.occurrence, c), it.occurrence.target) },
+                todo.count, todo.warm,
+            )
             val turn = Moment.startOf(c.today.plusDays(1))
             val change = first?.occurrence?.span?.let { if (first.state == BlockState.RUNNING) it.end else it.start }
             val wake = if (change != null && change > now && change < turn) change else turn

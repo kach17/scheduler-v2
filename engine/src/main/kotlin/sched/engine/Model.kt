@@ -1,6 +1,5 @@
 package sched.engine
 
-import sched.parser.DayPart
 
 /** A stored row. The row is the model: there is no mapping layer between what is saved and what the engine uses. */
 sealed interface Row { val key: String }
@@ -13,8 +12,6 @@ data class Item(
     val start: Moment? = null,
     val minutes: Int? = null,
     val deadline: Moment? = null,
-    /** Set when the item was placed inside a part of the day rather than at a time the person said. */
-    val part: DayPart? = null,
     val repeat: Repeat? = null,
     val remindBefore: Int? = null,
     /** When a single item was done. A repeating item keeps this per occurrence, in a [OneOff]. */
@@ -70,7 +67,7 @@ data class Change(val before: Row?, val after: Row?) {
 }
 
 /** One entry of the Undo ring: everything one command changed. */
-data class UndoEntry(val token: Long, val label: String, val changes: List<Change>)
+data class UndoEntry(val token: Long, val changes: List<Change>)
 
 /** What one command writes, as one transaction. `seq` is the highest id or token used so far. */
 data class Commit(val changes: List<Change>, val push: UndoEntry? = null, val pop: Long? = null, val seq: Long = 0)

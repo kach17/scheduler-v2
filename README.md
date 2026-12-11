@@ -20,9 +20,22 @@ Items first: a sentence no clear rule claims is described by the parser (its wor
 decided by the engine, which looks first for the item it is about. Naming something on the list changes it; only something
 new is added, and a report ("took my pills") never is. Unclear between the two: one question.
 
-After every change and every minute the engine publishes once. Its one plan, built from the same models the screens draw, says
-what the phone should hold; `Phone` is the one door that applies it. Alarms and ring notifications are reconciled the same way
-(what the phone holds against the plan), and a plan already applied costs nothing.
+Everything that happens is an input to the engine, the minute, an alarm and a restart included. The engine decides, and what
+the app should do comes back as data (`Output`): one runner carries it out, one phone call each, and decides nothing. Alarms,
+rings, the widget and the wake are reconciled the same way (what the phone holds against the plan), so a phone already in
+line does nothing. All of it runs on the engine's own thread, off the main thread; the screens read finished snapshots.
+Where the screen goes is one engine model too (`Nav`): closing returns to what was there, and every way in lands in one
+place (DESIGN.md, Moving around).
+
+Data: each fact is stored once, in the engine's tables (items, one-offs, Undo, settings); everything else is worked out from
+them. What happened long ago is let go: one-offs and done items older than 180 days, Undo after a few steps. Times are wall
+clock, with no zone, as the person said them. What the app itself remembers (hints seen, permissions asked, what the phone
+holds) is one preferences file, `Memory`, and only a cache. The words live in `Words`; a backup opens at any older version and
+skips fields it doesn't know. The scans check that every stored field is read. While in development the database is rebuilt,
+not migrated, when its version changes.
+
+[ARCHITECTURE.md](ARCHITECTURE.md) draws the modules, the one pipeline and how a sentence becomes a change; each arrow there
+is a rule the scans enforce.
 
 Extending is adding: a new intent, item kind, repeat rule, check, requirement or failure is one new object in a table. What the
 person sees is not: [DESIGN.md](DESIGN.md) holds the load check, the looks and the kit, [SCREENS.md](SCREENS.md) each screen and

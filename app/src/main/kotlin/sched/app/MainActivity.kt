@@ -13,13 +13,8 @@ class MainActivity : ScreenActivity(capture = false) {
         opened(intent)
     }
 
-    /** Opened from outside: a reminder opens its item's day with the form open; a shortcut listens or opens the to-do list. */
+    /** Opened from outside: it lands where the engine's arrival table says (Nav.arrive). */
     override fun opened(intent: Intent?) {
-        when (val to = Open.read(intent)) {
-            is Destination.Item -> screen.openItem(to.id, to.at)
-            Destination.Talk -> screen.shortcut(talk = true)
-            Destination.ToDo -> screen.shortcut(talk = false)
-            Destination.Home -> {}
-        }
+        Open.read(intent)?.let(screen::arrive)
     }
 }

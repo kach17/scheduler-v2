@@ -49,11 +49,13 @@ data class Placed(val key: Any, val start: Int, val minutes: Int, val lane: Int,
  */
 @Composable
 fun TimelineSurface(
-    fromHour: Int, toHour: Int, hourLabel: (Int) -> String, now: Int?,
+    fromHour: Int, hourLabel: (Int) -> String, now: Int?, opensAt: Int, sleep: List<IntRange>,
     focus: Int?, home: Int, onAway: (Boolean) -> Unit,
     emptyAction: String, onEmpty: (Int) -> Unit,
-    items: List<Placed>, block: @Composable (Placed) -> Unit,
+    items: List<Placed>, ending: (@Composable () -> Unit)? = null, block: @Composable (Placed) -> Unit,
 ) {
+    // Every day runs to midnight.
+    val toHour = 24
     val scroll = rememberScrollState()
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -68,14 +70,16 @@ fun TimelineSurface(
     val spec = rememberGlide()
     // A screen's height is one step.
     suspend fun glideTo(target: Int) = glide(scroll.value, target, scroll.viewportSize, { scroll.scrollTo(it) }) { scroll.animateScrollTo(it, spec) }
+    // It opens where the day starts for the person (waking, or now), not at midnight; a block in focus wins.
+    LaunchedEffect(Unit) { if (focus == null) scroll.scrollTo(px(opensAt)) }
     LaunchedEffect(focus) { if (focus != null) glideTo(px(focus - LEAD_MINUTES)) }
     LaunchedEffect(home) { if (home > 0) glideTo(0) }
     // Scrolling changes the position every frame; only crossing the line is news, so only that recomposes.
     val away by remember(hourPx) { derivedStateOf { scroll.value > hourPx * AWAY_HOURS } }
     LaunchedEffect(away) { onAway(away) }
-    Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
         BoxWithConstraints(
-            Modifier.fillMaxWidth().height(top + hour * (toHour - fromHour) + Space.Xl)
+            Modifier.fillMaxWidth().height(top + hour * (toHour - fromHour) + if (ending == null) Space.Xl else Space.M)
                 .pointerInput(fromHour) {
                     detectTapGestures { p -> onEmpty(((base + (p.y - topPx).coerceAtLeast(0f) / hourPx * 60).toInt() / 15 * 15).coerceIn(0, 24 * 60 - 15)) }
                 }
@@ -87,6 +91,8 @@ fun TimelineSurface(
             val widest = remember(labels, style, density) { labels.maxOfOrNull { measurer.measure(it, style).size.width } ?: 0 }
             val gutter = max(Measure.Gutter, Space.L + with(density) { widest.toDp() } + Space.S)
             val area = maxWidth - gutter - Space.L
+            // Sleep hours: a quiet band behind everything, the whole width, so the night reads as night and stays reachable.
+            for (b in sleep) Box(Modifier.offset(y = y(b.first)).fillMaxWidth().height(hour * (b.last + 1 - b.first) / 60f).background(Ink.group))
             for (h in fromHour until toHour) {
                 Txt(labels[h - fromHour], Role.Small, Modifier.offset(y = y(h * 60)).width(gutter).padding(start = Space.L, end = Space.S), lines = 1)
             }
@@ -102,6 +108,8 @@ fun TimelineSurface(
                 Box(Modifier.offset(x = gutter - dot / 2, y = y(now) - dot / 2).size(dot).background(Ink.accent, CircleShape))
             }
         }
+        // Late today, tomorrow at the foot: a day has its end, and the next is one tap away.
+        if (ending != null) Box(Modifier.padding(start = Space.L, end = Space.L, bottom = Space.Xl)) { ending() }
     }
 }
 

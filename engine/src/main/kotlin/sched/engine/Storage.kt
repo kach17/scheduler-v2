@@ -1,6 +1,5 @@
 package sched.engine
 
-import sched.parser.DayPart
 
 /**
  * The tables a database must provide, as plain operations on rows of named values. The app implements it with SQLite;
@@ -21,7 +20,7 @@ interface Tables {
 
 /** The database's shape. A new column is optional and added with a version bump and a migration line. */
 object Schema {
-    const val VERSION = 2
+    const val VERSION = 3
 
     class Column(val name: String, val type: String, val key: Boolean = false)
 
@@ -37,10 +36,10 @@ object Schema {
     private fun text(name: String, key: Boolean = false) = Column(name, "TEXT", key)
 
     val ITEMS = Table("items", int("id", true), text("kind"), text("title"), int("start"), int("minutes"), int("deadline"),
-        text("part"), text("repeat"), int("remind_before"), int("done"), int("moves"))
+        text("repeat"), int("remind_before"), int("done"), int("moves"))
     val ONE_OFFS = Table("one_offs", int("item", true), int("at", true), int("done"), int("skipped"), int("moved_to"))
     val SETTINGS = Table("settings", text("name", true), text("value"))
-    val UNDO = Table("undo", int("token", true), int("idx", true), text("label"), text("before"), text("after"))
+    val UNDO = Table("undo", int("token", true), int("idx", true), text("before"), text("after"))
     val META = Table("meta", text("name", true), text("value"))
     val ALL = listOf(ITEMS, ONE_OFFS, SETTINGS, UNDO, META)
 }
@@ -55,7 +54,7 @@ object Rows {
 
     fun columns(row: Row): Map<String, Any?> = when (row) {
         is Item -> mapOf("id" to row.id, "kind" to row.kind.code, "title" to row.title, "start" to row.start?.minutes?.toLong(),
-            "minutes" to row.minutes?.toLong(), "deadline" to row.deadline?.minutes?.toLong(), "part" to row.part?.name,
+            "minutes" to row.minutes?.toLong(), "deadline" to row.deadline?.minutes?.toLong(),
             "repeat" to row.repeat?.text, "remind_before" to row.remindBefore?.toLong(), "done" to row.done?.minutes?.toLong(),
             "moves" to row.moves.toLong())
         is OneOff -> mapOf("item" to row.item, "at" to row.at.minutes.toLong(), "done" to row.done?.minutes?.toLong(),
@@ -67,7 +66,7 @@ object Rows {
 
     fun item(m: Map<String, Any?>) = Item(
         long(m, "id")!!, Kind.of(m["kind"] as String), m["title"] as String, moment(m, "start"), long(m, "minutes")?.toInt(),
-        moment(m, "deadline"), (m["part"] as String?)?.let { DayPart.valueOf(it) }, (m["repeat"] as String?)?.let { Repeat.parse(it) },
+        moment(m, "deadline"), (m["repeat"] as String?)?.let { Repeat.parse(it) },
         long(m, "remind_before")?.toInt(), moment(m, "done"), long(m, "moves")?.toInt() ?: 0,
     )
     fun oneOff(m: Map<String, Any?>) = OneOff(long(m, "item")!!, moment(m, "at")!!, moment(m, "done"), long(m, "skipped") == 1L, moment(m, "moved_to"))
@@ -90,11 +89,12 @@ object Rows {
     fun decode(text: String?): Row? = text?.let { t ->
         val parts = t.split(FIELD)
         val table = Schema.ALL.first { it.name == parts[0] }
-        val m = parts.drop(1).associate { p ->
+        // A field this version does not know (from an older or newer one) is left out, so the row still reads.
+        val m = parts.drop(1).mapNotNull { p ->
             val (k, v) = p.split(VALUE, limit = 2)
-            val type = table.columns.first { it.name == k }.type
+            val type = table.columns.firstOrNull { it.name == k }?.type ?: return@mapNotNull null
             k to if (v == NULL) null else if (type == "INTEGER") v.toLong() else v
-        }
+        }.toMap()
         read(table, m)
     }
 
@@ -105,17 +105,23 @@ object Rows {
     private const val NULL = "\u0000"
 }
 
-/** Everything stored, as one text file the person keeps: one row per line, in the Undo table's text form. */
+/**
+ * Everything stored, as one text file the person keeps: one row per line, in the Undo table's text form, under a header with
+ * its version. A file of this version or any earlier one opens; a field it does not know is ignored, so a file always opens
+ * in a newer app. Bump [VERSION] when what a file holds changes.
+ */
 object Backup {
-    private const val HEADER = "scheduler-backup 1"
+    private const val NAME = "scheduler-backup"
+    private const val VERSION = 2
 
     fun write(s: Snapshot): String =
-        (listOf(HEADER) + (s.items.values + s.oneOffs.values + s.settingRows.values).map { Rows.encode(it)!! }).joinToString("\n")
+        (listOf("$NAME $VERSION") + (s.items.values + s.oneOffs.values + s.settingRows.values).map { Rows.encode(it)!! }).joinToString("\n")
 
-    /** The rows of a saved file, or null when it is not one (or is damaged): then nothing is imported. */
+    /** The rows of a saved file, or null when it is not one, is from a newer app, or is damaged: then nothing is imported. */
     fun read(text: String): List<Row>? {
         val lines = text.lines().filter { it.isNotEmpty() }
-        if (lines.firstOrNull() != HEADER) return null
+        val version = lines.firstOrNull()?.takeIf { it.startsWith("$NAME ") }?.removePrefix("$NAME ")?.toIntOrNull() ?: return null
+        if (version > VERSION) return null
         return try { lines.drop(1).map { Rows.decode(it)!! } } catch (e: RuntimeException) { null }
     }
 }
@@ -128,7 +134,7 @@ object Backup {
  */
 class TableStore(private val db: Tables) : Store {
     private var current = Snapshot()
-    var unreadable = 0
+    override var unreadable = 0
         private set
 
     override fun load(): Snapshot {
@@ -142,7 +148,7 @@ class TableStore(private val db: Tables) : Store {
         val undo = db.rows(Schema.UNDO.name).groupBy { (it["token"] as Number).toLong() }.mapNotNull { (token, rows) ->
             try {
                 val sorted = rows.sortedBy { (it["idx"] as Number).toLong() }
-                UndoEntry(token, sorted.first()["label"] as String, sorted.map { Change(Rows.decode(it["before"] as String?), Rows.decode(it["after"] as String?)) })
+                UndoEntry(token, sorted.map { Change(Rows.decode(it["before"] as String?), Rows.decode(it["after"] as String?)) })
             } catch (e: RuntimeException) { unreadable++; null }
         }.sortedBy { it.token }.takeLast(UNDO_DEPTH)
         val seq = db.rows(Schema.META.name).firstOrNull { it["name"] == SEQ }?.get("value")?.toString()?.toLongOrNull() ?: 0
@@ -160,7 +166,7 @@ class TableStore(private val db: Tables) : Store {
             val kept = next.undo.map { it.token }.toSet()
             for (gone in current.undo.filter { it.token !in kept }) delete(Schema.UNDO.name, mapOf("token" to gone.token))
             for (e in next.undo.filter { it.token !in current.undo.map { u -> u.token } }) e.changes.forEachIndexed { i, ch ->
-                put(Schema.UNDO.name, mapOf("token" to e.token, "idx" to i.toLong(), "label" to e.label, "before" to Rows.encode(ch.before), "after" to Rows.encode(ch.after)))
+                put(Schema.UNDO.name, mapOf("token" to e.token, "idx" to i.toLong(), "before" to Rows.encode(ch.before), "after" to Rows.encode(ch.after)))
             }
             if (next.seq != current.seq) put(Schema.META.name, mapOf("name" to SEQ, "value" to next.seq.toString()))
         }

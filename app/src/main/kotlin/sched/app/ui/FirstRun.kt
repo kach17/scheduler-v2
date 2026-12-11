@@ -31,7 +31,7 @@ private val GLYPHS = mapOf(Requirement.MICROPHONE to Glyph.MIC, Requirement.SPEE
  */
 @Composable
 fun FirstRun(screen: Screen) {
-    val asked = remember { screen.engine.requirements().filter { !it.met && it.requirement in ORDER }.map { it.requirement }.sortedBy { ORDER.indexOf(it) } }
+    val asked = remember { screen.requirements().filter { !it.met && it.requirement in ORDER }.map { it.requirement }.sortedBy { ORDER.indexOf(it) } }
     val met = screen.requirements().filter { it.met }.map { it.requirement }.toSet()
     CentredScreen(bottom = {
         ButtonRow(listOf(Act(Words.START, screen::close, Tone.Main)), modifier = Modifier.padding(start = Space.L, end = Space.L, bottom = Space.L))

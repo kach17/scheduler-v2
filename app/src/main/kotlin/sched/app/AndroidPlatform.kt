@@ -2,7 +2,6 @@ package sched.app
 
 import android.Manifest
 import android.app.Activity
-import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.view.accessibility.AccessibilityManager
@@ -13,7 +12,7 @@ import sched.engine.Requirement
 
 /** The phone behind [Platform]: shared preferences, the permission fixes, the speech recognizer, the content resolver. */
 class AndroidPlatform(private val activity: Activity) : Platform {
-    private val prefs = activity.getSharedPreferences("screen", Context.MODE_PRIVATE)
+    private val prefs = Memory.of(activity)
     private val fixes = Fixes(activity)
 
     override fun flag(name: String) = prefs.getBoolean(name, false)

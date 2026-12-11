@@ -99,7 +99,7 @@ import sched.engine.Look
  */
 
 /** A message the dock is showing: one line or two, at most one button, and how long it stays. A new `key` restarts its time. */
-data class DockMessage(val text: String, val button: String?, val millis: Int, val key: Any, val onButton: () -> Unit)
+data class DockMessage(val text: String, val button: String?, val millis: Int, val key: Any, val onButton: () -> Unit, val strong: String? = null)
 
 /**
  * The dock at rest or listening: the mic, large and centred (the main action, in reach of either hand), the keyboard beside
@@ -111,7 +111,7 @@ data class DockMessage(val text: String, val button: String?, val millis: Int, v
 @Composable
 fun Dock(
     heard: String?, message: DockMessage?, hint: String?,
-    typeLabel: String, onType: () -> Unit, mic: @Composable () -> Unit, standalone: Boolean = false,
+    typeLabel: String, onType: () -> Unit, mic: (@Composable () -> Unit)?, standalone: Boolean = false,
 ) = Surface(
     Modifier.fillMaxWidth(), shape = Corners.sheet, color = if (standalone) Ink.overlay else Color.Transparent,
     shadowElevation = if (standalone) Measure.Lift else 0.dp,
@@ -127,11 +127,14 @@ fun Dock(
             }
         }
     }
-    Row(Modifier.padding(top = Space.Xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.L)) {
-        // Equal room on both sides, so the mic is centred whether or not the keyboard shows.
-        Box(Modifier.size(Measure.Touch), contentAlignment = Alignment.Center) { Appear(heard == null) { GlyphButton(typeLabel, Glyph.KEYBOARD, onType) } }
-        mic()
-        Box(Modifier.size(Measure.Touch))
+    // No mic: a message that needs nothing more (the capture screen's result), so there is nothing to press.
+    Appear(mic != null) {
+        Row(Modifier.padding(top = Space.Xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.L)) {
+            // Equal room on both sides, so the mic is centred whether or not the keyboard shows.
+            Box(Modifier.size(Measure.Touch), contentAlignment = Alignment.Center) { Appear(heard == null) { GlyphButton(typeLabel, Glyph.KEYBOARD, onType) } }
+            mic?.invoke()
+            Box(Modifier.size(Measure.Touch))
+        }
     }
 } }
 
@@ -145,11 +148,19 @@ fun CaptureFrame(onOutside: () -> Unit, content: @Composable ColumnScope.() -> U
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding(), content = content)
     }
 
-/** A message: its line (two at most, announced politely) and its one timed button. The dock and settings say it the same way. */
+/**
+ * A message: its line (two at most, announced politely) and its one timed button, held together in one soft card so it reads
+ * as one thing that came and will go. The dock, the capture screen and settings say it the same way.
+ */
 @Composable
-private fun MessageLine(message: DockMessage) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-    Txt(message.text, Role.Body, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite }, lines = 2)
-    if (message.button != null) TimedButton(message.button, message.millis, message.key, message.onButton)
+private fun MessageLine(message: DockMessage) = Surface(Modifier.fillMaxWidth(), shape = Corners.content, color = Ink.block) {
+    Row(
+        Modifier.heightIn(min = Measure.Touch).padding(start = Space.M, end = if (message.button != null) Space.Xs else Space.M, top = Space.Xs, bottom = Space.Xs),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S),
+    ) {
+        Txt(message.text, Role.Body, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, lines = 2, strong = message.strong)
+        if (message.button != null) TimedButton(message.button, message.millis, message.key, message.onButton)
+    }
 }
 
 /**
@@ -157,13 +168,9 @@ private fun MessageLine(message: DockMessage) = Row(verticalAlignment = Alignmen
  * (the one primary) once there is something to send. The keyboard's own key sends too.
  */
 @Composable
-fun TypingBar(value: String, onValue: (String) -> Unit, hint: String, sendLabel: String, onSend: () -> Unit, focus: FocusRequester, mic: @Composable () -> Unit) =
-    Bar(end = {
-        Swap(value.isBlank()) { empty ->
-            if (empty) mic()
-            else GlyphButton(sendLabel, Glyph.SEND, onSend, filled = true)
-        }
-    }) {
+fun TypingBar(value: String, onValue: (String) -> Unit, hint: String, sendLabel: String, onSend: () -> Unit, focus: FocusRequester) =
+    // The keyboard was chosen, so the bar ends in Send, filled once there is something to send. The mic is in the dock it closes to.
+    Bar(end = { GlyphButton(sendLabel, Glyph.SEND, onSend, filled = value.isNotBlank()) }) {
         Box(Modifier.width(Measure.BarText).padding(horizontal = Space.M), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) Txt(hint, Role.Body, ink = Ink.quiet, lines = 1)
             BasicTextField(
@@ -239,7 +246,7 @@ fun Sheet(
             }
             if (title != null) Txt(title, titleRole, Modifier.padding(bottom = Space.S), heading = true)
             Column(Modifier.weight(1f, fill = false).then(cap).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S), content = content)
-            if (actions != null) actions()
+            if (actions != null) Box(Modifier.padding(top = Space.S)) { actions() }
         }
     }
 }
@@ -296,7 +303,8 @@ fun MicButton(
     // Busy shows only if interpreting takes noticeable time: a quick result never flashes the indicator.
     var slow by remember { mutableStateOf(false) }
     LaunchedEffect(state) { slow = false; if (state == MicState.Busy) { delay(BUSY_AFTER_MS); slow = true } }
-    Box(
+    // Room for the answer ring is kept around the mic at all times, so it never covers what is beside it or moves the layout.
+    Box(Modifier.padding(RING_GAP + RING_WIDTH), contentAlignment = Alignment.Center) { Box(
         Modifier.marksOrigin().size(size).shake(refused)
             .drawWithContent {
                 drawContent()
@@ -308,7 +316,7 @@ fun MicButton(
                 }
             }
             .fade { look.fade }.clipTo { MorphShape(morph, amount.value) }.background(container)
-            .semantics { contentDescription = if (away) cancelLabel else label; role = SemanticsRole.Button; onClick(null) { tap(); true } }
+            .semantics { contentDescription = if (away) cancelLabel else label; role = SemanticsRole.Button; onClick(null) { press(); tap(); true } }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -337,7 +345,7 @@ fun MicButton(
             state == MicState.Busy && slow -> Busy(ink)
             else -> GlyphIcon(Glyph.MIC, ink)
         }
-    }
+    } }
 }
 
 /** Busy shows after this long, and not before. */

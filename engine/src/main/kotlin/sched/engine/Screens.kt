@@ -31,25 +31,54 @@ data class BlockModel(
     val finishable: Boolean = false,
 )
 
+/** Minutes of a day, from (inclusive) to (exclusive), such as the hours asleep. */
+data class Band(val from: Int, val to: Int)
+
+/** The end of today, late in the day: tomorrow and its first thing, one tap to turn to it. */
+data class Ending(val label: String, val detail: String)
+
 /**
- * One day. Today shows only what is still ahead: done things disappear, past ones leave (anything not done moves to the to-do
- * list's Earlier), and the hours start at now. Other days show their waking hours. `fromHour` to `toHour` are the hours drawn.
- * An empty day draws nothing extra: the status line says it.
+ * One day, all of its hours to midnight. Today shows only what is still ahead: done things disappear, past ones leave (anything
+ * not done moves to the to-do list's Earlier), and the hours start at the hour now is in. Sleep hours are drawn as quiet
+ * [sleep] bands, never hidden: what is planned there sits where it is, and empty time there can be tapped like any other.
+ * A day opens at [opensAt]: waking, or what is planned before it; today at now. An empty day draws nothing extra: the status
+ * line says it.
  */
 data class DayModel(
     val date: LocalDate,
     val today: Boolean,
     val title: String,
     val status: String,
+    /** The first hour drawn; the day runs to midnight. */
     val fromHour: Int,
-    val toHour: Int,
+    val opensAt: Int,
+    val sleep: List<Band>,
     val blocks: List<BlockModel>,
     /** Minutes since midnight of now, on today only. An empty day has no extra line: the status line says it. */
     val now: Int?,
+    /** Today, late: tomorrow at its foot, so the screen is never only the night. */
+    val ending: Ending? = null,
 ) {
     companion object {
         /** The status line names the next thing when it is this close; further off it says how long you are free. */
         const val SOON_MINUTES = 60
+        /** Today ends with tomorrow once bedtime has come, or this close to midnight, whichever is first. */
+        const val ENDING_HOURS = 3
+
+        /** How a day other than today starts: its first open thing, or that nothing is planned. */
+        private fun first(s: Snapshot, c: Context, date: LocalDate) =
+            Views.day(s, date).firstOrNull { !it.skipped && it.span != null && it.open }?.let { Words.first(it.item.title, it.start!!.time, c) } ?: Words.NOTHING_PLANNED
+
+        /** The hours asleep on a date, from the sleep setting: two bands when bedtime is before midnight, one when after. */
+        fun sleepOf(sleep: Stretch): List<Band> {
+            val bed = sleep.from.hour * 60 + sleep.from.minute
+            val wake = sleep.to.hour * 60 + sleep.to.minute
+            return when {
+                bed == wake -> emptyList()
+                bed > wake -> listOf(Band(0, wake), Band(bed, Moment.DAY))
+                else -> listOf(Band(bed, wake))
+            }.filter { it.to > it.from }
+        }
 
         fun of(s: Snapshot, c: Context, date: LocalDate): DayModel {
             val today = date == c.today
@@ -78,24 +107,24 @@ data class DayModel(
             }
 
             val status = when {
-                !today -> all.firstOrNull { it.open }?.let { Words.first(it.item.title, it.start!!.time, c) } ?: Words.NOTHING_PLANNED
+                !today -> first(s, c, date)
                 running.isNotEmpty() -> Words.endsIn(running.first().item.title, running.first().span!!.end - now)
                 next != null && next.start!! - now <= SOON_MINUTES -> Words.startsSoon(next.item.title, next.start!! - now)
                 next != null -> Words.freeUntil(next.start!!.time, c)
                 else -> Words.NOTHING_ELSE
             }
 
-            // The waking day, widened to whatever is planned outside it; today starts at the hour now is in.
+            // Every hour is drawn; today from the hour now is in. Another day opens at waking, or earlier if something is planned.
             val st = s.settings
             val nowMinute = if (today) now.time.hour * 60 + now.time.minute else null
-            var from = st.dayStart.hour
-            var to = if (st.dayEnd == LocalTime.of(23, 59)) 24 else st.dayEnd.hour + if (st.dayEnd.minute > 0) 1 else 0
-            if (nowMinute != null) { from = nowMinute / 60; to = maxOf(to, from + 1) }
-            for (b in blocks) {
-                from = minOf(from, b.start / 60)
-                to = maxOf(to, minOf(24, (b.start + b.minutes + 59) / 60))
-            }
-            return DayModel(date, today, Words.dayTitle(date, c), status, from, to, blocks, nowMinute)
+            val from = nowMinute?.let { it / 60 } ?: 0
+            val wake = st.dayStart.hour * 60 + st.dayStart.minute
+            val opensAt = if (today) from * 60 else minOf(wake, blocks.minOfOrNull { it.start } ?: wake)
+            val sleep = sleepOf(st.sleep).map { Band(maxOf(it.from, from * 60), it.to) }.filter { it.to > it.from }
+            val bedtime = st.sleep.from.hour * 60 + st.sleep.from.minute
+            val late = nowMinute != null && (Moment.DAY - nowMinute <= ENDING_HOURS * 60 || (bedtime > wake && nowMinute >= bedtime))
+            val ending = if (late) Ending(Words.TOMORROW, first(s, c, date.plusDays(1))) else null
+            return DayModel(date, today, Words.dayTitle(date, c), status, from, opensAt, sleep, blocks, nowMinute, ending)
         }
     }
 }
@@ -259,8 +288,8 @@ fun nextQuarter(t: LocalTime): LocalTime = t.withSecond(0).withNano(0).plusMinut
 
 // ------------------------------------------------------------------------------------------------ Form
 
-/** The form's one primary button, as what it does; its label is in the model. */
-enum class FormAction(val label: String) { ADD(Words.ADD), SAVE(Words.SAVE), DONE(Words.DONE), CLOSE(Words.CLOSE) }
+/** What a form button does; its label is in the model. */
+enum class FormAction(val label: String) { ADD(Words.ADD), SAVE(Words.SAVE), DONE(Words.DONE), CLOSE(Words.CLOSE), CANCEL(Words.CANCEL) }
 
 /**
  * The form as drawn: the title, a few rows, and one row of buttons with exactly one primary. Closed, it is Title, Date, Time
@@ -274,11 +303,12 @@ data class FormModel(
     val rows: List<RowModel>,
     val moreOpen: Boolean,
     val primary: FormAction,
-    val cancel: String?,
+    /** The quieter button beside it, if any: Cancel while something changed, Done on what can still be finished. */
+    val secondary: FormAction?,
     val canDelete: Boolean,
 ) {
     /** Every button the sheet shows: Delete only while More is open. */
-    val actions: List<String> get() = listOfNotNull(cancel, primary.label) + if (moreOpen && canDelete) listOf(Words.DELETE) else emptyList()
+    val actions: List<String> get() = listOfNotNull(secondary?.label, primary.label) + if (moreOpen && canDelete) listOf(Words.DELETE) else emptyList()
 
     /** Every word the form draws, for the check that nothing on it is said twice. */
     val visible: List<String> get() = rows.flatMap { listOfNotNull(it.label, it.value, it.detail) } + actions + listOfNotNull(titleProblem)
@@ -322,13 +352,15 @@ data class FormModel(
                     ) { p -> edit { it.copy(kind = Kind.ALL[(p as Picked.Choice).index]) } })
                 }
             }
-            val (primary, cancel) = when {
-                draft.id == null -> FormAction.ADD to Words.CANCEL
-                draft != opened -> FormAction.SAVE to Words.CANCEL
-                draft.done -> FormAction.CLOSE to null
-                else -> FormAction.DONE to null
+            // Opened only to look, the way out is the primary: finishing is never what a stray tap does. Done sits beside it on
+            // what can still be finished; an appointment is never finished.
+            val (primary, secondary) = when {
+                draft.id == null -> FormAction.ADD to FormAction.CANCEL
+                draft != opened -> FormAction.SAVE to FormAction.CANCEL
+                draft.done || !draft.kind.finishable -> FormAction.CLOSE to null
+                else -> FormAction.CLOSE to FormAction.DONE
             }
-            return FormModel(Words.day(draft.date, c), draft.title, problem.takeIf { it == Words.NEEDS_TITLE }, rows, moreOpen, primary, cancel, draft.id != null)
+            return FormModel(Words.day(draft.date, c), draft.title, problem.takeIf { it == Words.NEEDS_TITLE }, rows, moreOpen, primary, secondary, draft.id != null)
         }
     }
 }
@@ -341,7 +373,7 @@ data class SettingsModel(val groups: List<RowGroup>, val footer: String) {
     val visible: List<String> get() = groups.flatMap { g -> listOfNotNull(g.label) + g.rows.flatMap { listOfNotNull(it.label, it.value, it.detail) } } + footer
 
     companion object {
-        fun of(settings: Settings, requirements: List<RequirementStatus>, c: Context): SettingsModel {
+        fun of(settings: Settings, requirements: List<RequirementStatus>, c: Context, unreadable: Int = 0): SettingsModel {
             fun <T : Any> configure(s: Setting<T>, v: T) = Effect.Run(Configure(s, v))
             fun switch(s: Setting.Switch, why: String?) = RowModel(s.key, s.label, null, why, Look.REST, Picker.Switch(settings[s])) { p ->
                 configure(s, (p as Picked.Switch).on)
@@ -378,7 +410,8 @@ data class SettingsModel(val groups: List<RowGroup>, val footer: String) {
                     RowModel("import", Words.IMPORT, null, Words.IMPORT_WHY, Look.REST, Picker.Action) { Effect.Import },
                 )))
             }
-            return SettingsModel(groups, Words.ON_THIS_PHONE)
+            // Nothing is lost silently: entries that could not be read are said, once, where the data is.
+            return SettingsModel(groups, listOfNotNull(Words.ON_THIS_PHONE, Words.unreadable(unreadable).takeIf { unreadable > 0 }).joinToString(". "))
         }
     }
 }

@@ -1,6 +1,7 @@
 package sched.engine
 
 import sched.parser.DayPart
+import sched.parser.Relative
 import sched.parser.When
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -80,6 +81,8 @@ data class Draft(
     val deadline: When? = null,
     val repeat: Repeat? = null,
     val part: DayPart? = null,
+    /** "after judo": placed by another item, when one matches. */
+    val relative: Relative? = null,
 )
 
 /** Runs the checks on a set of changes and turns the verdicts into a resolution. Shared by every command that places something. */
@@ -188,7 +191,7 @@ internal fun Snapshot.mark(occ: Occurrence, edit: (Marks) -> Marks): Change {
 /** Moves one occurrence: the item itself when it does not repeat, else only this date of the series. */
 /** One occurrence to `to`. [counted]: it was moved on (not corrected or snoozed), which a single item remembers. */
 internal fun Snapshot.moveOne(occ: Occurrence, to: Moment, counted: Boolean = false): Change =
-    if (occ.item.repeat == null) Change(occ.item, occ.item.copy(start = to, part = null, moves = occ.item.moves + if (counted) 1 else 0))
+    if (occ.item.repeat == null) Change(occ.item, occ.item.copy(start = to, moves = occ.item.moves + if (counted) 1 else 0))
     else mark(occ) { it.copy(movedTo = to) }
 
 /** Where a series starts once one of its occurrences has moved to `to`: all of it moves by the same amount. */

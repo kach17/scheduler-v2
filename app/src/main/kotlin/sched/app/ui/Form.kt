@@ -70,7 +70,7 @@ fun FormSheet(screen: Screen) {
     val said = message(screen, shown = true)
     Sheet(null, onClose = screen::close, spoken = m.spoken, actions = {
         if (said != null) Txt(said.text, Role.Quiet, Modifier.padding(vertical = Space.S), lines = 2)
-        Actions(m.primary.label, screen::primary, m.cancel, screen::close, if (m.moreOpen && m.canDelete) Words.DELETE else null, screen::deleteForm)
+        Actions(m.primary.label, screen::primary, m.secondary?.label, screen::secondary, if (m.moreOpen && m.canDelete) Words.DELETE else null, screen::deleteForm)
     }) {
         Rows(null, m.rows, screen.clock24, screen::apply) { shape ->
             TitleField(m.title, { t -> forms.edit { it.copy(title = t) } }, Words.TITLE, m.titleProblem, shape, focus)

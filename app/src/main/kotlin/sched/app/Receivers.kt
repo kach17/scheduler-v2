@@ -13,14 +13,13 @@ import sched.engine.Target
 import sched.engine.Undo
 import java.util.UUID
 
-/** An alarm went off: ask the engine what to ring for. Nothing rings for an item that was deleted or done since. */
+/** An alarm went off: tell the engine. Nothing rings for an item that was deleted or done since. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val item = intent.getLongExtra(ITEM, -1)
         val at = if (intent.hasExtra(AT)) Moment(intent.getIntExtra(AT, 0)) else null
-        App.of(context).engine.ring(item, at)?.let { Notifications.ring(context, it) }
-        // The ring's alarm is spent: the plan moves on, and the phone keeps its "last ran" for what a restart would miss.
-        App.of(context).phone.reconcile()
+        // An input like any other: the engine rings if it still can, and the runner posts it.
+        App.of(context).writer.send(this, Input.Ring(UUID.randomUUID().toString(), item, at))
     }
 
     companion object {
@@ -32,7 +31,7 @@ class AlarmReceiver : BroadcastReceiver() {
 /** Done, Snooze and Undo from a notification: each is one command through the same engine as everything else. */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val engine = App.of(context).engine
+        val app = App.of(context)
         val notification = intent.getIntExtra(NOTIFICATION, 0)
         val item = intent.getLongExtra(ITEM, -1)
         val at = if (intent.hasExtra(AT)) Moment(intent.getIntExtra(AT, 0)) else null
@@ -42,8 +41,8 @@ class ActionReceiver : BroadcastReceiver() {
             UNDO -> Undo(intent.getLongExtra(TOKEN, -1))
             else -> return
         }
-        val reply = engine.handle(Input.Run(UUID.randomUUID().toString(), command, Source.NOTIFICATION))
-        reply.notice?.let { Notifications.notice(context, notification, it) }
+        // The reply goes back to this notification: the engine says so, and the runner draws it.
+        app.writer.send(this, Input.Run(UUID.randomUUID().toString(), command, Source.NOTIFICATION, origin = notification.toString()))
     }
 
     companion object {
@@ -63,17 +62,22 @@ class ActionReceiver : BroadcastReceiver() {
  */
 class SystemReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val phone = App.of(context).phone
-        when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED -> phone.reconcile(fresh = true, booted = true)
-            Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
-            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> phone.reconcile(fresh = true)
-            // The widget's line would now say something else: the same reconcile as after any change.
-            WAKE -> phone.reconcile()
-        }
+        val app = App.of(context)
+        val phone = app.phone
+        if (intent.action !in HANDLED) return
+        // What was missed while the phone was off: an input, listed once by the runner, before everything is set again.
+        val started = phone.lastRan()?.takeIf { intent.action == Intent.ACTION_BOOT_COMPLETED }?.let { Input.Started(UUID.randomUUID().toString(), it) }
+        val fresh = intent.action != WAKE
+        // On the engine's thread, after anything already sent, so the phone is brought in line with the latest plan. A wake
+        // means only that the widget's line would now say something else; anything else sets everything again.
+        app.writer.later(this, started) { phone.reconcile(fresh = fresh) }
     }
 
     companion object {
         const val WAKE = "sched.app.WAKE"
+        private val HANDLED = setOf(
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED, WAKE,
+        )
     }
 }

@@ -8,9 +8,9 @@ internal val parser = Parser()
 
 /** The one place the parser's output becomes an engine command. After this, nothing asks what kind of command it holds. */
 internal fun Parsed.toCommand(): Command = when (this) {
-    is Parsed.CreateAppointment -> Create(Draft(Kind.APPOINTMENT, title, at, duration?.toMinutes()?.toInt(), null, recurrence?.let { Repeat(it) }))
-    is Parsed.CreateTask -> Create(Draft(Kind.TASK, title, at, duration?.toMinutes()?.toInt(), deadline, recurrence?.let { Repeat(it) }, part))
-    is Parsed.AddReminder -> Create(Draft(Kind.REMINDER, title, at, null, null, recurrence?.let { Repeat(it) }))
+    is Parsed.CreateAppointment -> Create(Draft(Kind.APPOINTMENT, title, at, duration?.toMinutes()?.toInt(), null, recurrence?.let { Repeat(it) }, relative = relative))
+    is Parsed.CreateTask -> Create(Draft(Kind.TASK, title, at, duration?.toMinutes()?.toInt(), deadline, recurrence?.let { Repeat(it) }, part, relative))
+    is Parsed.AddReminder -> Create(Draft(Kind.REMINDER, title, at, null, null, recurrence?.let { Repeat(it) }, relative = relative))
     is Parsed.Reschedule -> Move(named(target), Motion.To(at))
     is Parsed.Shift -> Move(named(target), Motion.By(minutes))
     is Parsed.Cancel -> Delete(named(target))

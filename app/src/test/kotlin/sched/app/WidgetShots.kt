@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.view.View
 import android.widget.FrameLayout
 import org.junit.Test
+import sched.engine.Held
+import sched.engine.Output
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -33,7 +35,7 @@ class WidgetShots(private val state: String, private val size: Widgets.Size, pri
             "waiting" -> s.at(9, 45)
         }
         val engine = s.engine
-        val views = Widgets.build(context, engine, engine.reconcile().widget, size)
+        val views = Widgets.build(context, engine.phone(Held(), fresh = true).outputs.filterIsInstance<Output.DrawWidget>().single().widget, size)
         val view: View = views.apply(context, FrameLayout(context))
         val density = context.resources.displayMetrics.density
         val w = (size.dp.width * density * SCALE).toInt()

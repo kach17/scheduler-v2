@@ -1,5 +1,6 @@
 package sched.engine
 
+import sched.parser.Relative
 import sched.parser.When
 import java.time.LocalDate
 
@@ -15,6 +16,11 @@ data class Create(val draft: Draft, val accepted: Set<String> = emptySet()) : Co
     }
 
     override fun resolve(s: Snapshot, c: Context): Resolution {
+        // "after judo": at judo's end (before: ending as it starts), when there is a judo with a time; otherwise as said.
+        draft.relative?.takeIf { draft.at.time == null }?.let { r ->
+            val placed = byItem(s, c, r, draft)
+            return copy(draft = if (placed == null) draft.copy(relative = null) else draft.copy(title = r.title, at = When(placed.date, placed.time), part = null, relative = null)).resolve(s, c)
+        }
         val d = draft
         if (d.title.isBlank()) return Resolution.NeedInfo(TitleSlot(), this)
         val time = d.at.time
@@ -36,16 +42,24 @@ data class Create(val draft: Draft, val accepted: Set<String> = emptySet()) : Co
         }
         val deadline = d.deadline?.toDeadline(c.now)?.let(Moment::of)
         return add(s, c, accepted, { copy(accepted = accepted + it) }) { id ->
-            Item(id, d.kind, d.title, start, d.minutes, deadline, if (time == null) d.part else null, d.repeat, leadFor(d.kind, null, s))
+            Item(id, d.kind, d.title, start, d.minutes, deadline, d.repeat, leadFor(d.kind, null, s))
         }
     }
+}
+
+/** Where "after"/"before" another item puts a new one: that item's occurrence on the day said (else its next), at its end or so it ends as that starts. */
+private fun byItem(s: Snapshot, c: Context, r: Relative, d: Draft): Moment? {
+    val one = anchor(s, c, words(r.words).toList(), open = false) as? Anchor.One ?: return null
+    val occ = d.at.date?.let { day -> occurrence(s, c, one.occ.item, null, day).takeIf { it.start?.date == day } ?: return null } ?: one.occ
+    val span = occ.span ?: return null
+    return if (r.after) span.end else span.start - (d.minutes ?: d.kind.defaultMinutes)
 }
 
 /** Add from the form: the fields are already typed, so nothing is asked except what the checks ask. */
 data class New(val fields: Fields, val accepted: Set<String> = emptySet()) : Command {
     override fun resolve(s: Snapshot, c: Context): Resolution = add(s, c, accepted, { copy(accepted = accepted + it) }) { id ->
         val f = fields
-        Item(id, f.kind, f.title.trim(), f.start, f.minutes, f.deadline, null, f.repeat, leadFor(f.kind, f.remindBefore, s))
+        Item(id, f.kind, f.title.trim(), f.start, f.minutes, f.deadline, f.repeat, leadFor(f.kind, f.remindBefore, s))
     }
 }
 
@@ -97,7 +111,7 @@ data class Edit(val target: Target.Id, val fields: Fields, val scope: Scope? = n
         }
         val (edited, invalid) = buildItem {
             item.copy(kind = f.kind, title = f.title.trim(), start = start, minutes = f.minutes, deadline = f.deadline, repeat = f.repeat,
-                remindBefore = f.remindBefore, part = if (start == item.start) item.part else null)
+                remindBefore = f.remindBefore)
         }
         if (edited == null) return@withTarget invalid!!
         val changes = listOfNotNull(

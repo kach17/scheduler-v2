@@ -81,3 +81,64 @@ if grep -rlnE "engine\.(reconcile|missed)\(|Widgets\.refresh\(" app/src/main/kot
     echo "FAIL  the plan is applied outside Phone"; exit 1
 fi
 echo "ok    one door to the phone"
+
+# One writer (ARCHITECTURE.md, picture 2): every input reaches the engine through Writer, on the engine's own thread (the
+# screen's direct path is only its default for the tests).
+if grep -rlnE "engine(::|\.)handle\b" app/src/main/kotlin | grep -vE "^app/src/main/kotlin/sched/app/(Writer|ui/Screen)\.kt$"; then
+    echo "FAIL  input reaches the engine outside the writer's thread; send it through Writer (ARCHITECTURE.md)"; exit 1
+fi
+echo "ok    one writer"
+
+# One runner (ARCHITECTURE.md, picture 2): only it speaks, posts or takes back notifications, sets alarms or draws the widget.
+if grep -rnE "Notifications\.(ring|notice|missed|withdraw)\(|Widgets\.draw\(|speaker\.say\(|setExactAndAllowWhileIdle|setAndAllowWhileIdle|alarms\.cancel\(" app/src/main/kotlin \
+    | grep -v "^app/src/main/kotlin/sched/app/Runner\.kt:"; then
+    echo "FAIL  something acts on the phone outside the runner; return an Output from the engine instead"; exit 1
+fi
+echo "ok    one runner"
+
+# One home for what the app remembers (ARCHITECTURE.md, data rules): only Memory opens preferences.
+if grep -rln "getSharedPreferences" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/Memory\.kt$"; then
+    echo "FAIL  preferences opened outside Memory; keep what the app remembers in one place"; exit 1
+fi
+echo "ok    one memory"
+
+# Moving around (DESIGN.md): the screen only calls Nav's moves; it never builds a place of its own.
+if grep -rn "Nav(listOf\|Nav(stack" app/src/main/kotlin; then
+    echo "FAIL  the app builds a Nav itself; every move is one of Nav's, so each behaves the same from everywhere"; exit 1
+fi
+echo "ok    moving around goes through Nav"
+
+# Words live in Words: the few Android must read from resources (shortcut labels) say the same.
+python3 - <<'PY' || exit 1
+import re, sys
+words = open("engine/src/main/kotlin/sched/engine/Words.kt").read()
+res = dict(re.findall(r'<string name="(\w+)">([^<]*)</string>', open("app/src/main/res/values/strings.xml").read()))
+want = {"talk": "TALK", "todo": "TODO"}
+bad = [n for n, w in want.items() if f'const val {w} = "{res.get(n)}"' not in words]
+if bad or set(res) - set(want):
+    print("FAIL  a resource string differs from Words, or is not listed here:", bad or sorted(set(res) - set(want))); sys.exit(1)
+print("ok    resource strings say what Words says")
+PY
+
+# Every stored field is read somewhere besides storage: nothing is kept that nothing uses.
+python3 - <<'PY' || exit 1
+import re, sys, os
+eng = "engine/src/main/kotlin/sched/engine"
+model = open(f"{eng}/Model.kt").read()
+src = "".join(open(os.path.join(eng, f)).read() for f in os.listdir(eng) if f not in ("Storage.kt",))
+bad = []
+def params(cls):
+    text = re.sub(r"/\*.*?\*/|//[^\n]*", "", model, flags=re.S)
+    i = text.index("data class " + cls + "(") + len("data class " + cls)
+    depth = 0
+    for j in range(i, len(text)):
+        depth += {"(": 1, ")": -1}.get(text[j], 0)
+        if depth == 0: return text[i + 1:j]
+for cls in ("Item", "OneOff", "UndoEntry"):
+    for field in re.findall(r"val (\w+)\s*:", params(cls)):
+        uses = len(re.findall(r"\." + field + r"\b", src))
+        if uses == 0: bad.append(f"{cls}.{field}")
+if bad:
+    print("FAIL  stored but never read:", ", ".join(bad)); sys.exit(1)
+print("ok    every stored field is read")
+PY

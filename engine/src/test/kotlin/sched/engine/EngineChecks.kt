@@ -35,9 +35,19 @@ private class Session(report: (Throwable) -> Unit = { throw it }) {
     }, report)
     var seq = 0
     var lastReply: Reply? = null
+    /** What the last input told the app to do. */
+    var outputs: List<Output> = emptyList()
+    init { engine.events { e -> if (e is Event.Did) outputs = e.outputs } }
 
     fun say(text: String, source: Source = Source.KEYBOARD) = send(Input.Text("t${++seq}", text, source))
     fun send(input: Input): Reply = engine.handle(input).also { lastReply = it }
+    /** An alarm fires: what rings, if anything. */
+    fun ring(item: Long, at: Moment?): Ring? { send(Input.Ring("r${++seq}", item, at)); return outputs.filterIsInstance<Output.Ring>().firstOrNull()?.ring }
+    /** The phone started again after being off since [since]: the titles listed as missed. */
+    fun missed(since: LocalDateTime): List<String> {
+        send(Input.Started("s${++seq}", since))
+        return outputs.filterIsInstance<Output.Missed>().singleOrNull()?.lines?.map { it.substringAfterLast("  ") } ?: emptyList()
+    }
 }
 
 /** One readable line per reply: `day 12-08 | Added, X [Undo]`, `ask Which one? [A/B]`, `read Today: 09:00 Gym; ...`. */
@@ -94,7 +104,7 @@ private fun runTalk(): List<String> = TALK.trim().lines().filter { " => " in it 
     s.now = START.withHour(10).withMinute(30)
     val (input, want) = raw.split(" => ", limit = 2).let { it[0].trim() to it[1].trim() }
     val rang = Regex("""^\[ring (.+?)] """).find(input)
-    rang?.let { m -> s.engine.snapshot.items.values.first { it.title == m.groupValues[1] }.let { s.engine.ring(it.id, s.engine.occurrence(it.id, null)?.at) } }
+    rang?.let { m -> s.engine.snapshot.items.values.first { it.title == m.groupValues[1] }.let { s.ring(it.id, s.engine.occurrence(it.id, null)?.at) } }
     val got = brief(s.say(rang?.let { input.removeRange(it.range) } ?: input))
     if (got == want) null else "$input\n          want $want\n          got  $got"
 }
@@ -143,7 +153,7 @@ fun main() {
         val s = Session()
         repeat(UNDO_DEPTH + 5) { s.say("task number $it") }
         eq(s.engine.snapshot.undo.size, UNDO_DEPTH)
-        eq(s.engine.snapshot.undo.first().label, "Added, Task number 5")
+        eq((s.engine.snapshot.undo.first().changes.single().after as Item).title, "Task number 5", "the oldest kept is the sixth")
     }
 
     check("input: an id seen twice is handled once") {
@@ -238,36 +248,86 @@ fun main() {
     check("zones: two containers, at most one grown; while one is, the day steps back and a tap closes it") {
         val q = Focus.Asking("What time?", emptyList())
         val list = Focus.Reading("Today", emptyList())
-        fun row(m: Mode, away: Boolean = true) = Zones.of(m, away).let { z ->
+        fun nav(vararg m: Mode) = Nav(listOf(Mode.Day) + m)
+        fun row(n: Nav, away: Boolean = true, question: Focus.Asking? = q) = Zones.of(n, away, question).let { z ->
             "${z.top} ${z.dock}" + (if (z.message) " message" else "") + (if (z.today) " today" else "") + (if (z.stepBack) " back" else "") +
                 (if (z.tapCloses) " tapCloses" else "") + (z.layer?.let { " $it" } ?: "") + (if (z.question != null) " q" else "") + (if (z.reading != null) " read" else "")
         }
-        eq(row(Mode.Day), "REST REST message today")
-        eq(row(Mode.Day, away = false), "REST REST message", "the way back to now only when away from it")
-        eq(row(Mode.Listening(Mode.Day)), "REST LISTENING back", "listening: the message steps aside; letting go ends it, not a tap")
-        eq(row(Mode.Listening(Mode.Asking(q))), "REST QUESTION back q", "answering by voice keeps the question")
-        eq(row(Mode.Asking(q)), "REST QUESTION back tapCloses q")
-        eq(row(Mode.Reading(list)), "REST ANSWER back tapCloses read", "an answer grows from the dock, where it was asked")
-        eq(row(Mode.Typing(null)), "REST TYPING back tapCloses")
-        eq(row(Mode.Editing), "REST FORM tapCloses", "the day draws the edited block in front itself")
-        eq(row(Mode.Month), "MONTH REST back tapCloses", "the month grows from the title")
-        eq(row(Mode.ToDo), "TODO REST back tapCloses", "the to-do list grows from its button")
-        eq(row(Mode.Settings), "REST NONE message SETTINGS")
-        eq(row(Mode.FirstRun), "REST NONE FIRST_RUN")
-        val all = listOf(Mode.Day, Mode.Listening(Mode.Day), Mode.Asking(q), Mode.Reading(list), Mode.Typing(null), Mode.Editing, Mode.Month, Mode.ToDo)
+        eq(row(nav()), "REST REST message today")
+        eq(row(nav(), away = false), "REST REST message", "the way back to now only when away from it")
+        eq(row(nav(Mode.Listening)), "REST LISTENING back", "listening: the message steps aside; letting go ends it, not a tap")
+        eq(row(nav(Mode.Asking, Mode.Listening)), "REST QUESTION back q", "answering by voice keeps the question")
+        eq(row(nav(Mode.Asking)), "REST QUESTION back tapCloses q")
+        eq(row(nav(Mode.Reading(list))), "REST ANSWER back tapCloses read", "an answer grows from the dock, where it was asked")
+        eq(row(nav(Mode.Typing)), "REST TYPING back tapCloses", "the keyboard over the day answers nothing")
+        eq(row(nav(Mode.Asking, Mode.Typing)), "REST TYPING back tapCloses q", "the keyboard over a question says it above the field")
+        eq(row(nav(Mode.Editing)), "REST FORM tapCloses", "the day draws the edited block in front itself")
+        eq(row(nav(Mode.ToDo, Mode.Editing)), "REST FORM tapCloses", "only what is on top is drawn")
+        eq(row(nav(Mode.Month)), "MONTH REST back tapCloses", "the month grows from the title")
+        eq(row(nav(Mode.ToDo)), "TODO REST back tapCloses", "the to-do list grows from its button")
+        eq(row(nav(Mode.Settings)), "REST NONE message SETTINGS")
+        eq(row(Nav.FIRST_RUN), "REST NONE FIRST_RUN")
+        eq(Zones.of(Nav.DAY, false, capture = true, finished = true).dock, Dock.MESSAGE, "capture, after a result: the message alone, nothing to press")
+        eq(Zones.of(Nav.DAY, false, capture = true, finished = false).dock, Dock.REST, "capture, after a failure: the mic, to try again")
+        val all = listOf(nav(), nav(Mode.Listening), nav(Mode.Asking), nav(Mode.Reading(list)), nav(Mode.Typing), nav(Mode.Editing), nav(Mode.Month), nav(Mode.ToDo))
         eq(all.count { Zones.of(it, true).let { z -> z.top != Top.REST && z.dock != Dock.REST } }, 0, "never both grown")
         eq(all.all { Zones.of(it, true).let { z -> !z.message || (z.top == Top.REST && z.dock == Dock.REST) } }, true, "a message only at rest")
+        // The mic only where speaking is next, and pressing it keeps what it was pressed in: the press is never lost under the finger.
+        for (n in all + listOf(nav(Mode.Asking, Mode.Typing))) {
+            val d = Zones.of(n, true, q).dock
+            if (!Zones.hasMic(d)) continue
+            val listening = Zones.of(n.listen(), true, q).dock
+            eq(listening == d || (d == Dock.REST && listening == Dock.LISTENING), true, "the mic in $d keeps its place while listening (${n.stack})")
+        }
+        eq(listOf(Dock.ANSWER, Dock.TYPING, Dock.FORM, Dock.MESSAGE).none(Zones::hasMic), true, "no mic where speaking is not next")
     }
 
-    check("zones: a reply moves the mode the same way from every surface") {
-        val q = Focus.Asking("What time?", emptyList())
-        fun r(f: Focus?) = Reply(f, null, null)
-        eq(Mode.Day.after(r(q)), Mode.Asking(q))
-        eq(Mode.Typing(null).after(r(q)), Mode.Typing(q), "typing an answer keeps the keyboard")
-        eq(Mode.Asking(q).after(r(null)), Mode.Day, "the question was answered or dropped")
-        eq(Mode.Asking(q).after(r(Focus.Day(LocalDate.of(2026, 12, 8)))), Mode.Day)
-        eq(Mode.Settings.after(r(Focus.Day(LocalDate.of(2026, 12, 8)))), Mode.Settings, "a change made in settings stays in settings")
-        eq(Mode.Month.after(r(null)), Mode.Month)
+    check("moving around: closing goes back to what was there; a step in a list stays in the list") {
+        val day = LocalDate.of(2026, 12, 8)
+        val list = Focus.Reading("Tomorrow", emptyList())
+        fun nav(vararg m: Mode) = Nav(listOf(Mode.Day) + m)
+        fun changed(f: Focus?) = Reply(f, Notice("Moved", Button.Undo(1)), null)
+        fun said(f: Focus?) = Reply(f, Notice("Couldn't find it"), null)
+        // Opening and closing.
+        eq(nav(Mode.ToDo).open(Mode.Editing).close(), nav(Mode.ToDo), "a row's form, closed, is the list again")
+        eq(nav(Mode.Reading(list)).open(Mode.Editing).close(), nav(Mode.Reading(list)), "an answer's row, closed, is the answer again")
+        eq(nav(Mode.ToDo).fromBar(Mode.Month), nav(Mode.Month), "the top bar replaces what is open")
+        eq(nav(Mode.Month).fromBar(Mode.Month), nav(), "pressed again, it closes")
+        eq(Nav.FIRST_RUN.close(), nav(), "first run, closed, is the day")
+        eq(nav(Mode.Asking, Mode.Typing).close(), nav(Mode.Asking), "closing the keyboard over a question goes back to the question")
+        eq(nav(Mode.Month).listen(), nav(Mode.Listening), "the mic under the month is the day's mic")
+        // Replies.
+        eq(nav(Mode.ToDo).after(changed(Focus.Day(day)), false), nav(Mode.ToDo) to null, "a step in the list: the list stays, the day does not move")
+        eq(nav(Mode.Settings).after(changed(Focus.Day(day)), false), nav(Mode.Settings) to null, "a change made in settings stays in settings")
+        eq(nav(Mode.Listening).after(changed(Focus.Day(day)), false), nav() to day, "said on the day: the day turns to show it")
+        eq(nav(Mode.Typing).after(changed(Focus.Day(day)), false), nav() to day, "typed: the keyboard is done")
+        eq(nav(Mode.Typing).after(said(null), false), nav(Mode.Typing) to null, "not understood: the keyboard stays, to try again")
+        eq(nav(Mode.Asking, Mode.Listening).after(changed(Focus.Day(day)), false), nav() to day, "answered by voice: the question and listening go")
+        eq(nav(Mode.Asking, Mode.Typing).after(said(null), false), nav() to null, "answered or dropped, the keyboard that answered it goes with it")
+        eq(nav(Mode.Listening).after(Reply(Focus.Asking("When?", emptyList()), null, null), true), nav(Mode.Asking) to null)
+        eq(nav(Mode.Typing).after(Reply(Focus.Asking("When?", emptyList()), null, null), true), nav(Mode.Asking, Mode.Typing) to null, "asked while typing: the keyboard stays over it")
+        eq(nav(Mode.Listening).after(Reply(list, null, null), false), nav(Mode.Reading(list)) to null, "an answer grows from where it was asked")
+        eq(nav(Mode.Reading(list)).after(changed(Focus.Day(day)), false), nav() to day, "a change makes an answer list out of date: it closes")
+        eq(nav(Mode.Asking).after(Reply(null, null, null), true), nav(Mode.Asking) to null, "the engine still holds the question: it stays")
+        // Ways in, and coming back.
+        eq(nav(Mode.Month).arrive(Arrival.Item(1, null)), nav(Mode.Editing), "a reminder: its form, from anywhere")
+        eq(nav(Mode.Editing).arrive(Arrival.Talk), null, "a shortcut never over a form being filled in")
+        eq(Nav.FIRST_RUN.arrive(Arrival.ToDo), null, "nothing over first run")
+        eq(nav(Mode.Settings).arrive(Arrival.ToDo), nav(Mode.ToDo), "the missed list and the To do shortcut: the to-do list")
+        eq(nav(Mode.Reading(list)).arrive(Arrival.Today), nav(), "the widget's lead with nothing next: today")
+        eq(nav(Mode.ToDo, Mode.Asking).resume(), nav(), "back after a while: what was passing is let go")
+        eq(nav(Mode.ToDo, Mode.Editing).resume(), nav(Mode.Editing), "a form being filled in is kept")
+        eq(nav(Mode.Settings).resume(), nav(Mode.Settings), "settings is kept")
+    }
+
+    check("question: one owner; closed on screen, it is dropped, so the next sentence is new") {
+        val s = Session()
+        s.say("remind me to call mom")
+        eq(s.engine.asking()?.question, "When?", "the engine holds it; the screen shows it from here")
+        s.send(Input.Drop("drop"))
+        eq(s.engine.asking(), null)
+        eq(brief(s.say("dentist tomorrow at 3pm")).substringAfter("| ").substringBefore(","), "Added", "taken as new, not as the answer")
+        eq(s.engine.snapshot.items.values.none { it.title == "Call mom" }, true, "the dropped question is not answered")
     }
 
     check("model: illegal items cannot be built") {
@@ -276,7 +336,7 @@ fun main() {
         eq(fails { Item(1, Kind.TASK, " ") }, true, "blank title")
         eq(fails { Item(1, Kind.TASK, "Gym", repeat = Repeat.parse("d1")) }, true, "repeat without time")
         eq(fails { OneOff(1, Moment(0)) }, true, "one-off that changes nothing")
-        eq(fails { Item(1, Kind.TASK, "Gym", part = DayPart.MORNING) }, false)
+        eq(fails { Item(1, Kind.TASK, "Gym") }, false)
     }
 
     // ------------------------------------------------------------------ phase 2: attention, plan, settings, state
@@ -315,10 +375,10 @@ fun main() {
         eq(rings(), "Lock@07:00#0")
     }
 
-    check("messages stay long enough to read: longer with a button, and longer for a long line") {
-        eq(Notice("Done, Gym").seconds, 6)
-        eq(Notice("Done, Gym", Button.Undo(1)).seconds, 10)
-        eq(Notice("Added, Dentist", Button.Undo(1), "Added, Dentist appointment, Thu 17 Dec 15:00, overlaps Lunch with Sam, rings at 14:45").seconds, 12, "14 words: two seconds more")
+    check("messages stay long enough to read and no longer: longer with a button, and longer for a long line") {
+        eq(Notice("Done, Gym").seconds, 4)
+        eq(Notice("Done, Gym", Button.Undo(1)).seconds, 7)
+        eq(Notice("Added, Dentist", Button.Undo(1), "Added, Dentist appointment, Thu 17 Dec 15:00, overlaps Lunch with Sam, rings at 14:45").seconds, 9, "14 words: two seconds more")
     }
 
     check("full day: said once, as the last free time is taken") {
@@ -332,7 +392,7 @@ fun main() {
     check("rings: the words fit what rings: ahead, now, or time to start; only what can be finished has Done") {
         val s = Session()
         s.say("dentist appointment today at 3pm"); s.say("pay rent at 10am"); s.say("remind me to take pills at 9am")
-        fun ring(title: String) = s.engine.snapshot.items.values.first { it.title.startsWith(title) }.let { s.engine.ring(it.id, null)!! }
+        fun ring(title: String) = s.engine.snapshot.items.values.first { it.title.startsWith(title) }.let { s.ring(it.id, null)!! }
         s.now = START.withHour(14).withMinute(45)
         eq(ring("Dentist").heading to ring("Dentist").finishable, "Dentist appointment in 15 min" to false)
         s.now = START.withHour(15)
@@ -365,14 +425,14 @@ fun main() {
         s.say("dentist appointment today at 11")
         val off = START.withHour(8).withMinute(30)
         s.now = START.withHour(12)
-        eq(s.engine.missed(off).map { it.item.title }, listOf("Take pills", "Call mom"))
-        eq(s.engine.missed(START.withHour(11).withMinute(50)), emptyList<Occurrence>(), "already listed before")
+        eq(s.missed(off), listOf("Take pills", "Call mom"))
+        eq(s.missed(START.withHour(11).withMinute(50)), emptyList<String>(), "already listed before")
         eq(s.engine.reconcile() === s.engine.reconcile(), true, "one plan per change or minute: asked twice, the same plan")
         val w = s.engine.reconcile().widget
-        eq(w.lead, "Nothing else today"); eq(w.after, emptyList<Occurrence>()); eq(w.todo to w.warm, 2 to true, "what passed is counted, warm")
+        eq(w.lead, "Nothing else today"); eq(w.after, emptyList<WidgetLine>()); eq(w.todo to w.warm, 2 to true, "what passed is counted, warm")
         s.say("gym today at 6pm"); s.say("read today at 9pm")
         val g = s.engine.reconcile().widget
-        eq(g.lead to g.after.map { it.item.title }, "18:00  Gym" to listOf("Read"), "each thing once: the next with its time, then what follows")
+        eq(g.lead to g.after.map { it.text }, "18:00  Gym" to listOf("21:00  Read"), "each thing once: the next with its time, then what follows")
         eq(s.engine.reconcile().wake.time.toString(), "18:00", "the widget is told to look again when its line would change")
         s.now = START.withHour(18).withMinute(10)
         eq(s.engine.reconcile().widget.lead to s.engine.reconcile().wake.time.toString(), "Gym until 18:30" to "18:30")
@@ -396,6 +456,63 @@ fun main() {
         eq(gone(), listOf("Call mom", "Take pills"))
         s.say("move water plants to 3pm")
         eq(gone(), listOf("Call mom", "Take pills", "Water plants"), "moved later: it rings again then")
+    }
+
+    check("after or before another item: at its end, or ending as it starts, on the day said; kept as said otherwise") {
+        val s = Session()
+        s.say("judo every monday at 7pm for 90 minutes")
+        fun at(title: String) = s.engine.snapshot.items.values.first { it.title == title }.start?.let { "${it.date.toString().substring(5)} ${it.time}" }
+        s.say("cook food after judo"); eq(at("Cook food"), "12-07 20:30")
+        s.say("pack my bag before judo"); eq(at("Pack my bag"), "12-07 18:30", "a task's usual length, ending as judo starts")
+        s.say("stretch after judo next monday"); eq(at("Stretch"), "12-14 20:30")
+        s.say("water plants after judo tomorrow"); eq(s.engine.snapshot.items.values.any { it.title == "Water plants after judo" }, true, "no judo tomorrow: as said")
+    }
+
+    check("outputs: what the app does is data: a ring, a button's reply in its place, the phone brought in line, nothing twice") {
+        val s = Session()
+        s.say("remind me to take pills at 9am")
+        val pills = s.engine.snapshot.items.values.single()
+        fun kinds(o: List<Output>) = o.map { it::class.simpleName }
+        // The phone holds nothing yet: every ring's alarm is set, the widget drawn, the wake set.
+        val first = s.engine.phone(Held())
+        eq(kinds(first.outputs), listOf("SetAlarm", "SetAlarm", "SetAlarm", "SetAlarm", "DrawWidget", "Wake"))
+        eq(s.engine.phone(first.held).outputs, emptyList<Output>(), "already in line: nothing to do")
+        // It rings: a notification with Done (and Snooze), and the open app is told by the same output.
+        s.now = START.withHour(9)
+        val ring = s.ring(pills.id, null)!!
+        eq(ring.finishable, true)
+        // Done from the notification: the reply goes back to that notification.
+        s.send(Input.Run("n1", Complete(ring.target), Source.NOTIFICATION, origin = "42"))
+        val notify = s.outputs.filterIsInstance<Output.Notify>().single()
+        eq(notify.origin to (notify.notice.button is Button.Undo), "42" to true)
+        // The next sync takes the ring back and cancels the nags still set; then nothing more.
+        val after = s.engine.phone(first.held.copy(rings = listOf(ring.target)))
+        eq(after.outputs.filterIsInstance<Output.Withdraw>().map { it.target }, listOf(ring.target))
+        eq(after.outputs.filterIsInstance<Output.CancelAlarm>().size, 4, "every ring of a done reminder is cancelled")
+        eq(s.engine.phone(after.held).outputs, emptyList<Output>())
+        // Spoken replies off: nothing is said, even after speech.
+        s.send(Input.Run("spoken-off", Configure(Setting.SPOKEN, false)))
+        s.say("call mom at 5pm", Source.VOICE)
+        eq(s.lastReply?.spoken to s.outputs.none { it is Output.Say }, null to true)
+    }
+
+    check("lifetimes: what happened long ago is let go at start; backups open at older versions; a field not known is ignored") {
+        val tables = MemoryTables()
+        var now = START
+        val first = Engine(TableStore(tables), { now })
+        first.handle(Input.Text("a", "gym every day at 7am"))
+        first.handle(Input.Text("b", "buy milk"))
+        val gym = first.snapshot.items.values.first { it.title == "Gym" }.id
+        first.handle(Input.Run("c", Complete(Target.Id(gym, Moment.of(START.toLocalDate(), java.time.LocalTime.of(7, 0))))))
+        first.handle(Input.Run("d", Complete(Target.Named("milk"))))
+        eq(first.snapshot.oneOffs.size to first.snapshot.items.size, 1 to 2)
+        now = START.plusDays(KEEP_DAYS + 2)
+        val later = Engine(TableStore(tables), { now })
+        eq(later.snapshot.oneOffs.size, 0, "gym done half a year ago: let go")
+        eq(later.snapshot.items.values.map { it.title }, listOf("Gym"), "milk bought half a year ago: let go; the series stays")
+        val old = "scheduler-backup 1\n" + Backup.write(later.snapshot).lines().drop(1).joinToString("\n") { it + "\u001epart\u001fMORNING" }
+        eq(Backup.read(old)?.map { (it as Item).title }, listOf("Gym"), "an older file opens, a field this version dropped is ignored")
+        eq(Backup.read("scheduler-backup 99\n"), null, "a newer file is refused, not misread")
     }
 
     check("engine: a listener that fails is reported; the writer still saves and replies") {
@@ -456,16 +573,18 @@ fun main() {
         val a = s.engine.observe { states += it }; val b = s.engine.events { events += it }
         eq(states.size, 1, "observing gives the current state at once")
         s.say("call mom at 5pm", Source.VOICE)
-        eq(states.size, 2); eq(events.map { it::class.simpleName }, listOf("Speak"), "spoken once; the highlight comes with the reply")
+        eq(states.size, 2); eq(events.size, 1, "one input, one event")
+        eq((events.single() as Event.Did).outputs.map { it::class.simpleName }, listOf("Say"), "spoken once; the highlight comes with the reply")
         val mom = s.engine.snapshot.items.values.single().id
-        events.clear(); s.engine.ring(mom, null)
-        eq(events.map { (it as? Event.Rang)?.ring?.item }, listOf<Long?>(mom), "a ring reaches an open app, which says it with Done")
+        events.clear(); s.ring(mom, null)
+        eq((events.single() as Event.Did).outputs.filterIsInstance<Output.Ring>().map { it.ring.item }, listOf(mom), "a ring reaches every surface: the notification, and an open app's dock")
+        eq(states.size, 3, "an alarm spent moves the plan on")
         s.say("what's next")
-        eq(states.size, 2, "a read changes nothing")
-        s.engine.tick(); eq(states.size, 2, "same minute")
-        s.now = START.plusMinutes(1); s.engine.tick(); eq(states.size, 3)
+        eq(states.size, 3, "a read changes nothing")
+        s.send(Input.Tick("k1")); eq(states.size, 3, "same minute")
+        s.now = START.plusMinutes(1); s.send(Input.Tick("k2")); eq(states.size, 4)
         a.close(); b.close()
-        s.say("call dad at 6pm"); eq(states.size, 3)
+        s.say("call dad at 6pm"); eq(states.size, 4)
     }
 
     check("derived: views are cached until the snapshot changes; the clock refreshes only clock views") {
@@ -544,7 +663,7 @@ fun main() {
 
     check("storage: every kind of row survives the Undo table's text form, odd titles included") {
         val rows = listOf<Row>(
-            Item(7, Kind.APPOINTMENT, "Tom's \"big\" day | x = y", Moment(29_000_000), 90, Moment(29_000_100), DayPart.EVENING,
+            Item(7, Kind.APPOINTMENT, "Tom's \"big\" day | x = y", Moment(29_000_000), 90, Moment(29_000_100),
                 Repeat.parse("w2:MO,WE>2027-01-31"), 15, Moment(29_000_050)),
             Item(8, Kind.TASK, "Buy milk"),
             OneOff(7, Moment(29_000_000), Moment(29_000_010), true, Moment(29_000_500)),
@@ -604,8 +723,35 @@ fun main() {
         s.now = START.withHour(12)
         eq(day().status, "Nothing else today")
         eq(s.engine.dayModel(today.plusDays(1)).status, "Nothing planned")
-        eq(s.engine.dayModel(today.plusDays(1)).fromHour, 7, "another day shows its waking hours")
-        eq(s.engine.dayModel(today.plusDays(1)).toHour, 23)
+    }
+
+    check("screens: every hour is drawn; sleep is a quiet band, never hidden; late, today ends with tomorrow") {
+        val s = Session()
+        val today = START.toLocalDate()
+        fun day(d: LocalDate = today) = s.engine.dayModel(d)
+        val tomorrow = today.plusDays(1)
+        eq(day(tomorrow).fromHour, 0, "another day: all of it")
+        eq(day(tomorrow).opensAt, 7 * 60, "it opens at waking")
+        eq(day(tomorrow).sleep, listOf(Band(0, 7 * 60), Band(23 * 60, Moment.DAY)), "asleep before waking and after bedtime")
+        s.say("flight tomorrow at 5:30am")
+        eq(day(tomorrow).opensAt, 5 * 60 + 30, "something planned before waking: it opens there")
+        eq(day(tomorrow).blocks.map { it.title }, listOf("Flight"), "what is planned in sleep hours is drawn where it is")
+        eq(day().fromHour, 8, "today starts at the hour now is in"); eq(day().opensAt, 8 * 60)
+        eq(day().ending, null, "the morning has no ending")
+        s.now = START.withHour(22).withMinute(10)
+        eq(day().ending, Ending("Tomorrow", "First: Flight at 05:30"), "three hours to midnight: tomorrow at its foot")
+        eq(day().sleep, listOf(Band(23 * 60, Moment.DAY)), "today's band starts no earlier than now")
+        s.now = START.withHour(23).withMinute(30)
+        eq(day().fromHour, 23); eq(day().ending?.detail, "First: Flight at 05:30", "after bedtime: never only the night")
+        s.now = START.plusDays(1).withHour(0).withMinute(30)
+        eq(day(tomorrow).ending, null, "after midnight it is the new day, its night and morning ahead")
+        eq(day(tomorrow).sleep, listOf(Band(0, 7 * 60), Band(23 * 60, Moment.DAY)))
+        eq(DayModel.sleepOf(Stretch(LocalTime.of(1, 0), LocalTime.of(9, 0))), listOf(Band(60, 9 * 60)), "bedtime after midnight: one band")
+        s.send(Input.Run("late", Configure(Setting.SLEEP, Stretch(LocalTime.of(1, 0), LocalTime.of(9, 0)))))
+        s.now = START.plusDays(1).withHour(19)
+        eq(day(tomorrow).ending, null, "a late sleeper's evening is still awake")
+        s.now = START.plusDays(1).withHour(21).withMinute(30)
+        eq(day(tomorrow).ending?.label, "Tomorrow", "close to midnight, tomorrow is at the foot whatever the bedtime")
     }
 
     check("screens: each thing said once: the date on today, how another day starts, a seen result without its time, a day's list without its day") {
@@ -673,7 +819,9 @@ fun main() {
         eq(FormModel.of(new, new, false, tried = true, c).titleProblem, "Give it a title")
         val item = Item(1, Kind.APPOINTMENT, "Dentist", Moment.of(START.withHour(15)), 45)
         val open = FormDraft.of(Occurrence(item, null, item.start, false, false), START.toLocalDate())
-        eq(FormModel.of(open, open, false, false, c).actions, listOf("Done"), "an unchanged item: Done first, nothing else")
+        eq(FormModel.of(open, open, false, false, c).actions, listOf("Close"), "an appointment opened to look: Close; it is never finished")
+        val task = FormDraft.of(Occurrence(item.copy(kind = Kind.TASK), null, item.start, false, false), START.toLocalDate())
+        eq(FormModel.of(task, task, false, false, c).actions, listOf("Done", "Close"), "opened to look: Close is the primary, Done beside it")
         val edited = open.copy(title = "Dentist, bring card")
         eq(FormModel.of(edited, open, false, false, c).actions, listOf("Cancel", "Save"))
         eq(FormModel.of(edited, open, true, false, c).actions, listOf("Cancel", "Save", "Delete"))

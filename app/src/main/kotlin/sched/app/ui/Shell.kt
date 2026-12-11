@@ -54,7 +54,7 @@ fun Shell(screen: Screen) = Closes(screen) { Body(screen) }
 
 /** The one Back rule: it closes whatever is open; on the day itself, Back is the phone's own. */
 @Composable
-private fun Closes(screen: Screen, content: @Composable () -> Unit) = BackToClose(screen.mode != Mode.Day, screen.mode, screen::close, content)
+private fun Closes(screen: Screen, content: @Composable () -> Unit) = BackToClose(!screen.nav.atRest, screen.mode, screen::close, content)
 
 @Composable
 private fun Body(screen: Screen) {
@@ -103,9 +103,11 @@ private fun Body(screen: Screen) {
 @Composable
 fun Capture(screen: Screen, onDone: () -> Unit) = Closes(screen) {
     val l = screen.listening
+    // Done once nothing is open, heard, on its way or still on show; never in the moment between hearing and the reply.
+    val busy = l.active || l.busy || screen.waiting > 0 || !screen.nav.atRest || screen.notice != null
     var started by remember { mutableStateOf(false) }
-    if (l.active || l.busy || screen.mode != Mode.Day || screen.notice != null) started = true
-    val idle = started && screen.mode == Mode.Day && !l.active && !l.busy && screen.notice == null
+    if (busy) started = true
+    val idle = started && !busy
     LaunchedEffect(idle) { if (idle) onDone() }
     // There is no top bar here, so the to-do list grows from the dock: it appears where it was asked for.
     CaptureFrame(onOutside = onDone) {
@@ -124,14 +126,16 @@ private fun DockArea(screen: Screen, standalone: Boolean) {
     // The time to answer by voice without a press: when it is up with nothing said, listening stops quietly.
     val window = screen.listening.window
     LaunchedEffect(window) { window?.let { delay(it.millis.toLong()); screen.listening.windowEnded(it) } }
-    Swap(z.dock, key = { if (it == DockState.LISTENING) DockState.REST else it }, grow = true) { dock ->
+    val mic: @Composable () -> Unit = { Mic(screen, large = true) }
+    // Listening and the capture screen's message are the dock itself, so they do not swap.
+    Swap(z.dock, key = { if (it == DockState.LISTENING || it == DockState.MESSAGE) DockState.REST else it }, grow = true) { dock ->
         when (dock) {
-            DockState.REST, DockState.LISTENING -> Dock(
-                heard = if (dock == DockState.LISTENING) screen.listening.line ?: Words.LISTENING else null,
+            DockState.REST, DockState.LISTENING, DockState.MESSAGE -> Dock(
+                heard = if (dock == DockState.LISTENING) heard(screen) else null,
                 message = message,
-                hint = if (screen.learned) null else Words.HOLD_TO_TALK,
+                hint = if (screen.learned || dock == DockState.MESSAGE) null else Words.HOLD_TO_TALK,
                 standalone = standalone,
-                typeLabel = Words.TYPE, onType = screen::startTyping, mic = { Mic(screen, large = true) },
+                typeLabel = Words.TYPE, onType = screen::startTyping, mic = mic.takeIf { dock != DockState.MESSAGE },
             )
             DockState.QUESTION -> z.question?.let { QuestionSheet(screen, it) }
             DockState.ANSWER -> z.reading?.let { ReadingSheet(screen, it) }
@@ -155,7 +159,7 @@ fun message(screen: Screen, shown: Boolean): DockMessage? {
     val key = count to screen.resumes
     LaunchedEffect(key, screen.away) { if (n != null && !screen.away) { delay(millis.toLong()); screen.noticeGone(count) } }
     if (n == null || !shown) return null
-    return DockMessage(n.text, n.button?.label, millis, key) { n.button?.let(screen::press) }
+    return DockMessage(n.text, n.button?.label, millis, key, { n.button?.let(screen::press) }, n.subject)
 }
 
 /** The bottom of a screen with no dock: its message, said as the dock says it. */
@@ -165,11 +169,14 @@ fun MessageArea(screen: Screen) {
     MessageBar(m)
 }
 
-/** The mic, wired once for wherever it appears: large in the dock, its usual size at the foot of a question or the field. */
+/** What the line says while listening: the words so far, then, until the reply lands, what was heard. */
+private fun heard(screen: Screen): String = screen.listening.line ?: screen.echo ?: Words.LISTENING
+
+/** The mic, wired once for wherever it appears: large in the dock, its usual size at the foot of a question. */
 @Composable
 private fun Mic(screen: Screen, large: Boolean = false) {
     val l = screen.listening
-    val state = when { l.busy -> MicState.Busy; l.active -> MicState.Listening; else -> MicState.Idle }
+    val state = when { l.busy || screen.waiting > 0 -> MicState.Busy; l.active -> MicState.Listening; else -> MicState.Idle }
     MicButton(
         Words.TALK, Words.LET_GO_TO_CANCEL, state, { l.level }, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled,
         large, l.window,
@@ -192,26 +199,26 @@ private fun Typing(screen: Screen, q: Focus.Asking?) {
     fun send() { val t = text; text = ""; screen.send(t) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (q != null) Txt(q.question, Role.Heading, Modifier.padding(horizontal = Space.L, vertical = Space.S), heading = true)
-        TypingBar(text, { text = it }, Words.TYPE_HINT, Words.SEND, ::send, focus) { Mic(screen) }
+        TypingBar(text, { text = it }, Words.TYPE_HINT, Words.SEND, ::send, focus)
     }
 }
 
-/** An answer to something said or typed ("what's on tomorrow"): the dock grows into it, with the mic to say what next. */
+/** An answer to something said or typed ("what's on tomorrow"): the dock grows into it, to read; closed, the dock is back. */
 @Composable
 private fun ReadingSheet(screen: Screen, r: Focus.Reading) =
-    Sheet(r.title, onClose = screen::close, listRows = 3.5f, actions = { VoiceRow(screen) }) {
+    Sheet(r.title, onClose = screen::close, listRows = 3.5f) {
         if (r.entries.isEmpty()) Empty(Words.NOTHING_PLANNED)
         // A list about one day says the day once, in its title; its rows say only the time.
         else Group(null, r.entries) { o, shape ->
-            ValueRow(o.item.title, screen.engine.timeOf(o, withDay = r.day == null || o.start?.date != r.day), shape, { screen.openItem(o) })
+            ValueRow(o.item.title, screen.timeOf(o, withDay = r.day == null || o.start?.date != r.day), shape, { screen.openItem(o) })
         }
     }
 
-/** The dock's two ways in, at the foot of what it grew into: what is heard so far, the keyboard and the mic. */
+/** A question's two ways to answer, at its foot: what is heard so far, the keyboard and the mic. */
 @Composable
 private fun VoiceRow(screen: Screen) =
     Row(verticalAlignment = Alignment.CenterVertically) {
-        screen.listening.line?.let { Txt(it, Role.Quiet, Modifier.weight(1f), latest = true) } ?: Spacer(Modifier.weight(1f))
+        (screen.listening.line ?: screen.echo)?.let { Txt(it, Role.Quiet, Modifier.weight(1f), latest = true) } ?: Spacer(Modifier.weight(1f))
         GlyphButton(Words.TYPE, Glyph.KEYBOARD, screen::startTyping)
         Mic(screen)
     }

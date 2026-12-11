@@ -7,6 +7,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,8 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 
 /** How strongly a button speaks. One Main per sheet; Remove takes something away and is never the primary. */
 enum class Tone { Main, Tonal, Soft, Warm, Quiet, Plain, Remove }
@@ -137,8 +141,21 @@ fun Actions(
 
 /** Up to three answers to a question, as one connected group, the first the primary. */
 @Composable
-fun Answers(options: List<String>, onPick: (Int) -> Unit) =
-    ButtonRow(options.take(3).mapIndexed { i, label -> Act(label, { onPick(i) }, if (i == 0) Tone.Main else Tone.Tonal) }, connected = true)
+fun Answers(options: List<String>, onPick: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val acts = options.take(3).mapIndexed { i, label -> Act(label, { onPick(i) }, if (i == 0) Tone.Main else Tone.Tonal) }
+    // Side by side while every answer fits whole; otherwise one under another, full width. An answer is never cut short.
+    val style = Role.Action.style
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val slot = (maxWidth - ButtonGroupDefaults.ConnectedSpaceBetween * (acts.size - 1)) / acts.size.coerceAtLeast(1)
+    val fits = remember(options, style, slot, density) {
+        with(density) { acts.all { measurer.measure(it.label, style).size.width.toDp() + Space.Xl * 2 <= slot } }
+    }
+    if (fits) ButtonRow(acts, connected = true)
+    else Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        acts.forEach { a -> ActionButton(a.label, a.onClick, a.tone, Modifier.fillMaxWidth(), Heft.Large) }
+    }
+}
 
 /**
  * An icon you can press, with its spoken label. It presses like every button: a soft disc comes up behind it, its corners morph,

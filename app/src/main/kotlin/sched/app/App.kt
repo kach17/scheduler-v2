@@ -6,7 +6,6 @@ import android.util.Log
 import sched.engine.Clock
 import sched.engine.Engine
 import sched.engine.Event
-import sched.engine.Setting
 import sched.engine.TableStore
 import java.time.LocalDateTime
 
@@ -18,17 +17,25 @@ class App : Application() {
         private set
     lateinit var speaker: Speaker
         private set
+    /** The engine's one thread: every input goes through it. */
+    lateinit var writer: Writer
+        private set
 
     override fun onCreate() {
         super.onCreate()
+        Memory.clean(this)
         Notifications.channels(this)
         engine = Engine(TableStore(Db(this)), Clock { LocalDateTime.now() }, AndroidDevice(this)) { Log.e(TAG, "a listener failed", it) }
-        phone = Phone(this, engine)
         speaker = Speaker(this)
-        // After every change and every new minute: bring the alarms in line with the plan.
-        engine.observe { phone.reconcile() }
-        // Spoken replies only after a spoken command, and only while the setting is on.
-        engine.events { if (it is Event.Speak && engine.settings()[Setting.SPOKEN]) speaker.say(it.line) }
+        val runner = Runner(this, speaker)
+        phone = Phone(this, engine, runner)
+        writer = Writer(engine)
+        // Registered on the engine's thread, so even the first sync is off the main thread. From then on: after every
+        // change and every new minute, the phone is brought in line; what each input tells the app to do, the runner does.
+        writer.later {
+            engine.observe { phone.reconcile() }
+            engine.events { if (it is Event.Did) runner.run(it.outputs) }
+        }
     }
 
     companion object {

@@ -11,7 +11,7 @@ enum class QueryScope { SCHEDULE, PENDING_TASKS, NEXT }
  */
 sealed interface Command {
     data class CreateAppointment(
-        val title: String, val at: When, val duration: Duration?, val recurrence: Recurrence?,
+        val title: String, val at: When, val duration: Duration?, val recurrence: Recurrence?, val relative: Relative? = null,
     ) : Command
 
     /** Flexible task (no `at`), or a task at a fixed time. Recurring tasks need a time of day. */
@@ -19,9 +19,10 @@ sealed interface Command {
         val title: String, val duration: Duration?, val at: When, val deadline: When?, val recurrence: Recurrence?,
         /** "tomorrow morning": place inside this window instead of at a fixed time. */
         val part: DayPart? = null,
+        val relative: Relative? = null,
     ) : Command
 
-    data class AddReminder(val title: String, val at: When, val recurrence: Recurrence?) : Command
+    data class AddReminder(val title: String, val at: When, val recurrence: Recurrence?, val relative: Relative? = null) : Command
 
     data class Reschedule(val target: String, val at: When) : Command
 
@@ -46,3 +47,10 @@ sealed interface Command {
     /** "undo", "undo that": take back the last change. */
     data object Undo : Command
 }
+
+/**
+ * "after judo", "before the dentist": a time said by another item. The parser cannot see the items, so it keeps the whole
+ * title and hands over the item's [words] and the [title] without the phrase; the engine places it at that item's end
+ * ([after]) or so that it ends as it starts, or, finding no such item, keeps the title as said.
+ */
+data class Relative(val after: Boolean, val words: String, val title: String)

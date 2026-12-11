@@ -15,9 +15,14 @@ class Db(context: Context) : SQLiteOpenHelper(context, "scheduler.db", null, Sch
         Schema.ALL.forEach { db.execSQL(it.createSql()) }
     }
 
-    /** Each version's step, in order, before the tables are made sure to exist. 2: how many times an item was moved on. */
+    /**
+     * In development the shape changes freely and nothing saved is kept across it: an older database is dropped and made
+     * again. Before anyone relies on their data, this becomes one migration step per version.
+     */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) db.execSQL("ALTER TABLE items ADD COLUMN moves INTEGER")
+        db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata'", null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+            .forEach { db.execSQL("DROP TABLE IF EXISTS $it") }
         onCreate(db)
     }
 

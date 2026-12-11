@@ -115,7 +115,7 @@ class Voice(private val context: Context, private val listener: Listener) : Voic
 
 /**
  * Speaks the engine's spoken lines. Only answers to spoken input are ever spoken. It says when it has finished ([whenQuiet]),
- * so the mic listening for an answer never hears the question. Use it on the main thread.
+ * so the mic listening for an answer never hears the question. [whenQuiet] is for the main thread; [say] may come from anywhere.
  */
 class Speaker(context: Context) {
     private var ready = false
@@ -140,9 +140,9 @@ class Speaker(context: Context) {
         }
     }
 
+    /** Called from the engine's thread; speaking and waiting live on the main thread, in the order things were said. */
     fun say(line: String) {
-        if (!ready) return
-        speaking = tts.speak(line, TextToSpeech.QUEUE_FLUSH, null, "sched") == TextToSpeech.SUCCESS
+        main.post { if (ready) speaking = tts.speak(line, TextToSpeech.QUEUE_FLUSH, null, "sched") == TextToSpeech.SUCCESS }
     }
 
     fun whenQuiet(then: () -> Unit) { if (speaking) waiting += then else then() }

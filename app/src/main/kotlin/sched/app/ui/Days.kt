@@ -11,6 +11,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
 import sched.app.kit.Block
+import sched.app.kit.Chevron
+import sched.app.kit.Group
+import sched.app.kit.ValueRow
 import sched.app.kit.Emphasis
 import sched.app.kit.Glyph
 import sched.app.kit.Placed
@@ -73,13 +76,18 @@ private fun Day(screen: Screen, date: LocalDate) {
     // The first time a block that can be finished is on screen, the dock says how to finish it.
     val canFinish = today && model.blocks.any { it.finishable }
     LaunchedEffect(canFinish) { if (canFinish) screen.finishable() }
+    // Late today: tomorrow and its first thing, one row at the foot.
+    val ending: (@Composable () -> Unit)? = model.ending?.let { e ->
+        @Composable { Group(null, listOf(e)) { _, shape -> ValueRow(e.label, null, shape, screen::nextDay, e.detail, chevron = Chevron.Forward) } }
+    }
     val placed = model.blocks.map { Placed(it, it.start, it.minutes, it.lane, it.lanes) } +
         listOfNotNull(ghost?.let { g -> Placed(g, minuteOf(g.time!!), g.length, 0, 1) })
     TimelineSurface(
-        model.fromHour, model.toHour, screen::hour, model.now,
+        model.fromHour, screen::hour, model.now, model.opensAt, model.sleep.map { it.from until it.to },
         focus = focus, home = if (today) screen.backToNow else 0, onAway = { if (today) screen.scrolled(it) },
         emptyAction = Words.NEW_ITEM, onEmpty = { minute -> screen.openNew(date, LocalTime.of(minute / 60, minute % 60)) },
         items = placed,
+        ending = ending,
     ) { p ->
         when (val b = p.key) {
             is BlockModel -> Block(

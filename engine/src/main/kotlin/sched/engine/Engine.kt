@@ -9,11 +9,12 @@ import java.time.YearMonth
 /** What is true now, for every surface to draw. A new state is published after each change and each new minute. */
 data class State(val snapshot: Snapshot, val now: Moment, val attention: Attention)
 
-/** What just happened, once: kept apart from [State] so a redraw never repeats a spoken answer or a ring. */
+/**
+ * What just happened, once: kept apart from [State] so a redraw never repeats a spoken answer or a ring. Every input gives one:
+ * what came in, the reply, and what the app should do ([Output]), all decided here.
+ */
 sealed interface Event {
-    data class Speak(val line: String) : Event
-    /** A reminder rang: an open app pulses its block and says so in the dock, with Done. */
-    data class Rang(val ring: Ring) : Event
+    data class Did(val input: Input, val reply: Reply, val outputs: List<Output>) : Event
 }
 
 /**
@@ -26,7 +27,8 @@ class Engine(
     /** Where a listener's failure goes: it is reported, never thrown back into the writer that has already saved. */
     private val report: (Throwable) -> Unit = { it.printStackTrace() },
 ) {
-    var snapshot: Snapshot = store.load()
+    /** Replaced whole on each change, never changed in place: a read from another thread sees one finished snapshot. */
+    @Volatile var snapshot: Snapshot = store.load()
         private set
 
     private var minute: Moment = Moment.of(clock.now())
@@ -36,11 +38,29 @@ class Engine(
     /** The open question: what it asked, and what an answer turns into. */
     private class Pending(val slot: Slot, val then: (Any) -> Command?, val askedAt: LocalDateTime, val tries: Int = 0)
 
-    private var pending: Pending? = null
-    private var last: Long? = null
-    private var created: Pair<Long, LocalDateTime>? = null
-    private var rang: Pair<Target.Id, LocalDateTime>? = null
+    @Volatile private var pending: Pending? = null
+    /**
+     * What the person was just dealing with, in one place: the item last touched ("it"), the one just made (a correction
+     * may follow), and the one that just rang ("done" or "later" alone). Each with when, so each can go stale.
+     */
+    private data class Recent(val touched: Long? = null, val made: Pair<Long, LocalDateTime>? = null, val rang: Pair<Target.Id, LocalDateTime>? = null)
+    private var recent = Recent()
     private val handled = LinkedHashMap<String, Reply>()
+
+    init { forgetOld() }
+
+    /**
+     * Everything stored has a lifetime: what happened to occurrences, and single items done, more than [KEEP_DAYS] ago are
+     * let go when the engine starts. Nothing the person still needs is that old: the to-do list and "missed" look back days.
+     */
+    private fun forgetOld() {
+        val cutoff = Moment.startOf(clock.now().toLocalDate().minusDays(KEEP_DAYS))
+        val old = snapshot.oneOffs.values.filter { maxOf(it.at, it.movedTo ?: it.at) < cutoff } +
+            snapshot.items.values.filter { item -> val done = item.done; item.repeat == null && done != null && maxOf(done, item.start ?: done) < cutoff }
+        if (old.isEmpty()) return
+        val commit = Commit(old.map { Change(it, null) })
+        try { store.commit(commit); snapshot = snapshot.apply(commit) } catch (e: Exception) { report(e) }
+    }
 
     @Synchronized
     fun handle(input: Input): Reply {
@@ -49,17 +69,30 @@ class Engine(
         val before = snapshot
         val c = context(now, input.source, input.screen)
         pending?.let { if (Duration.between(it.askedAt, now) > QUESTION_LIFETIME) pending = null }
+        val turned = c.moment != minute
+        val outputs = ArrayList<Output>()
         val reply = when (input) {
             is Input.Fault -> failed(input.failure, input.missing?.label ?: "", c, input.missing)
             is Input.Run -> { pending = null; run(input.command, c) }
+            is Input.Drop -> { pending = null; Reply(null, null, null) }
             is Input.Pick -> pending?.let { p -> p.slot.read(Answer.Picked(input.index), now)?.let { answer(p, it, c) } } ?: Reply(null, null, null)
             is Input.Text -> text(input.text, c)
+            is Input.Tick -> Reply(null, null, null)
+            is Input.Ring -> { ringFor(input.item, input.at, c)?.let { outputs += Output.Ring(it) }; Reply(null, null, null) }
+            is Input.Started -> {
+                Plan.missed(snapshot, c, Moment.of(input.since)).takeIf { it.isNotEmpty() }
+                    ?.let { m -> outputs += Output.Missed(m.map { Words.entry(it, c, withDay = true) }) }
+                Reply(null, null, null)
+            }
         }
+        reply.spoken?.let { outputs.add(0, Output.Say(it)) }
+        if (input is Input.Run && input.source == Source.NOTIFICATION) reply.notice?.let { outputs += Output.Notify(input.origin, it) }
         handled[input.id] = reply
         if (handled.size > HANDLED_KEPT) handled.remove(handled.keys.first())
         minute = c.moment
-        if (snapshot !== before) publish(c)
-        reply.spoken?.let { emit(Event.Speak(it)) }
+        // A change, a new minute, or an alarm spent: the plan moves on.
+        if (snapshot !== before || (input is Input.Tick && turned) || input is Input.Ring) publish(c)
+        emit(Event.Did(input, reply, outputs))
         return reply
     }
 
@@ -78,15 +111,6 @@ class Engine(
     fun events(listener: (Event) -> Unit): AutoCloseable {
         eventListeners += listener
         return AutoCloseable { synchronized(this) { eventListeners -= listener } }
-    }
-
-    /** The clock moved. Only views that use the clock recompute; the items are not touched. Call it once a minute. */
-    @Synchronized
-    fun tick() {
-        val c = context(clock.now())
-        if (c.moment == minute) return
-        minute = c.moment
-        publish(c)
     }
 
     private fun publish(c: Context) { val s = state(c); stateListeners.toList().forEach { safely { it(s) } } }
@@ -109,13 +133,15 @@ class Engine(
     fun today(): LocalDate = clock.now().toLocalDate()
     fun time(): LocalDateTime = clock.now()
     fun settings(): Settings = snapshot.settings
+    /** The question waiting for an answer, if any. The engine is its one owner: the screen shows this and keeps no copy. */
+    fun asking(): Focus.Asking? = pending?.takeIf { Duration.between(it.askedAt, clock.now()) <= QUESTION_LIFETIME }?.let { Focus.Asking(it.slot.question, it.slot.options) }
 
     // Screen models: what each screen shows (DESIGN.md). Screens draw these and decide nothing.
     fun dayModel(date: LocalDate): DayModel = dayModelView.get(snapshot, now(), date)
     /** Everything with no time now, behind the top bar's to-do button. */
     fun toDo(): ToDoModel = toDoView.get(snapshot, now(), Unit)
     fun formModel(draft: FormDraft, opened: FormDraft, moreOpen: Boolean, tried: Boolean): FormModel = FormModel.of(draft, opened, moreOpen, tried, now())
-    fun settingsModel(): SettingsModel = SettingsModel.of(snapshot.settings, requirements(), now())
+    fun settingsModel(): SettingsModel = SettingsModel.of(snapshot.settings, requirements(), now(), store.unreadable)
     /** How a setting's value reads ("15 min", "Twice", "22:00"). */
     fun <T : Any> show(setting: Setting<T>, value: T): String = setting.show(value, now())
     /** Everything stored, as the text of one file to keep. [Import] reads it back. */
@@ -130,9 +156,9 @@ class Engine(
     }
 
     /** What a ringing alarm shows, or null if there is nothing to ring for any more (deleted, done, skipped). */
-    fun ring(item: Long, at: Moment?): Ring? {
+    private fun ringFor(item: Long, at: Moment?, c: Context): Ring? {
         val o = occurrence(item, at)?.takeIf { it.open && it.start != null } ?: return null
-        val now = now().moment
+        val now = c.moment
         val start = o.start!!
         val heading = when {
             start > now -> Words.startsSoon(o.item.title, start - now)
@@ -141,9 +167,7 @@ class Engine(
             else -> o.item.title
         }
         val ring = Ring(o.id, o.at, o.item.title, heading, label(start), o.item.kind.glyph, o.item.kind.finishable)
-        rang = ring.target to clock.now()
-        // An open app answers the ring too: its block pulses and the dock says it, with Done (the notification keeps Snooze).
-        emit(Event.Rang(ring))
+        recent = recent.copy(rang = ring.target to c.now)
         return ring
     }
 
@@ -159,13 +183,31 @@ class Engine(
     fun clock(m: Moment): String = Words.time(m.time, now())
 
     /** What the phone should hold now: one plan per change or minute, built from the screens' own models. */
-    fun reconcile(): Plan = planView.get(snapshot, now(), Unit)
+    internal fun reconcile(): Plan = planView.get(snapshot, now(), Unit)
 
-    /** What became missed since the phone last ran ([since]): asked once, after a restart. */
-    fun missed(since: LocalDateTime): List<Occurrence> = Plan.missed(snapshot, now(), Moment.of(since))
+    /**
+     * What to do to bring the phone in line with the plan, given what it [held]. `fresh`: the clock, the zone or the app
+     * changed, so every alarm is set again and everything is drawn again. Already in line: nothing to do.
+     */
+    @Synchronized
+    fun phone(held: Held, fresh: Boolean = false): Synced {
+        val plan = reconcile()
+        val out = ArrayList<Output>()
+        if (fresh) held.alarms.keys.forEach { out += Output.CancelAlarm(it) }
+        val alarms = plan.against(if (fresh) emptyMap() else held.alarms)
+        alarms.cancel.forEach { out += Output.CancelAlarm(it) }
+        alarms.set.forEach { out += Output.SetAlarm(it) }
+        val gone = plan.withdraw(held.rings)
+        gone.forEach { out += Output.Withdraw(it) }
+        if (fresh || plan.widget.key != held.widget) out += Output.DrawWidget(plan.widget)
+        if (fresh || plan.wake != held.wake) out += Output.Wake(plan.wake)
+        if (out.isEmpty()) return Synced(out, held)
+        return Synced(out, Held(plan.alarms.associate { it.key to it.at }, held.rings - gone.toSet(), plan.widget.key, plan.wake, clock.now()))
+    }
 
     private val dayView = Derived<LocalDate, List<Occurrence>>(usesClock = false) { s, _, d -> Views.day(s, d) }
-    private val monthView = Derived<YearMonth, Map<LocalDate, Int>>(usesClock = false) { s, _, ym -> Views.month(s, ym) }
+    // Days older than what is kept show no marks: what happened then has been let go ([forgetOld]).
+    private val monthView = Derived<YearMonth, Map<LocalDate, Int>>(usesClock = true) { s, c, ym -> Views.month(s, ym).filterKeys { it >= c.today.minusDays(KEEP_DAYS) } }
     private val attentionView = Derived<Unit, Attention>(usesClock = true) { s, c, _ -> Attention.of(Scene(s, c.moment, c)) }
     private val dayModelView = Derived<LocalDate, DayModel>(usesClock = true) { s, c, d -> DayModel.of(s, c, d) }
     private val toDoView = Derived<Unit, ToDoModel>(usesClock = true) { s, c, _ -> ToDoModel.of(s, c, attentionView.get(s, c, Unit)) }
@@ -173,9 +215,9 @@ class Engine(
 
     private fun now() = context(clock.now())
     private fun context(now: LocalDateTime, source: Source = Source.KEYBOARD, screen: Long? = null) = Context(
-        now, source, screen, last, device.clock24,
+        now, source, screen, recent.touched, device.clock24,
         Requirement.entries.filterTo(HashSet()) { !device.has(it) },
-        rang?.takeIf { Duration.between(it.second, now) <= RANG_FRESH }?.first,
+        recent.rang?.takeIf { Duration.between(it.second, now) <= RANG_FRESH }?.first,
     )
 
     private fun text(t: String, c: Context): Reply {
@@ -187,7 +229,7 @@ class Engine(
             if (parsed.isAboutExisting()) { pending = null; return run(parsed.toCommand(), c) }
             return unclear(p, c)
         }
-        val fresh = created?.takeIf { Duration.between(it.second, c.now) <= CORRECTION_WINDOW }
+        val fresh = recent.made?.takeIf { Duration.between(it.second, c.now) <= CORRECTION_WINDOW }
         if (fresh != null) Correction.moment(t, c.now)?.let { return run(Move(Target.Id(fresh.first), Motion.To(it), correction = true), c) }
         return run(parser.parse(t, c.now).toCommand(), c)
     }
@@ -224,27 +266,30 @@ class Engine(
     private fun commit(r: Resolution.Apply, c: Context): Reply {
         if (r.changes.isEmpty()) return Reply(r.day?.let { Focus.Day(it) }, Notice(r.line), speak(r.line, c), r.highlight)
         val seq = maxOf(snapshot.seq, r.seq)
-        val push = if (r.undoable) UndoEntry(seq + 1, r.line, r.changes) else null
+        val push = if (r.undoable) UndoEntry(seq + 1, r.changes) else null
         val commit = Commit(r.changes, push, r.pop, push?.token ?: seq)
         val next = try { snapshot.apply(commit) } catch (e: IllegalStateException) { return failed(Failure.GONE, "", c) }
         try { store.commit(commit) } catch (e: Exception) { return failed(Failure.STORAGE_FAILED, "", c) }
         snapshot = next
-        r.highlight?.let { last = it }
-        created = if (r.created && r.highlight != null) r.highlight to c.now else null
+        recent = recent.copy(
+            touched = r.highlight ?: recent.touched,
+            made = if (r.created && r.highlight != null) r.highlight to c.now else null,
+        )
         // On screen the result is in view, so the notice leaves out what the screen shows; spoken, it says everything.
         val shown = r.seen?.takeIf { c.source != Source.VOICE } ?: r.line
-        return Reply(r.day?.let { Focus.Day(it) }, Notice(shown, push?.let { Button.Undo(it.token) }, r.line), speak(r.line, c), r.highlight)
+        return Reply(r.day?.let { Focus.Day(it) }, Notice(shown, push?.let { Button.Undo(it.token) }, r.line, r.highlight?.let { snapshot.items[it]?.title }), speak(r.line, c), r.highlight)
     }
 
     /** A failure while a question is open keeps the question showing: it is still waiting for an answer. */
     private fun failed(f: Failure, detail: String, c: Context, missing: Requirement? = null): Reply {
         val line = Words.failure(f, detail)
         val asking = pending?.let { Focus.Asking(it.slot.question, it.slot.options) }
-        return Reply(asking, Notice(line, f.button(c.source, missing)), speak(line, c))
+        return Reply(asking, Notice(line, f.button(c.source, missing), failed = true), speak(line, c))
     }
 
     private fun said(line: String, c: Context) = Reply(null, Notice(line), speak(line, c))
-    private fun speak(line: String, c: Context) = line.takeIf { c.source == Source.VOICE }
+    /** Said aloud only in answer to speech, and only while Spoken replies is on: decided here, once. */
+    private fun speak(line: String, c: Context) = line.takeIf { c.source == Source.VOICE && snapshot.settings[Setting.SPOKEN] }
 
     private companion object {
         /** How long "done" or "later" alone still means what just rang: its nags and a little after. */
@@ -254,3 +299,6 @@ class Engine(
         const val HANDLED_KEPT = 64
     }
 }
+
+/** How long what happened (done, skipped, moved) is kept before it is let go. */
+const val KEEP_DAYS = 180L

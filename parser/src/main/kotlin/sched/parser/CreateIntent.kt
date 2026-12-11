@@ -7,10 +7,23 @@ package sched.parser
 internal val CreateIntent = Intent("create", { true }) { u ->
     val body = Phrasing.body(u.t)
     val ex = Extractor.run(body, u.now)
-    val made = create(u, body, ex)
+    val rel = if (ex.at.time == null) RELATIVE.find(ex.rest) else null
+    val relative = rel?.let { Relative(it.groupValues[2] == "after", it.groupValues[3], Phrasing.restoreCase(Phrasing.cleanTitle(it.groupValues[1]).first, u.text)) }
+    val made = create(u, body, ex).withRelative(relative)
     val explicit = (REMINDER.containsMatchIn(u.t) || EXPLICIT.containsMatchIn(u.t)) && !Statements.again(u.t)
-    if (explicit) made else Command.Open(made, Statements.describe(body, ex))
+    // "after judo" says when, not what: it is not what the sentence is about.
+    if (explicit) made else Command.Open(made, Statements.describe(body, if (rel == null) ex else ex.copy(rest = rel.groupValues[1])))
 }
+
+private fun Command.withRelative(r: Relative?): Command = if (r == null) this else when (this) {
+    is Command.CreateTask -> copy(relative = r)
+    is Command.CreateAppointment -> copy(relative = r)
+    is Command.AddReminder -> copy(relative = r)
+    else -> this
+}
+
+/** "cook food after judo": what, then after or before which other thing. Only when no clock time was said. */
+private val RELATIVE = Regex("""^(.+?)\s+(after|before)\s+(?:(?:the|my|our)\s+)?([a-z][\w' -]*)$""")
 
 /** "did I take my pills", "have I called mom": a question about an item, answered by the engine. Before other questions. */
 internal val AskedIntent = Intent("asked", { Statements.asks(it.t) }) { u ->

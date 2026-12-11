@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import sched.engine.Arrival
 import sched.engine.Button
 import sched.engine.Command
 import sched.engine.Complete
@@ -22,6 +23,7 @@ import sched.engine.Import
 import sched.engine.Input
 import sched.engine.Look
 import sched.engine.Mode
+import sched.engine.Nav
 import sched.engine.Moment
 import sched.engine.New
 import sched.engine.Notice
@@ -32,6 +34,7 @@ import sched.engine.ToDoModel
 import sched.engine.Requirement
 import sched.engine.RequirementStatus
 import sched.engine.Setting
+import sched.engine.Source
 import sched.engine.SettingsModel
 import sched.engine.Undo
 import sched.engine.Words
@@ -44,16 +47,28 @@ import java.time.YearMonth
  * The screen's state, made from the engine's replies. It decides nothing about meaning: it sends input to the engine, keeps
  * the one [Mode] the app is in (UX rule 1), and hands each screen its model. The zone table says what each part shows.
  */
-class Screen(val engine: Engine, private val platform: Platform, private val capture: Boolean = false) {
+class Screen(
+    private val engine: Engine, private val platform: Platform, private val capture: Boolean = false,
+    /** How input reaches the engine: on its own thread in the app, the reply back on the main thread; at once in tests. */
+    private val send: (Input, (Reply) -> Unit) -> Unit = { input, then -> then(engine.handle(input)) },
+) {
     val listening = Listening(platform, onQuiet = { leaveListening() }) { input ->
-        leaveListening()
         if (input is Input.Fault) refused++
-        show(engine.handle(input))
+        // Listening stays on screen, with the words heard, until the reply lands: nothing flashes in between.
+        echo = (input as? Input.Text)?.text
+        waiting++
+        send(input) { waiting--; echo = null; show(it, voice = input.source == Source.VOICE) }
     }
+    /** Replies still to come for what was said: the mic is busy, and the capture screen does not close. */
+    var waiting by mutableIntStateOf(0); private set
+    /** What was heard, kept on the line while its reply is on its way. */
+    var echo by mutableStateOf<String?>(null); private set
     val forms = FormHolder()
 
     // The capture screen is only the dock: it never shows the permission screen; the mic asks for what it needs when pressed.
-    var mode by mutableStateOf<Mode>(if (capture || platform.flag(FIRST_RUN_DONE)) Mode.Day else Mode.FirstRun); private set
+    /** Where the person is: what is open, over what. Every move goes through [Nav], so each behaves the same from everywhere. */
+    var nav by mutableStateOf(if (capture || platform.flag(FIRST_RUN_DONE)) Nav.DAY else Nav.FIRST_RUN); private set
+    val mode: Mode get() = nav.top
     var day by mutableStateOf(engine.today()); private set
     var notice by mutableStateOf<Notice?>(null); private set
     /** Bumped for each new notice, so the same words twice still restart its timer. */
@@ -80,10 +95,33 @@ class Screen(val engine: Engine, private val platform: Platform, private val cap
     private inline fun <T> read(get: () -> T): T { version; return get() }
 
     val today: LocalDate get() = read { engine.today() }
-    val zones: Zones get() = Zones.of(mode, day != today || scrolledAway)
+    /** The question the engine holds: it owns it, the screen only shows it. */
+    private val asking: Focus.Asking? get() = read { engine.asking() }
+    val zones: Zones get() = Zones.of(nav, day != today || scrolledAway, asking, capture, finished = notice?.failed == false)
 
-    fun changed() { version++ }
-    fun resumed() { fixing = null; away = false; resumes++; version++ }
+    /** The day the screen last saw as today: when the date turns while it is open, the day in view turns with it. */
+    private var seenToday = engine.today()
+    private var leftAt: java.time.LocalDateTime? = null
+
+    fun changed() {
+        version++
+        val t = engine.today()
+        if (t != seenToday) { if (day == seenToday) day = t; seenToday = t }
+    }
+
+    /** Back in front. After a new day or a while away it comes back at today and now ([Nav.resume]). */
+    fun resumed() {
+        fixing = null; away = false; resumes++; version++
+        val left = leftAt ?: return
+        leftAt = null
+        val now = engine.time()
+        if (now.toLocalDate() != left.toLocalDate() || java.time.Duration.between(left, now).toMinutes() >= Nav.STALE_MINUTES) {
+            nav = nav.resume()
+            seenToday = now.toLocalDate()
+            backToToday()
+            scrolledAway = false
+        }
+    }
     /** The app is in the background: a message's time does not run while it cannot be read. */
     var away by mutableStateOf(false); private set
 
@@ -95,6 +133,8 @@ class Screen(val engine: Engine, private val platform: Platform, private val cap
     fun toDo(): ToDoModel = read { engine.toDo() }
     fun formModel(): FormModel? = read { forms.draft?.let { d -> engine.formModel(d, forms.opened ?: d, forms.moreOpen, forms.tried) } }
     fun label(d: LocalDate): String = read { engine.label(d) }
+    /** When an occurrence is ("15:00", "Thu 15:00"), for a list of them. */
+    fun timeOf(o: Occurrence, withDay: Boolean): String? = read { engine.timeOf(o, withDay) }
     fun hour(h: Int): String = clock(LocalTime.of(h, 0))
     fun clock(t: LocalTime): String = engine.clock(Moment.of(today, t))
     val clock24: Boolean get() = engine.clock24
@@ -112,14 +152,14 @@ class Screen(val engine: Engine, private val platform: Platform, private val cap
     /** A ready answer tapped: it answers, and any listening for one stops. */
     fun pick(index: Int) { if (listening.active) micCancelled(); handle(Input.Pick(Input.id(), index)) }
     fun run(command: Command) = handle(Input.Run(Input.id(), command))
-    private fun handle(input: Input) = show(engine.handle(input))
+    private fun handle(input: Input) = send(input) { show(it) }
 
     fun press(button: Button) {
         when (button) {
             is Button.Undo -> run(Undo(button.token))
             Button.TypeIt -> startTyping()
             is Button.SetUp -> fix(button.requirement)
-            Button.Restore -> forms.restore()?.let { mode = Mode.Editing }
+            Button.Restore -> forms.restore()?.let { nav = nav.open(Mode.Editing) }
             is Button.Done -> run(Complete(button.target))
         }
     }
@@ -149,7 +189,7 @@ class Screen(val engine: Engine, private val platform: Platform, private val cap
 
     fun startTyping() {
         listening.cancel()
-        mode = Mode.Typing((mode as? Mode.Asking)?.question ?: (mode as? Mode.Listening)?.let { (it.over as? Mode.Asking)?.question })
+        nav = nav.heard().open(Mode.Typing)
     }
 
     /**
@@ -157,11 +197,15 @@ class Screen(val engine: Engine, private val platform: Platform, private val cap
      * offers them back; first run is remembered as done; closing the keyboard over a question goes back to the question.
      */
     fun close() {
-        if (mode == Mode.Editing) return dismissForm()
-        if (mode == Mode.FirstRun) platform.setFlag(FIRST_RUN_DONE)
+        when (mode) {
+            Mode.Editing -> return dismissForm()
+            Mode.FirstRun -> platform.setFlag(FIRST_RUN_DONE)
+            // A question closed is a question dropped: the engine, which holds it, is told, so nothing waits for an answer.
+            Mode.Asking -> send(Input.Drop(Input.id())) {}
+            else -> {}
+        }
         listening.cancel()
-        // Closing the keyboard while it answers a question goes back to the question, which is still waiting.
-        mode = (mode as? Mode.Typing)?.question?.let { Mode.Asking(it) } ?: Mode.Day
+        nav = nav.close()
     }
 
     // ---------------------------------------------------------------- voice
@@ -173,73 +217,87 @@ class Screen(val engine: Engine, private val platform: Platform, private val cap
             handle(Input.Fault(Input.id(), Failure.PERMISSION_MISSING, Requirement.MICROPHONE))
             return
         }
-        if (mode !is Mode.Listening) mode = Mode.Listening(if (mode is Mode.Asking) mode else Mode.Day)
+        nav = nav.listen()
         listening.press()
     }
 
     fun micCancelled() { listening.cancel(); leaveListening() }
 
-    /** The app icon's shortcuts: listen, or open the to-do list; not over first run or a form being filled in. */
-    fun shortcut(talk: Boolean) {
-        if (mode == Mode.FirstRun || mode == Mode.Editing) return
-        if (talk) micPressed() else openToDo()
+    /**
+     * A way in from outside (a reminder, the widget, a shortcut, the missed list): it lands where [Nav.arrive] says. A form with
+     * changes is never lost to it: it is offered back, as closing it any other way does.
+     */
+    fun arrive(a: Arrival) {
+        val next = nav.arrive(a) ?: return
+        when (a) {
+            is Arrival.Item -> {
+                val o = engine.occurrence(a.id, a.at) ?: return failed(Failure.GONE)
+                if (mode == Mode.Editing && forms.dismiss()) local(Words.DISCARDED, Button.Restore)
+                listening.cancel()
+                o.start?.date?.let { day = it }
+                forms.open(FormDraft.of(o, day))
+                nav = next
+            }
+            Arrival.Today -> { listening.cancel(); nav = next; backToToday() }
+            Arrival.Talk -> { nav = next.heard(); micPressed() }
+            Arrival.ToDo -> { listening.cancel(); nav = next }
+        }
     }
 
-    fun pause() { listening.cancel(); leaveListening(); away = true }
+    fun pause() { listening.cancel(); leaveListening(); away = true; leftAt = engine.time() }
 
-    private fun leaveListening() { (mode as? Mode.Listening)?.let { mode = it.over } }
+    private fun leaveListening() { nav = nav.heard() }
 
     // ---------------------------------------------------------------- where the person is
 
     /** Today in the top bar: today at now, gliding back if already on today. */
     fun backToToday() { day = today; highlight = null; backToNow++ }
     /** The pager settled on a day. The one navigate rule: the day in view is this value (decision 10). */
+    /** Today's ending: tomorrow, turned to as a swipe would. */
+    fun nextDay() { day = day.plusDays(1) }
     fun showDay(d: LocalDate) { if (d != day) { day = d; scrolledAway = false } }
     fun scrolled(away: Boolean) { if (away != scrolledAway) scrolledAway = away }
     fun clearHighlight() { highlight = null }
     /** A reminder rang while the app is open: its block pulses and the dock says it, with Done when it can be finished. */
     fun rang(ring: Ring) {
         highlight = ring.item
-        local(ring.heading, Button.Done(ring.target).takeIf { ring.finishable })
+        local(ring.heading, Button.Done(ring.target).takeIf { ring.finishable }, subject = ring.title)
     }
     /** What opened it closes it (DESIGN.md, rule 2): the title for the month, the count for the to-do list. */
-    private fun toggle(m: Mode) { if (mode == m) close() else mode = m }
-    fun toggleMonth() = toggle(Mode.Month)
-    fun openSettings() { mode = Mode.Settings }
-    fun chooseDay(d: LocalDate) { day = d; mode = Mode.Day }
-    fun monthToday() { mode = Mode.Day; backToToday() }
+    private fun fromBar(m: Mode) { listening.cancel(); nav = nav.fromBar(m) }
+    fun toggleMonth() = fromBar(Mode.Month)
+    fun openSettings() = fromBar(Mode.Settings)
+    fun chooseDay(d: LocalDate) { day = d; nav = nav.close() }
+    fun monthToday() { nav = nav.close(); backToToday() }
 
-    /** The to-do button: the list grows from it. */
-    fun openToDo() { mode = Mode.ToDo }
-    fun toggleToDo() = toggle(Mode.ToDo)
+    /** The capture screen's to-do count: the list grows from the dock. */
+    fun openToDo() { nav = nav.open(Mode.ToDo) }
+    fun toggleToDo() = fromBar(Mode.ToDo)
 
     // ---------------------------------------------------------------- the form
 
     fun openNew(date: LocalDate, time: LocalTime?) = openForm(FormDraft.new(date, time))
     fun openItem(o: Occurrence) = openForm(FormDraft.of(o, day))
 
-    /** From a notification: the item's day with its form open; if it is gone, the day and a notice. */
-    fun openItem(id: Long, at: Moment?) {
-        val o = engine.occurrence(id, at) ?: return failed(Failure.GONE)
-        o.start?.date?.let { day = it }
-        openItem(o)
-    }
-
-    private fun openForm(d: FormDraft) { listening.cancel(); forms.open(d); mode = Mode.Editing }
+    /** Opened from what is showing (the day, the to-do list, an answer): closing it goes back there. */
+    private fun openForm(d: FormDraft) { listening.cancel(); forms.open(d); nav = nav.open(Mode.Editing) }
 
     /** Dragged down, Back, a tap on the timeline or Cancel: if anything changed, say so and offer it back. */
     fun dismissForm() {
-        mode = Mode.Day
+        nav = nav.close()
         if (forms.dismiss()) local(Words.DISCARDED, Button.Restore)
     }
 
-    /** The form's one primary button, by what the model says it does. */
-    fun primary() {
+    fun primary() { formModel()?.let { act(it.primary) } }
+    fun secondary() { formModel()?.secondary?.let(::act) }
+
+    /** A form button, by what the model says it does. */
+    private fun act(a: FormAction) {
         val f = forms.draft ?: return
-        val m = formModel() ?: return
-        when (m.primary) {
+        when (a) {
             FormAction.DONE -> f.target?.let { submit(Complete(it)) }
             FormAction.CLOSE -> closeForm()
+            FormAction.CANCEL -> dismissForm()
             FormAction.ADD, FormAction.SAVE -> {
                 val ok = forms.validated() ?: return
                 val target = ok.target
@@ -250,11 +308,10 @@ class Screen(val engine: Engine, private val platform: Platform, private val cap
 
     fun deleteForm() { forms.draft?.target?.let { submit(Delete(it)) } }
 
-    private fun closeForm() { forms.close(); mode = Mode.Day }
+    private fun closeForm() { forms.close(); if (mode == Mode.Editing) nav = nav.close() }
 
     /** The form closes when the engine took it or asks a question; a failure keeps it open, with the notice. */
-    private fun submit(command: Command) {
-        val r = engine.handle(Input.Run(Input.id(), command))
+    private fun submit(command: Command) = send(Input.Run(Input.id(), command)) { r ->
         if (r.notice?.button is Button.Undo || r.focus != null) closeForm()
         show(r)
     }
@@ -268,18 +325,20 @@ class Screen(val engine: Engine, private val platform: Platform, private val cap
 
     // ---------------------------------------------------------------- the reply, into its zones
 
-    private fun show(r: Reply) {
-        (r.focus as? Focus.Day)?.let { day = it.date }
-        mode = mode.after(r)
+    /** The reply to something this screen sent. [voice]: it was spoken, so a question listens for its answer. */
+    private fun show(r: Reply, voice: Boolean = false) {
+        val (next, turn) = nav.after(r, holdsQuestion = engine.asking() != null)
+        nav = next
+        turn?.let { day = it }
         // A change's Undo lasts as long as its message: when the fill has drained, the button goes. Saying or typing "undo"
         // still takes the last change back at any time.
         r.notice?.let { n ->
             // The capture screen shows no day, so it says the whole line; the app says what is not already in view.
-            local(if (capture) n.full else n.text, n.button, spoken = r.spoken != null && engine.settings()[Setting.SPOKEN])
+            local(if (capture) n.full else n.text, n.button, spoken = r.spoken != null, subject = n.subject)
             if (n.button is Button.Undo && !learned) { learned = true; platform.setFlag(LEARNED) }
         }
         highlight = r.highlight ?: highlight
-        if (r.focus is Focus.Asking && r.spoken != null) listenForAnswer()
+        if (r.focus is Focus.Asking && voice) listenForAnswer()
     }
 
     /**
@@ -288,10 +347,11 @@ class Screen(val engine: Engine, private val platform: Platform, private val cap
      */
     private fun listenForAnswer() {
         if (!platform.micAllowed || platform.screenReader || away) return
-        val asked = mode as? Mode.Asking ?: return
+        if (mode != Mode.Asking) return
+        val asked = nav
         platform.whenQuiet {
-            if (mode == asked && !away && !listening.active) {
-                mode = Mode.Listening(asked)
+            if (nav == asked && !away && !listening.active) {
+                nav = nav.listen()
                 listening.follow(platform.readTime(ANSWER_MS, hasButton = false))
             }
         }
@@ -300,12 +360,12 @@ class Screen(val engine: Engine, private val platform: Platform, private val cap
     /** The notice has had its time, and its button goes with it. */
     fun noticeGone(count: Int) { if (count == noticeCount) notice = null }
 
-    private fun local(text: String, button: Button? = null, spoken: Boolean = false) {
-        notice = Notice(text, button); noticeCount++; noticeSpoken = spoken
+    private fun local(text: String, button: Button? = null, spoken: Boolean = false, subject: String? = null) {
+        notice = Notice(text, button, subject = subject); noticeCount++; noticeSpoken = spoken
     }
 
-    /** Something the app itself could not do (a file, a gone item), said as the engine says a failure. */
-    private fun failed(f: Failure) = local(Words.failure(f, ""))
+    /** Something the app itself could not do (a file, a gone item): a fault, worded and said as every failure is. */
+    private fun failed(f: Failure) = handle(Input.Fault(Input.id(), f, source = Source.KEYBOARD))
 
     /** The last notice is also being said aloud: its time starts once the words have been spoken. */
     private var noticeSpoken = false

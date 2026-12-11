@@ -2,7 +2,6 @@ package sched.app
 
 import android.Manifest
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -10,7 +9,7 @@ import sched.engine.Requirement
 
 /** Each requirement's one fix: ask for the permission, or open the page of the phone's settings where it is turned on. */
 class Fixes(private val activity: Activity) {
-    private val prefs = activity.getSharedPreferences("fixes", Context.MODE_PRIVATE)
+    private val prefs = Memory.of(activity)
 
     fun apply(r: Requirement) = when (r) {
         Requirement.MICROPHONE -> ask(Manifest.permission.RECORD_AUDIO)

@@ -15,6 +15,8 @@ import androidx.compose.runtime.SideEffect
 import sched.app.kit.SchedTheme
 import sched.app.ui.Screen
 import sched.engine.Event
+import sched.engine.Input
+import sched.engine.Output
 
 /**
  * A window onto the one [Screen]: the app and the capture screen are both one. The engine lives in [App]; this connects it to
@@ -29,7 +31,8 @@ abstract class ScreenActivity(private val capture: Boolean) : ComponentActivity(
     /** The one clock while it is open: it wakes as each minute turns, not on a loop, so the now-line is never late. */
     private val tick = object : Runnable {
         override fun run() {
-            App.of(this@ScreenActivity).engine.tick()
+            // The minute is an input like any other; the same minute twice is handled once.
+            App.of(this@ScreenActivity).writer.send(Input.Tick("tick@${System.currentTimeMillis() / MINUTE_MS}"))
             ticker.postDelayed(this, MINUTE_MS - System.currentTimeMillis() % MINUTE_MS + TURN_SLACK_MS)
         }
     }
@@ -43,7 +46,8 @@ abstract class ScreenActivity(private val capture: Boolean) : ComponentActivity(
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        screen = Screen(App.of(this).engine, AndroidPlatform(this), capture)
+        val app = App.of(this)
+        screen = Screen(app.engine, AndroidPlatform(this), capture) { input, then -> app.writer.send(input, then) }
         setContent {
             val dark = screen.dark(isSystemInDarkTheme())
             // The bar icons follow the app's theme, not the phone's: a dark app on a light phone keeps light icons.
@@ -66,7 +70,8 @@ abstract class ScreenActivity(private val capture: Boolean) : ComponentActivity(
         val engine = App.of(this).engine
         links = listOf(
             engine.observe { runOnUiThread { screen.changed() } },
-            engine.events { e -> if (e is Event.Rang) runOnUiThread { screen.rang(e.ring) } },
+            // A ring while open: the dock says it too (the runner posts the notification).
+            engine.events { e -> if (e is Event.Did) e.outputs.filterIsInstance<Output.Ring>().forEach { runOnUiThread { screen.rang(it.ring) } } },
         )
         screen.resumed()
         ticker.post(tick)

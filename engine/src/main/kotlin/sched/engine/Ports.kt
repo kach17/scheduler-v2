@@ -9,4 +9,6 @@ fun interface Clock { fun now(): LocalDateTime }
 interface Store {
     fun load(): Snapshot
     fun commit(c: Commit)
+    /** Saved rows the last load could not read (damaged, or from a newer version): left out, and said in Settings. */
+    val unreadable: Int get() = 0
 }

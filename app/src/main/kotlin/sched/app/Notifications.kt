@@ -7,10 +7,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Bundle
+import sched.engine.Arrival
 import sched.engine.Button
 import sched.engine.Moment
 import sched.engine.Notice
-import sched.engine.Plan
 import sched.engine.Ring
 import sched.engine.Target
 import sched.engine.Words
@@ -45,7 +45,7 @@ object Notifications {
             .setCategory(Notification.CATEGORY_REMINDER)
             // What it rang for, so the plan can say when it no longer holds (withdraw).
             .addExtras(Bundle().apply { putLong(ITEM, r.item); r.at?.let { putInt(AT, it.minutes) } })
-            .setContentIntent(Open.app(context, Destination.Item(r.item, r.at), id))
+            .setContentIntent(Open.app(context, Arrival.Item(r.item, r.at), id))
             .setAutoCancel(true)
         // An appointment just passes: its heads-up and its start ring have nothing to finish or put off.
         if (r.finishable) {
@@ -55,25 +55,23 @@ object Notifications {
         post(context, id, n.build())
     }
 
-    /**
-     * Takes back the rings that no longer hold (finished, deleted or moved since), reconciled against the plan as alarms are.
-     * Only rings: a notice that replaced one keeps its own time.
-     */
-    fun withdraw(context: Context, plan: Plan) {
-        val nm = context.getSystemService(NotificationManager::class.java)
-        val showing = nm.activeNotifications.filter { it.notification.channelId == RINGS }.mapNotNull { sbn ->
+    /** The rings showing now, by what each rang for: what the phone holds, for the engine to compare with the plan. */
+    fun showing(context: Context): List<Target.Id> =
+        context.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.notification.channelId == RINGS }.mapNotNull { sbn ->
             val e = sbn.notification.extras
             if (!e.containsKey(ITEM)) null else Target.Id(e.getLong(ITEM), if (e.containsKey(AT)) Moment(e.getInt(AT)) else null)
         }
-        plan.withdraw(showing).forEach { nm.cancel(idOf(it.id, it.at?.minutes)) }
-    }
+
+    /** Takes back a ring that no longer holds. A notice that replaced it keeps its own time. */
+    fun withdraw(context: Context, target: Target.Id) =
+        context.getSystemService(NotificationManager::class.java).cancel(idOf(target.id, target.at?.minutes))
 
     /** The result of a notification action, in place of the ring, gone after the notice's own time. */
     fun notice(context: Context, id: Int, notice: Notice) {
         val b = Notification.Builder(context, NOTICES)
             .setSmallIcon(R.drawable.ic_bell)
             .setContentTitle(notice.text)
-            .setContentIntent(Open.app(context, Destination.Home))
+            .setContentIntent(Open.app(context, null))
             .setAutoCancel(true)
             .setTimeoutAfter(notice.seconds * 1000L)
         when (val button = notice.button) {
@@ -92,7 +90,7 @@ object Notifications {
             .setContentTitle(Words.MISSED_TITLE)
             .setContentText(lines.joinToString(", "))
             .setStyle(style)
-            .setContentIntent(Open.app(context, Destination.Home))
+            .setContentIntent(Open.app(context, Arrival.ToDo))
             .setAutoCancel(true)
             .build()
         post(context, MISSED_ID, n)
