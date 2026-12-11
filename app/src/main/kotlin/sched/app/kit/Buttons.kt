@@ -148,8 +148,9 @@ fun Answers(options: List<String>, onPick: (Int) -> Unit) = BoxWithConstraints(M
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val slot = (maxWidth - ButtonGroupDefaults.ConnectedSpaceBetween * (acts.size - 1)) / acts.size.coerceAtLeast(1)
-    val fits = remember(options, style, slot, density) {
-        with(density) { acts.all { measurer.measure(it.label, style).size.width.toDp() + Space.Xl * 2 <= slot } }
+    val padding = Space.Xl * 2
+    val fits = remember(options, style, slot, density, padding) {
+        with(density) { acts.all { measurer.measure(it.label, style).size.width.toDp() + padding <= slot } }
     }
     if (fits) ButtonRow(acts, connected = true)
     else Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {

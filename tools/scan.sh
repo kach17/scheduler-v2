@@ -108,6 +108,9 @@ if grep -rn "Nav(listOf\|Nav(stack" app/src/main/kotlin; then
 fi
 echo "ok    moving around goes through Nav"
 
+# Theme tokens are @Composable getters: read inside a remember, an effect, a gesture or a draw, only the CI build would say so.
+python3 tools/composables.py || exit 1
+
 # Words live in Words: the few Android must read from resources (shortcut labels) say the same.
 python3 - <<'PY' || exit 1
 import re, sys
