@@ -53,8 +53,9 @@ data class Zones(
                 // The form is about one block: the day draws the others stepped back and that one in front, so the form and its block
                 // read as one thing. So the day as a whole does not step back.
                 Mode.Editing -> grown(dock = Dock.FORM).copy(stepBack = false)
-                Mode.Month -> grown(top = Top.MONTH)
-                Mode.ToDo -> grown(top = Top.TODO)
+                // The dock stays at rest under what the top bar grew into, so a reply (a to-do step's Undo) shows at once.
+                Mode.Month -> grown(top = Top.MONTH).copy(message = true)
+                Mode.ToDo -> grown(top = Top.TODO).copy(message = true)
                 Mode.Settings -> Zones(Top.REST, Dock.NONE, message = true, today = false, stepBack = false, tapCloses = false, layer = Layer.SETTINGS)
                 Mode.FirstRun -> Zones(Top.REST, Dock.NONE, message = false, today = false, stepBack = false, tapCloses = false, layer = Layer.FIRST_RUN)
             }

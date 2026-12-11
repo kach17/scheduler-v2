@@ -116,6 +116,7 @@ object Words {
     const val NEW_ITEM = "New"
     const val FINISH = "Finish"
     const val LET_GO_TO_CANCEL = "Let go to cancel"
+    const val SLIDE_OFF_TO_CANCEL = "Slide off to cancel"
     const val DELETE = "Delete"
     const val DISCARDED = "Discarded"
     const val ANY_TIME = "Any time"

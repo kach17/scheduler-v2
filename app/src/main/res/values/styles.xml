@@ -4,11 +4,11 @@
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/ink_background</item>
     </style>
-    <!-- The capture screen: the home screen shows through, a little dimmed, so the dock reads over any wallpaper. -->
+    <!-- The capture screen: the home screen shows through. No dim from the phone: the screen draws its own light, which moves with it. -->
     <style name="CaptureTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
         <!-- The dock grows and folds itself (BLUEPRINT: containers); the phone's own window animation would move it twice. -->
         <item name="android:windowAnimationStyle">@null</item>
     </style>

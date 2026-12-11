@@ -3,6 +3,8 @@ package sched.app
 import org.junit.Test
 import sched.engine.Dock
 import sched.engine.Mode
+import sched.engine.Picked
+import sched.engine.Setting
 import sched.engine.Ring
 
 /**
@@ -47,15 +49,32 @@ fun journeys(): List<String> {
         expect("question: the next sentence is new", screen.notice?.text?.startsWith("Added") == true)
     }
 
-    // A reminder rings right after a change: the change keeps its Undo, the ring waits its turn.
+    // A reminder rings right after a change: it shows at once; the newest is the one on show.
     Stage().apply {
         usualDay()
         screen.send("swim tomorrow at 7am")
-        val added = screen.notice
         screen.rang(Ring(1, null, "Call mom", "Call mom, now", "09:00", "", true))
-        expect("interruptions: the change's message stays on show", screen.notice == added)
-        screen.messageGone(screen.messages.current!!.id)
-        expect("interruptions: then the ring", screen.notice?.text == "Call mom, now")
+        expect("interruptions: the ring shows at once", screen.notice?.text == "Call mom, now")
+        screen.send("read a book tomorrow at 8pm")
+        expect("interruptions: the newest replaces it", screen.notice?.text?.startsWith("Added") == true)
+    }
+
+    // A setting changed on its row says nothing: the row shows it.
+    Stage().apply {
+        usualDay()
+        screen.openSettings()
+        val theme = screen.settingsModel().groups.flatMap { it.rows }.first { it.key == Setting.THEME.key }
+        screen.apply(theme.pick(Picked.Choice(2)))
+        expect("settings: a change on its row has no message", screen.notice == null)
+    }
+
+    // The form says only its own replies: a message from before it opened waits for the dock.
+    Stage().apply {
+        usualDay()
+        screen.send("swim tomorrow at 7am")
+        screen.toggleToDo()
+        screen.openItem(screen.toDo().anytime.first().occurrence)
+        expect("form: another's message is not said in the form", !screen.formSays)
     }
 
     // The widget's mic: after a result the dock says it alone.
@@ -68,7 +87,7 @@ fun journeys(): List<String> {
     // Opening at night: the last of today, and tomorrow at its foot.
     Stage().apply {
         usualDay(); add("swim tomorrow at 7am"); at(23, 30)
-        expect("night: tomorrow at the foot", screen.dayModel(screen.today).ending != null)
+        expect("night: tomorrow at the foot", screen.dayModel(screen.today).ending.label == "Tomorrow")
     }
 
     // Android closes the app: where you were and the form come back.

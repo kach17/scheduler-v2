@@ -92,7 +92,7 @@ private fun Body(screen: Screen, layer: Layer?) {
         floats = true,
         // What the top bar grows into lies over the day, under the bar; the day stays where it is.
         overlay = {
-            TopPanel(z.top != Top.REST, if (grown == Top.TODO) Words.TODO else Words.OPEN_MONTH) {
+            TopPanel(z.top != Top.REST, if (grown == Top.TODO) Words.TODO else Words.OPEN_MONTH, screen::close) {
                 // The month and the to-do list replace each other in place, the one way things swap.
                 Swap(grown) { g ->
                     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
@@ -126,7 +126,7 @@ fun Capture(screen: Screen, onDone: () -> Unit) = Closes(screen) {
     LaunchedEffect(Unit) { shown = true }
     LaunchedEffect(started && !busy) { if (started && !busy) leaving = true }
     // There is no top bar here, so the to-do list grows from the dock: it appears where it was asked for.
-    CaptureFrame(open = shown && !leaving, onOutside = { leaving = true }, onClosed = onDone) {
+    CaptureFrame(open = shown && !leaving, level = { l.level }, listening = l.active, onOutside = { leaving = true }, onClosed = onDone) {
         Swap(screen.mode == Mode.ToDo, grow = true) { list ->
             if (list) Sheet(Words.TODO, onClose = screen::close) { ToDoList(screen, screen.toDo()) }
             else DockArea(screen, standalone = true)
@@ -194,7 +194,7 @@ private fun Mic(screen: Screen, extended: Boolean = false) {
     val state = when { l.busy || screen.waiting > 0 -> MicState.Busy; l.active -> MicState.Listening; else -> MicState.Idle }
     MicButton(
         if (extended) Hint.HOLD_TO_TALK.words else Words.TALK, Words.LET_GO_TO_CANCEL, state, { l.level }, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled,
-        large = true, window = l.window, onWindowEnd = l::windowEnded, extended = extended,
+        large = true, window = l.window, onWindowEnd = l::windowEnded, extended = extended, onFinger = l::finger,
     )
 }
 
@@ -215,7 +215,7 @@ private fun Typing(screen: Screen, q: Focus.Asking?) {
     fun send() { val t = text; text = ""; screen.send(t) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (q != null) Txt(q.question, Role.Heading, Modifier.padding(horizontal = Space.L, vertical = Space.S), heading = true)
-        TypingBar(text, { text = it }, Words.TYPE_HINT, Words.SEND, ::send, focus)
+        TypingBar(text, { text = it }, Words.TYPE_HINT, Words.SEND, ::send, focus, screen::keyboardHidden)
     }
 }
 
@@ -226,7 +226,10 @@ private fun ReadingSheet(screen: Screen, r: Focus.Reading) =
         if (r.entries.isEmpty()) Empty(Words.NOTHING_PLANNED)
         // A list about one day says the day once, in its title; its rows say only the time.
         else Group(null, r.entries) { o, shape ->
-            ValueRow(o.item.title, screen.timeOf(o, withDay = r.day == null || o.start?.date != r.day), shape, { screen.openItem(o) })
+            ValueRow(
+                o.item.title, screen.timeOf(o, withDay = r.day == null || o.start?.date != r.day), shape, { screen.openItem(o) },
+                onFinish = finishing(screen, o), finishLabel = Words.FINISH,
+            )
         }
     }
 

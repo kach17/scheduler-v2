@@ -209,12 +209,17 @@ class Screen(
     fun apply(e: Effect) {
         when (e) {
             is Effect.Draft -> forms.set(e.draft)
-            is Effect.Run -> run(e.command)
+            // A setting changed on its row shows its new value right there, and the row changes it back: no message, unless it failed.
+            is Effect.Run -> if (mode == Mode.Settings) send(Input.Run(Input.id(), e.command)) { r -> show(r.copy(notice = r.notice?.takeIf { it.failed })) }
+                else run(e.command)
             is Effect.Fix -> fix(e.requirement)
             Effect.ToggleMore -> forms.toggleMore()
             Effect.Export, Effect.Import -> {}
         }
     }
+
+    /** The keyboard was hidden (its own key, or Back) while typing: the field closes with it. After a send it is already gone. */
+    fun keyboardHidden() { if (mode == Mode.Typing) close() }
 
     fun startTyping() {
         listening.cancel()
@@ -290,7 +295,7 @@ class Screen(
     /** A reminder rang while the app is open: its block pulses and the dock says it, with Done when it can be finished. */
     fun rang(ring: Ring) {
         highlight = ring.item
-        local(ring.heading, Button.Done(ring.target).takeIf { ring.finishable }, subject = ring.title)
+        local(ring.heading, Button.Done(ring.target).takeIf { ring.finishable }, subject = ring.title, ring = true)
     }
     /** What opened it closes it (BLUEPRINT.md, The parts): the title for the month, the count for the to-do list. */
     private fun fromBar(m: Mode) { listening.cancel(); nav = nav.fromBar(m) }
@@ -389,8 +394,11 @@ class Screen(
     /** The message on show has had its time, and its button goes with it; the next in line comes. */
     fun messageGone(id: Int) { messages = messages.gone(id) }
 
-    private fun say(n: Notice, spoken: Boolean = false) { messages = messages.add(n, spoken) }
-    private fun local(text: String, button: Button? = null, subject: String? = null) = say(Notice(text, button, subject = subject))
+    private fun say(n: Notice, spoken: Boolean = false, ring: Boolean = false) { messages = messages.add(n, spoken, nav.top, ring) }
+    private fun local(text: String, button: Button? = null, subject: String? = null, ring: Boolean = false) = say(Notice(text, button, subject = subject), ring = ring)
+
+    /** The form says only its own replies (a save that could not go through) and a ring; anything else waits for the dock. */
+    val formSays: Boolean get() = messages.current?.let { it.where == Mode.Editing || it.ring } == true
 
     /** Something the app itself could not do (a file, a gone item): a fault, worded and said as every failure is. */
     private fun failed(f: Failure) = handle(Input.Fault(Input.id(), f, source = Source.KEYBOARD))

@@ -77,10 +77,9 @@ private fun Day(screen: Screen, date: LocalDate) {
     // The first time a block that can be finished is on screen, the dock says how to finish it.
     val canFinish = today && model.blocks.any { it.finishable }
     LaunchedEffect(canFinish) { if (canFinish) screen.finishable() }
-    // Late today: tomorrow and its first thing, one row at the foot.
-    val ending: (@Composable () -> Unit)? = model.ending?.let { e ->
-        @Composable { Group(null, listOf(e)) { _, shape -> ValueRow(e.label, null, shape, screen::nextDay, e.detail, chevron = Chevron.Forward) } }
-    }
+    // Every day ends: the next day and its first thing, one row at the foot.
+    val e = model.ending
+    val ending: @Composable () -> Unit = { Group(null, listOf(e)) { _, shape -> ValueRow(e.label, null, shape, screen::nextDay, e.detail, chevron = Chevron.Forward) } }
     val placed = model.blocks.map { Placed(it, it.start, it.minutes, it.lane, it.lanes) } +
         listOfNotNull(ghost?.let { g -> Placed(g, g.time!!.minuteOfDay, g.length, 0, 1) })
     TimelineSurface(

@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +27,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -68,7 +74,9 @@ fun Frame(
     body: @Composable BoxScope.() -> Unit,
 ) {
     val fade by animateFloatAsState(if (stepBack) FADED else 1f, Motion.effects(), label = "stepBack")
-    Column(modifier.fillMaxSize().background(Ink.ground).safeDrawingPadding()) {
+    // With a floating dock only the dock rides the keyboard, frame by frame; the day keeps its place instead of squashing.
+    val insets = if (floats) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime)) else Modifier.safeDrawingPadding()
+    Column(modifier.fillMaxSize().background(Ink.ground).then(insets)) {
         // The top bar draws its shadow over the timeline's edge when it grows, so it comes first in z, not only in order.
         Box(Modifier.zIndex(1f)) { top() }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -79,7 +87,7 @@ fun Frame(
                     .semantics { if (bodyTapLabel != null) contentDescription = bodyTapLabel },
             )
             overlay()
-            if (floats) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, content = bottom)
+            if (floats) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding(), horizontalAlignment = Alignment.CenterHorizontally, content = bottom)
         }
         if (!floats) Column(Modifier.fillMaxWidth().zIndex(1f), horizontalAlignment = Alignment.CenterHorizontally, content = bottom)
     }
@@ -133,20 +141,25 @@ fun TopBar(
 
 /**
  * What the top bar grows into (the month, the to-do list), lying over the day under the bar: the overlay tone continued from
- * the bar, square against it, round below, with its shadow. It grows out of what was pressed and folds back into it. A long
- * one scrolls inside its room.
+ * the bar, square against it, round below, with its shadow. It grows out of what was pressed and folds back into it; its handle
+ * drags it back up. A long one scrolls inside its room.
  */
 @Composable
-fun BoxScope.TopPanel(open: Boolean, label: String, content: @Composable ColumnScope.() -> Unit) =
+fun BoxScope.TopPanel(open: Boolean, label: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
     Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
         Appear(open, fromTop = true, grow = true) {
-            Surface(Modifier.fillMaxWidth().container(Edge.TOP, label), shape = Corners.panel, color = Ink.overlay, shadowElevation = Measure.Lift) {
-                Column(
-                    // Gesture: SCROLL
-                    Modifier.fillMaxWidth().heightIn(max = Measure.PanelMax).verticalScroll(rememberScrollState())
-                        .padding(start = Space.L, end = Space.L, top = Space.S, bottom = Space.L),
-                    verticalArrangement = Arrangement.spacedBy(Space.S), content = content,
-                )
+            // Its handle at the foot drags it back up, as a sheet's drags it down.
+            val drag = rememberDragClose(Edge.TOP, onClose)
+            Surface(Modifier.fillMaxWidth().container(Edge.TOP, label).then(drag.follows), shape = Corners.panel, color = Ink.overlay, shadowElevation = Measure.Lift) {
+                Column {
+                    Column(
+                        // Gesture: SCROLL
+                        Modifier.fillMaxWidth().heightIn(max = Measure.PanelMax).verticalScroll(rememberScrollState())
+                            .padding(start = Space.L, end = Space.L, top = Space.S),
+                        verticalArrangement = Arrangement.spacedBy(Space.S), content = content,
+                    )
+                    Box(Modifier.fillMaxWidth().then(drag.handle), contentAlignment = Alignment.Center) { BottomSheetDefaults.DragHandle() }
+                }
             }
         }
     }

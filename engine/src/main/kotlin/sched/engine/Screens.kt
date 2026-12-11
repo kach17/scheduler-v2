@@ -34,8 +34,11 @@ data class BlockModel(
 /** Minutes of a day, from (inclusive) to (exclusive), such as the hours asleep. */
 data class Band(val from: Int, val to: Int)
 
-/** The end of today, late in the day: tomorrow and its first thing, one tap to turn to it. */
+/** The end of a day, after midnight: the next day and its first thing, one tap to turn to it. */
 data class Ending(val label: String, val detail: String)
+
+/** It can be finished (by holding it, wherever it shows): a task or a reminder still open. Never an appointment. */
+val Occurrence.finishable: Boolean get() = open && item.kind.finishable
 
 /**
  * One day, all of its hours to midnight. Today shows only what is still ahead: done things disappear, past ones leave (anything
@@ -56,14 +59,12 @@ data class DayModel(
     val blocks: List<BlockModel>,
     /** Minutes since midnight of now, on today only. An empty day has no extra line: the status line says it. */
     val now: Int?,
-    /** Today, late: tomorrow at its foot, so the screen is never only the night. */
-    val ending: Ending? = null,
+    /** Every day ends: the next day at its foot, so the day has an end and the next is one tap away. */
+    val ending: Ending,
 ) {
     companion object {
         /** The status line names the next thing when it is this close; further off it says how long you are free. */
         const val SOON_MINUTES = 60
-        /** Today ends with tomorrow once bedtime has come, or this close to midnight, whichever is first. */
-        const val ENDING_HOURS = 3
 
         /** How a day other than today starts: its first open thing, or that nothing is planned. */
         private fun first(s: Snapshot, c: Context, date: LocalDate) =
@@ -102,7 +103,7 @@ data class DayModel(
                     o, o.item.title, Words.span(o, c), o.item.kind.glyph, state,
                     span.start.minutes - Moment.startOf(date).minutes, minOf(span.minutes, Moment.DAY), lane.index, lane.of,
                     if (state == BlockState.RUNNING) (now - span.start).toFloat() / span.minutes else null,
-                    o.open && o.item.kind.finishable,
+                    o.finishable,
                 )
             }
 
@@ -121,9 +122,7 @@ data class DayModel(
             val wake = st.dayStart.minuteOfDay
             val opensAt = if (today) from * 60 else minOf(wake, blocks.minOfOrNull { it.start } ?: wake)
             val sleep = sleepOf(st.sleep).map { Band(maxOf(it.from, from * 60), it.to) }.filter { it.to > it.from }
-            val bedtime = st.sleep.from.minuteOfDay
-            val late = nowMinute != null && (Moment.DAY - nowMinute <= ENDING_HOURS * 60 || (bedtime > wake && nowMinute >= bedtime))
-            val ending = if (late) Ending(Words.TOMORROW, first(s, c, date.plusDays(1))) else null
+            val ending = Ending(Words.day(date.plusDays(1), c), first(s, c, date.plusDays(1)))
             return DayModel(date, today, Words.dayTitle(date, c), status, from, opensAt, sleep, blocks, nowMinute, ending)
         }
     }

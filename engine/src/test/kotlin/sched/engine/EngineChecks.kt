@@ -263,15 +263,15 @@ fun main() {
         eq(row(nav(Mode.Asking, Mode.Typing)), "REST TYPING back tapCloses q", "the keyboard over a question says it above the field")
         eq(row(nav(Mode.Editing)), "REST FORM tapCloses", "the day draws the edited block in front itself")
         eq(row(nav(Mode.ToDo, Mode.Editing)), "REST FORM tapCloses", "only what is on top is drawn")
-        eq(row(nav(Mode.Month)), "MONTH REST back tapCloses", "the month grows from the title")
-        eq(row(nav(Mode.ToDo)), "TODO REST back tapCloses", "the to-do list grows from its button")
+        eq(row(nav(Mode.Month)), "MONTH REST message back tapCloses", "the month grows from the title; the dock under it still says a reply")
+        eq(row(nav(Mode.ToDo)), "TODO REST message back tapCloses", "the to-do list grows from its button; a step's Undo shows at once")
         eq(row(nav(Mode.Settings)), "REST NONE message SETTINGS")
         eq(row(Nav.FIRST_RUN), "REST NONE FIRST_RUN")
         eq(Zones.of(Nav.DAY, false, capture = true, finished = true).dock, Dock.MESSAGE, "capture, after a result: the message alone, nothing to press")
         eq(Zones.of(Nav.DAY, false, capture = true, finished = false).dock, Dock.REST, "capture, after a failure: the mic, to try again")
         val all = listOf(nav(), nav(Mode.Listening), nav(Mode.Asking), nav(Mode.Reading(list)), nav(Mode.Typing), nav(Mode.Editing), nav(Mode.Month), nav(Mode.ToDo))
         eq(all.count { Zones.of(it, true).let { z -> z.top != Top.REST && z.dock != Dock.REST } }, 0, "never both grown")
-        eq(all.all { Zones.of(it, true).let { z -> !z.message || (z.top == Top.REST && z.dock == Dock.REST) } }, true, "a message only at rest")
+        eq(all.all { Zones.of(it, true).let { z -> !z.message || z.dock == Dock.REST } }, true, "a message only where the dock is at rest")
         // The mic only where speaking is next, and pressing it keeps what it was pressed in: the press is never lost under the finger.
         for (n in all + listOf(nav(Mode.Asking, Mode.Typing))) {
             val d = Zones.of(n, true, q).dock
@@ -320,23 +320,24 @@ fun main() {
         eq(nav(Mode.Settings).resume(), nav(Mode.Settings), "settings is kept")
     }
 
-    check("interruptions: one message at a time, in the order they came, reminders too; what no longer holds is dropped") {
+    check("interruptions: one message at a time, the newest replacing it, rings too; what no longer holds is dropped") {
         val s = Session()
         val added = s.say("call mom at 9am").notice!!
         val ringing = Notice("Call mom, now", Button.Done(Target.Id(1, null)))
-        var m = Messages().add(added).add(ringing)
-        eq(m.current?.notice, added, "a ring right after a change waits: the change keeps its Undo")
-        m = m.gone(m.current!!.id)
-        eq(m.current?.notice, ringing, "then the ring has its full time")
-        eq(m.add(ringing).queue.size, 1, "the same again as the one on show starts again, not twice")
-        eq(Messages().add(added).add(ringing).add(ringing).queue.size, 2, "the same again while waiting is not queued twice")
+        var m = Messages().add(added).add(ringing, ring = true)
+        eq(m.current?.notice, ringing, "a ring right after a change shows at once")
+        eq(m.current?.ring, true)
+        m = m.add(added)
+        eq(m.current?.notice, added, "the newest replaces whatever is on show: never late, Undo means the latest change")
+        eq(Messages().add(added).add(added).current?.id, 2, "the same again starts its time again")
         eq(Messages().add(added).hint(Notice("Hold a block to finish it")), null, "a hint never covers a message")
-        eq(Messages().hint(Notice("Hold a block to finish it"))?.queue?.size, 1, "with nothing waiting, it comes")
+        eq(Messages().hint(Notice("Hold a block to finish it"))?.current?.notice?.text, "Hold a block to finish it", "with nothing on show, it comes")
         eq(Messages().add(added).gone(-1).current?.notice, added, "only the one on show can be gone")
+        eq(Messages().add(added, where = Mode.Editing).current?.where, Mode.Editing, "it knows what was open when it came")
         eq(s.engine.holds(ringing), true)
         s.say("done with call mom")
         eq(s.engine.holds(ringing), false, "finished since it rang: it no longer holds")
-        eq(Messages().add(added).add(ringing).settle(s.engine::holds).queue.map { it.notice }, listOf(added), "and leaves the line")
+        eq(Messages().add(ringing, ring = true).settle(s.engine::holds).current, null, "and goes")
     }
 
     check("surviving: where you were and a form being filled in come back after Android closes the app; what may be stale does not") {
@@ -418,8 +419,9 @@ fun main() {
 
     check("messages stay long enough to read and no longer: longer with a button, and longer for a long line") {
         eq(Notice("Done, Gym").seconds, 4)
-        eq(Notice("Done, Gym", Button.Undo(1)).seconds, 7)
-        eq(Notice("Added, Dentist", Button.Undo(1), "Added, Dentist appointment, Thu 17 Dec 15:00, overlaps Lunch with Sam, rings at 14:45").seconds, 9, "14 words: two seconds more")
+        eq(Notice("Done, Gym", Button.Undo(1)).seconds, 5, "Undo: five seconds once said")
+        eq(Notice("Added, Dentist", Button.Undo(1), "Added, Dentist appointment, Thu 17 Dec 15:00, overlaps Lunch with Sam, rings at 14:45").seconds, 5, "Undo does not wait longer for a long line")
+        eq(Notice("Dentist appointment, Thu 17 Dec 15:00, overlaps Lunch with Sam, rings at 14:45, then again").seconds, 6, "a long line with nothing to press: a second more per three words past eight")
     }
 
     check("full day: said once, as the last free time is taken") {
@@ -766,7 +768,7 @@ fun main() {
         eq(s.engine.dayModel(today.plusDays(1)).status, "Nothing planned")
     }
 
-    check("screens: every hour is drawn; sleep is a quiet band, never hidden; late, today ends with tomorrow") {
+    check("screens: every hour is drawn; sleep is a quiet band, never hidden; every day ends with the next") {
         val s = Session()
         val today = START.toLocalDate()
         fun day(d: LocalDate = today) = s.engine.dayModel(d)
@@ -778,21 +780,18 @@ fun main() {
         eq(day(tomorrow).opensAt, 5 * 60 + 30, "something planned before waking: it opens there")
         eq(day(tomorrow).blocks.map { it.title }, listOf("Flight"), "what is planned in sleep hours is drawn where it is")
         eq(day().fromHour, 8, "today starts at the hour now is in"); eq(day().opensAt, 8 * 60)
-        eq(day().ending, null, "the morning has no ending")
+        eq(day().ending, Ending("Tomorrow", "First: Flight at 05:30"), "every day ends: the next day at its foot, morning too")
         s.now = START.withHour(22).withMinute(10)
-        eq(day().ending, Ending("Tomorrow", "First: Flight at 05:30"), "three hours to midnight: tomorrow at its foot")
         eq(day().sleep, listOf(Band(23 * 60, Moment.DAY)), "today's band starts no earlier than now")
         s.now = START.withHour(23).withMinute(30)
-        eq(day().fromHour, 23); eq(day().ending?.detail, "First: Flight at 05:30", "after bedtime: never only the night")
+        eq(day().fromHour, 23); eq(day().ending.detail, "First: Flight at 05:30", "after bedtime: never only the night")
         s.now = START.plusDays(1).withHour(0).withMinute(30)
-        eq(day(tomorrow).ending, null, "after midnight it is the new day, its night and morning ahead")
+        eq(day(tomorrow).ending.label, "Tomorrow", "after midnight it is the new day, and the next is tomorrow")
         eq(day(tomorrow).sleep, listOf(Band(0, 7 * 60), Band(23 * 60, Moment.DAY)))
         eq(DayModel.sleepOf(Stretch(LocalTime.of(1, 0), LocalTime.of(9, 0))), listOf(Band(60, 9 * 60)), "bedtime after midnight: one band")
         s.send(Input.Run("late", Configure(Setting.SLEEP, Stretch(LocalTime.of(1, 0), LocalTime.of(9, 0)))))
         s.now = START.plusDays(1).withHour(19)
-        eq(day(tomorrow).ending, null, "a late sleeper's evening is still awake")
-        s.now = START.plusDays(1).withHour(21).withMinute(30)
-        eq(day(tomorrow).ending?.label, "Tomorrow", "close to midnight, tomorrow is at the foot whatever the bedtime")
+        eq(day(tomorrow.plusDays(1)).ending.label, day(tomorrow.plusDays(1)).date.plusDays(1).dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH), "a later day ends with the next, named as it is everywhere")
     }
 
     check("screens: each thing said once: the date on today, how another day starts, a seen result without its time, a day's list without its day") {

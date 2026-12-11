@@ -53,7 +53,7 @@ fun TimelineSurface(
     fromHour: Int, hourLabel: (Int) -> String, now: Int?, opensAt: Int, sleep: List<IntRange>,
     focus: Int?, home: Int, onAway: (Boolean) -> Unit,
     emptyAction: String, onEmpty: (Int) -> Unit,
-    items: List<Placed>, ending: (@Composable () -> Unit)? = null, block: @Composable (Placed) -> Unit,
+    items: List<Placed>, ending: @Composable () -> Unit, block: @Composable (Placed) -> Unit,
 ) {
     // Every day runs to midnight.
     val toHour = 24
@@ -81,7 +81,7 @@ fun TimelineSurface(
     // Gesture: SCROLL
     Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
         BoxWithConstraints(
-            Modifier.fillMaxWidth().height(top + hour * (toHour - fromHour) + if (ending == null) Space.Xl else Space.M)
+            Modifier.fillMaxWidth().height(top + hour * (toHour - fromHour) + Space.Xl)
                 // Gesture: TAP_EMPTY
                 .pointerInput(fromHour) {
                     detectTapGestures { p -> onEmpty(((base + (p.y - topPx).coerceAtLeast(0f) / hourPx * 60).toInt() / 15 * 15).coerceIn(0, 24 * 60 - 15)) }
@@ -99,6 +99,8 @@ fun TimelineSurface(
             for (h in fromHour until toHour) {
                 Txt(labels[h - fromHour], Role.Small, Modifier.offset(y = y(h * 60)).width(gutter).padding(start = Space.L, end = Space.S), lines = 1)
             }
+            // Midnight closes the day: its label, the same as the hour it is.
+            Txt(hourLabel(0), Role.Small, Modifier.offset(y = y(toHour * 60)).width(gutter).padding(start = Space.L, end = Space.S), lines = 1)
             // The now-line runs behind the blocks: it never strikes through a title, and a block happening now shows the time
             // by its own fill. Its dot sits in front, at the edge of the hour column, so now is always findable.
             if (now != null) Box(Modifier.offset(x = gutter, y = y(now) - Measure.NowLine / 2).width(area - Space.Xs).height(Measure.NowLine).background(Ink.accent))
@@ -111,8 +113,8 @@ fun TimelineSurface(
                 Box(Modifier.offset(x = gutter - dot / 2, y = y(now) - dot / 2).size(dot).background(Ink.accent, CircleShape))
             }
         }
-        // Late today, tomorrow at the foot: a day has its end, and the next is one tap away.
-        if (ending != null) Box(Modifier.padding(start = Space.L, end = Space.L, bottom = Space.Xl)) { ending() }
+        // The next day at the foot: a day has its end, and the next is one tap away.
+        Box(Modifier.padding(start = Space.L, end = Space.L, bottom = Space.Xl)) { ending() }
         // The dock floats over the foot of the day: the last hour can still be scrolled clear of it.
         Spacer(Modifier.height(Measure.MicLarge + Space.Xl * 2))
     }

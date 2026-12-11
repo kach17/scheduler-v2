@@ -52,6 +52,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
 
 /*
  * Motion (BLUEPRINT: motion): the theme's springs, the one way to appear, swap and slide, the one glide, and where things
@@ -75,6 +77,14 @@ object Motion {
     @Composable fun <T> spatial(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.defaultSpatialSpec()
     @Composable fun <T> fastSpatial(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.fastSpatialSpec()
     @Composable fun <T> effects(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.defaultEffectsSpec()
+    /** Leaving: quicker and simpler than arriving, with no bounce, so closing feels instant. */
+    @Composable fun <T> leave(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.fastEffectsSpec()
+
+    /** The phone's animations are turned off: what would move all the time (the capture light breathing) stays still. */
+    @Composable fun still(): Boolean {
+        val resolver = LocalContext.current.contentResolver
+        return remember { Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+    }
 }
 
 /** The one glide (BLUEPRINT: motion): back to now, to a block, to a day. A spring that does not bounce. */
@@ -120,8 +130,8 @@ private fun pivotOf(box: Rect?, fromTop: Boolean): TransformOrigin {
 }
 
 /**
- * Everything that comes and goes does it this one way: it fades and unfolds, and leaves the way it came. With [grow], it also
- * scales out of where it was asked for ([Origin]) and back into it; [sideways] in a row.
+ * Everything that comes and goes does it this one way: it fades and unfolds, and leaves the way it came, only quicker and
+ * without the bounce. With [grow], it also scales out of where it was asked for ([Origin]) and back into it; [sideways] in a row.
  */
 @Composable
 fun Appear(
@@ -143,12 +153,12 @@ fun Appear(
     val scaling = Motion.spatial<Float>()
     // In a row, the neighbours make room sideways; anywhere else it unfolds from its edge.
     val enter = fadeIn(Motion.effects()) + if (sideways) expandHorizontally(Motion.spatial()) else expandVertically(Motion.spatial(), expandFrom = edge)
-    val exit = fadeOut(Motion.effects()) + if (sideways) shrinkHorizontally(Motion.spatial()) else shrinkVertically(Motion.spatial(), shrinkTowards = edge)
+    val exit = fadeOut(Motion.leave()) + if (sideways) shrinkHorizontally(Motion.leave()) else shrinkVertically(Motion.leave(), shrinkTowards = edge)
     Box(if (grow) Modifier.fillMaxWidth().onGloballyPositioned { box[0] = it.boundsInWindow() } else Modifier) {
         AnimatedVisibility(
             state,
             enter = if (grow) enter + scaleIn(scaling, GROW_FROM, pivot[0]) else enter,
-            exit = if (grow) exit + scaleOut(scaling, GROW_FROM, pivot[0]) else exit,
+            exit = if (grow) exit + scaleOut(Motion.leave(), GROW_FROM, pivot[0]) else exit,
         ) { content() }
     }
 }

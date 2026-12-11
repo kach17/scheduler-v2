@@ -41,13 +41,14 @@ fun <T> Group(label: String?, items: List<T>, modifier: Modifier = Modifier, row
 
 /**
  * One row: its label, what it holds now under it (or a quiet line), and a chevron at the end when it opens something. Its state
- * is a [Look]: changed shows the value in the accent, needs-you is warm. Busy shows at the end while the phone answers.
+ * is a [Look]: changed shows the value in the accent, needs-you is warm. Busy shows at the end while the phone answers. With
+ * [onFinish], holding it finishes what it is, as holding a block does.
  */
 @Composable
 fun ValueRow(
     label: String, value: String?, shape: Shape, onClick: () -> Unit, detail: String? = null, look: Look = Look.REST, chevron: Chevron? = null,
-    busy: Boolean = false,
-) = Tap(onClick, Modifier.fillMaxWidth(), look, shape = shape) {
+    busy: Boolean = false, onFinish: (() -> Unit)? = null, finishLabel: String? = null,
+) = Tap(onClick, Modifier.fillMaxWidth(), look, shape = shape, onHold = onFinish, holdLabel = finishLabel) {
     RowLayout(
         label, detail, if (look == Look.NEEDS_YOU) Ink.onWarm else Ink.quiet,
         value = if (value != null) ({ Txt(value, Role.Quiet, ink = look.valueInk()) }) else null,
@@ -81,13 +82,17 @@ private const val IN_PLACE_LETTERS = 10
 /**
  * A row with one step that settles it (a to-do row, a permission): its icon if any, its title and quiet line (a tap opens
  * it), and the step as a button at the end (tonal, or plain words for a to-do row). The step is busy in itself while it works; once done the row turns soft
- * accent and a tick takes the step's place.
+ * accent and a tick takes the step's place. With [onFinish], holding it finishes what it is, as holding a block does.
  */
 @Composable
 fun StepRow(
     label: String, detail: String?, step: String?, shape: Shape, onClick: () -> Unit, onStep: () -> Unit,
     glyph: Glyph? = null, busy: Boolean = false, done: Boolean = false, stepTone: Tone = Tone.Tonal,
-) = Tap(onClick, Modifier.fillMaxWidth(), shape = shape, base = if (done) Ink.accentSoft else Ink.group, baseContent = if (done) Ink.onAccentSoft else Ink.main) {
+    onFinish: (() -> Unit)? = null, finishLabel: String? = null,
+) = Tap(
+    onClick, Modifier.fillMaxWidth(), shape = shape, base = if (done) Ink.accentSoft else Ink.group, baseContent = if (done) Ink.onAccentSoft else Ink.main,
+    onHold = onFinish, holdLabel = finishLabel,
+) {
     RowLayout(
         label, detail, Color.Unspecified, glyph, endPadding = Space.S,
         held = when {

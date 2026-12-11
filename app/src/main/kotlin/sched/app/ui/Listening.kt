@@ -34,8 +34,21 @@ class Listening(platform: Platform, private val onQuiet: () -> Unit, private val
     val active get() = heard != null
     /** How loud the voice is, 0 to 1, while listening. */
     var level by mutableFloatStateOf(0f); private set
-    /** What the dock shows while it listens: the words heard so far, or that it is listening; nothing when it is not. */
-    val line: String? get() = heard?.ifEmpty { Words.LISTENING }
+    /** The finger is on the mic, and whether it has slid off far enough that letting go cancels. */
+    var held by mutableStateOf(false); private set
+    var away by mutableStateOf(false); private set
+    fun finger(held: Boolean, away: Boolean) { this.held = held; this.away = away }
+
+    /**
+     * What the dock shows while it listens: past the point, that letting go cancels; held with nothing heard yet, how to cancel;
+     * then the words heard so far, or that it is listening. Nothing when it is not listening.
+     */
+    val line: String? get() = when {
+        heard == null -> null
+        away -> Words.LET_GO_TO_CANCEL
+        held && heard.isNullOrEmpty() -> Words.SLIDE_OFF_TO_CANCEL
+        else -> heard?.ifEmpty { Words.LISTENING }
+    }
     /** Let go, and the words are being turned into text: the mic shows it is busy. */
     var busy by mutableStateOf(false); private set
     /** A press while already listening means "stop" when it is let go. */

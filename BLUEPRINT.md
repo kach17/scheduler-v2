@@ -50,10 +50,10 @@ rule by its name (`BLUEPRINT: messages`).
 
 | Rule | Says | Carried by | Checks | Status |
 |---|---|---|---|---|
-| **containers** | everything that opens keeps one contract: it grows from what opened it and returns into it; Back previews it toward its edge and closes it; a tap outside closes it; a sheet drags closed, settling from the finger; a screen reader is told it opened | `Modifier.container`, `Edge`, `BackToClose` | scan: one container contract · scan: one Back rule · scan: only the two containers come over the day | holds |
+| **containers** | everything that opens keeps one contract: it grows from what opened it and returns into it; Back previews it toward its edge and closes it; a tap outside closes it; it drags back toward its edge to close (a sheet down, a panel up, the capture dock down), with a tick where letting go closes it, settling back from the finger short of it; a screen reader is told it opened | `Modifier.container`, `Edge`, `BackToClose` | scan: one container contract · scan: one Back rule · scan: only the two containers come over the day | holds |
 | **motion** | detail below | `Appear`, `Swap`, `Slide`, `Through`, `LocalReturn`, `rememberGlide` | scan: one way to appear and swap · scan: motion is read when drawing | holds |
 | **messages** | every reply is one Message: one card, at most one timed button, announced politely, wherever it shows; times below | `message()`, the kit's card | scan: one message · check: messages stay long enough to read and no longer | holds |
-| **interruptions** | one message at a time, each for its full time, in the order they came, reminders too; while something is open they wait, and their time starts when shown; the same again is not queued twice; one that no longer holds (its item finished, skipped or deleted) is dropped; a ring is never lost, the phone's notification carries it too | `Messages`, `Engine.holds` | check: interruptions | holds |
+| **interruptions** | one message at a time, and the newest replaces it at once (a ring too), so none is late and Undo means the latest change; a change made where it shows (a settings row) says nothing; while a sheet is open the newest waits, alone, and its time starts when shown; the form says only its own replies and a ring; one that no longer holds (its item finished, skipped or deleted) is dropped; a ring is never lost, the phone's notification carries it too | `Messages`, `Engine.holds` | check: interruptions | holds |
 | **time running out** | anything that drains (a message, Undo, the answer ring, a hold) runs on one real-time clock | `runFor`, `rememberDrain` | scan: one clock for time running out | holds |
 | **presses** | every press looks, feels and sounds the same | `Tap`, `rememberPress` | scan: one press | holds |
 | **gestures** | one table says what each place takes and which wins | `Gesture` | scan: every gesture is in the one table | holds |
@@ -88,7 +88,7 @@ what is open; anything else opens over what shows. Each way in lands in one plac
 To do the to-do list, Talk listening, the widget's lead today; nothing over first run, only an item's form over a form, which
 offers the old one back.
 
-**motion.** The theme's springs. A container grows out of what was pressed and folds back into it; coming back, it grows from
+**motion.** The theme's springs. A container grows out of what was pressed and folds back into it, leaving quicker than it came and without a bounce; coming back, it grows from
 where it first grew; its rows come in one after another, once per opening. A state change morphs; a refused press shakes
 once; only presses bounce. Change goes the way you moved: a day or month slides with the finger, the title changing at
 halfway. Glides settle, never rush: one spring; a long way jumps close first. In a row, things appear sideways. With the
@@ -113,12 +113,12 @@ Engine-wide rules hold app-wide; these are the rules each part carries itself. �
 
 | Part | Container | Motion | Back preview | Closes by | Messages | Focus | Survives |
 |---|---|---|---|---|---|---|---|
-| Top panel | ✓ top | ✓ grows from its button, swaps month ↔ to-do in place, returns from where it grew | ✓ | ✓ tap the day, its button, Back | ✓ wait their turn | ✗ told, not moved | ✓ |
-| Sheet | ✓ bottom | ✓ | ✓ | ✓ drag (settles), tap the day, Back | ✓ the form uses the card | ✗ told, not moved | ✓ the form |
-| Typing | ✓ bottom | ✓ | ✓ | ✓ tap the day, Back | ✓ | ✓ field focused | ✓ typed text |
+| Top panel | ✓ top | ✓ grows from its button, swaps month ↔ to-do in place, returns from where it grew | ✓ | ✓ drag up (settles), tap the day, its button, Back | ✓ the dock under it says them | ✗ told, not moved | ✓ |
+| Sheet | ✓ bottom | ✓ | ✓ | ✓ drag (settles), tap the day, Back | ✓ the form says its own, in the card above its buttons | ✗ told, not moved | ✓ the form |
+| Typing | ✓ bottom | ✓ | ✓ | ✓ hiding the keyboard, tap the day, Back | ✓ | ✓ field focused | ✓ typed text |
 | Settings | ✓ whole | ✓ comes and goes through | ✓ | ✓ back arrow, Back | ✓ the card | ✗ heading only | ✓ |
 | First run | ✓ whole | ✓ | ✓ | ✓ Start | — | ✗ heading only | ✓ |
-| Capture | ✓ bottom | ✓ grows up, folds away before the window closes | ✓ | ✓ tap outside, Back | ✓ | ✗ told, not moved | — a moment |
+| Capture | ✓ bottom | ✓ grows up, folds away before the window closes | ✓ | ✓ drag down (settles), tap outside, Back | ✓ | ✗ told, not moved | — a moment |
 | Dock, timeline | `Frame` | ✓ | — | — | ✓ | ✓ | ✗ scroll (opens at its start) |
 | To-do rows | in the panel | ✓ once per opening | — | — | — | — | — |
 

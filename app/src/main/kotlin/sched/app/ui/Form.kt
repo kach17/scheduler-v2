@@ -77,8 +77,8 @@ fun FormSheet(screen: Screen) {
     val adding = forms.draft?.id == null
     LaunchedEffect(Unit) { if (adding) focus.requestFocus() }
 
-    // The dock grew into the form, so a reply that keeps the form open (a save that could not go through) is said here.
-    val said = message(screen, shown = true)
+    // The dock grew into the form, so a reply that keeps the form open (a save that could not go through) is said here, and a ring.
+    val said = message(screen, shown = screen.formSays)
     Sheet(null, onClose = screen::close, spoken = m.spoken, actions = {
         MessageBar(said)
         Actions(m.primary.label, screen::primary, m.secondary?.label, screen::secondary, if (m.moreOpen && m.canDelete) Words.DELETE else null, screen::deleteForm)

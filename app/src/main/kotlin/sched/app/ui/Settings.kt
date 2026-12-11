@@ -17,7 +17,8 @@ import sched.engine.Words
 
 /**
  * Settings (SCREENS.md), drawn from the settings model with the same rows as everywhere: what needs setting up shows only while
- * it does; each setting is one row that shows its value and opens a dialog. Changes apply at once, with Undo in the notice.
+ * it does; each setting is one row that shows its value, chosen in place or in a dialog. Changes apply at once and say nothing:
+ * the row shows the new value, and changes it back.
  */
 @Composable
 fun SettingsScreen(screen: Screen) {

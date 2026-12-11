@@ -91,15 +91,15 @@ data class Notice(
     val failed: Boolean = false,
 ) {
     /**
-     * How long it stays: 4 seconds, 7 with a button to use, and a second more for every three words past eight, so a long
-     * line is never gone before it is read, and a short one never lingers. The app stretches this to the phone's own
-     * accessibility timeout. "Undo" said or typed works after the button has gone.
+     * How long it stays once said: 5 seconds with a button to use; without one 4, and a second more for every three words past
+     * eight, so a long line is never gone before it is read. The app adds the time to say it when spoken, and stretches it to
+     * the phone's own accessibility timeout. "Undo" said or typed works after the button has gone.
      */
-    val seconds: Int get() = (if (button == null) PLAIN_S else BUTTON_S) + (full.split(' ').size - 8).coerceAtLeast(0) / 3
+    val seconds: Int get() = if (button != null) BUTTON_S else PLAIN_S + (full.split(' ').size - 8).coerceAtLeast(0) / 3
 
     private companion object {
         const val PLAIN_S = 4
-        const val BUTTON_S = 7
+        const val BUTTON_S = 5
     }
 }
 
