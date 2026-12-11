@@ -3,6 +3,7 @@
 package sched.app.kit
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.runtime.compositionLocalOf
@@ -74,11 +75,21 @@ fun Modifier.turned(degrees: () -> Float): Modifier = graphicsLayer { rotationZ 
 fun Modifier.clipTo(shape: () -> Shape): Modifier = graphicsLayer { this.shape = shape(); clip = true }
 
 object Motion {
-    @Composable fun <T> spatial(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.defaultSpatialSpec()
-    @Composable fun <T> fastSpatial(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.fastSpatialSpec()
+    /**
+     * The theme's expressive spatial springs, which bounce: only for a press and what answers a press directly (the shape
+     * tightening, a pulse, a dragged thing springing back, the mic following the voice). Everything else settles ([settle]).
+     */
+    @Composable fun <T> press(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.defaultSpatialSpec()
+    @Composable fun <T> pressFast(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.fastSpatialSpec()
     @Composable fun <T> effects(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.defaultEffectsSpec()
     /** Leaving: quicker and simpler than arriving, with no bounce, so closing feels instant. */
     @Composable fun <T> leave(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.fastEffectsSpec()
+    /**
+     * Anything that moves or resizes without being pressed (something growing in, a row folding away, a day sliding, rows coming
+     * in): the theme's spatial pace without its bounce. Only presses bounce (BLUEPRINT: motion): a bouncing size is briefly
+     * smaller than what it holds and cuts it, and a bouncing slide reads as a wobble.
+     */
+    fun <T> settle(): FiniteAnimationSpec<T> = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = SETTLE_STIFFNESS)
 
     /** The phone's animations are turned off: what would move all the time (the capture light breathing) stays still. */
     @Composable fun still(): Boolean {
@@ -150,10 +161,13 @@ fun Appear(
     val seen = remember { booleanArrayOf(visible) }
     if (state.currentState) seen[0] = true
     LaunchedEffect(state.isIdle, state.currentState) { if (seen[0] && state.isIdle && !state.currentState) hidden?.invoke() }
-    val scaling = Motion.spatial<Float>()
-    // In a row, the neighbours make room sideways; anywhere else it unfolds from its edge.
-    val enter = fadeIn(Motion.effects()) + if (sideways) expandHorizontally(Motion.spatial()) else expandVertically(Motion.spatial(), expandFrom = edge)
-    val exit = fadeOut(Motion.leave()) + if (sideways) shrinkHorizontally(Motion.leave()) else shrinkVertically(Motion.leave(), shrinkTowards = edge)
+    val scaling = Motion.settle<Float>()
+    // In a row, the neighbours make room sideways; anywhere else it unfolds from its edge. Never clipped: the fade covers the
+    // in-between, and a shadow or a ring drawn outside the box stays whole.
+    val enter = fadeIn(Motion.effects()) +
+        if (sideways) expandHorizontally(Motion.settle(), clip = false) else expandVertically(Motion.settle(), expandFrom = edge, clip = false)
+    val exit = fadeOut(Motion.leave()) +
+        if (sideways) shrinkHorizontally(Motion.leave(), clip = false) else shrinkVertically(Motion.leave(), shrinkTowards = edge, clip = false)
     Box(if (grow) Modifier.fillMaxWidth().onGloballyPositioned { box[0] = it.boundsInWindow() } else Modifier) {
         AnimatedVisibility(
             state,
@@ -176,10 +190,10 @@ val LocalReturn = compositionLocalOf { false }
 @Composable
 fun <T> Through(target: T, content: @Composable (T) -> Unit) {
     val fade = Motion.effects<Float>()
-    val scaling = Motion.spatial<Float>()
+    val scaling = Motion.settle<Float>()
     AnimatedContent(
         target,
-        transitionSpec = { (fadeIn(fade) + scaleIn(scaling, THROUGH_FROM)) togetherWith fadeOut(fade) },
+        transitionSpec = { (fadeIn(fade) + scaleIn(scaling, THROUGH_FROM)) togetherWith fadeOut(fade) using SizeTransform(clip = false) },
         label = "through",
     ) { content(it) }
 }
@@ -191,7 +205,7 @@ private const val THROUGH_FROM = 0.92f
 @Composable
 fun Modifier.pulseOn(key: Any?): Modifier {
     val pulse = remember { Animatable(1f) }
-    val spring = Motion.spatial<Float>()
+    val spring = Motion.press<Float>()
     var seen by remember { mutableStateOf(false) }
     LaunchedEffect(key) { if (seen) { pulse.animateTo(PULSE, spring); pulse.animateTo(1f, spring) } else seen = true }
     return graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }
@@ -204,8 +218,9 @@ fun Modifier.pulseOn(key: Any?): Modifier {
 @Composable
 fun <T> Swap(target: T, key: (T) -> Any? = { it }, grow: Boolean = false, content: @Composable (T) -> Unit) {
     val fade = Motion.effects<Float>()
-    val size = Motion.spatial<IntSize>()
-    val scaling = Motion.spatial<Float>()
+    val size = Motion.settle<IntSize>()
+    val leave = Motion.leave<IntSize>()
+    val scaling = Motion.settle<Float>()
     val box = remember { arrayOfNulls<Rect>(1) }
     val pivots = remember { HashMap<Any?, TransformOrigin>() }
     val returning = LocalReturn.current
@@ -213,14 +228,16 @@ fun <T> Swap(target: T, key: (T) -> Any? = { it }, grow: Boolean = false, conten
         target, if (grow) Modifier.fillMaxWidth().onGloballyPositioned { box[0] = it.boundsInWindow() } else Modifier,
         contentKey = key,
         transitionSpec = {
-            val enter = fadeIn(fade) + expandVertically(size)
-            val exit = fadeOut(fade) + shrinkVertically(size)
-            if (!grow) enter togetherWith exit
+            // Never clipped, never bouncing: the fade covers the in-between, and shadows and rings stay whole.
+            val enter = fadeIn(fade) + expandVertically(size, clip = false)
+            val exit = fadeOut(fade) + shrinkVertically(leave, clip = false)
+            val sizing = SizeTransform(clip = false) { _, _ -> size }
+            if (!grow) enter togetherWith exit using sizing
             else {
                 // Coming back, it grows from where it first grew; opening anew, from the press.
                 val from = pivots[key(targetState)].takeIf { returning } ?: pivotOf(box[0], fromTop = false).also { pivots[key(targetState)] = it }
                 val back = pivots[key(initialState)] ?: from
-                (enter + scaleIn(scaling, GROW_FROM, from)) togetherWith (exit + scaleOut(scaling, GROW_FROM, back))
+                (enter + scaleIn(scaling, GROW_FROM, from)) togetherWith (exit + scaleOut(scaling, GROW_FROM, back)) using sizing
             }
         },
         label = "swap",
@@ -234,7 +251,7 @@ fun <T> Swap(target: T, key: (T) -> Any? = { it }, grow: Boolean = false, conten
  */
 @Composable
 fun <T> Slide(target: T, order: (T) -> Long, key: (T) -> Any? = order, content: @Composable (T) -> Unit) {
-    val move = Motion.spatial<IntOffset>()
+    val move = Motion.settle<IntOffset>()
     val fade = Motion.effects<Float>()
     AnimatedContent(
         target, contentKey = key,
@@ -254,7 +271,7 @@ fun <T> Slide(target: T, order: (T) -> Long, key: (T) -> Any? = order, content: 
 @Composable
 fun Modifier.staggerIn(index: Int): Modifier {
     val shown = remember { Animatable(0f) }
-    val spring = Motion.spatial<Float>()
+    val spring = Motion.settle<Float>()
     val lift = with(LocalDensity.current) { Space.S.toPx() }
     // Once per opening: coming back to a list, its rows are simply there.
     val returning = LocalReturn.current
@@ -270,9 +287,19 @@ private const val STAGGER_MAX = 8
 @Composable
 fun Modifier.growIn(): Modifier {
     val grow = remember { Animatable(GROW_FROM) }
-    val spring = Motion.spatial<Float>()
+    val spring = Motion.settle<Float>()
     LaunchedEffect(Unit) { grow.animateTo(1f, spring) }
     return graphicsLayer { scaleX = grow.value; scaleY = grow.value; alpha = ((grow.value - GROW_FROM) / (1f - GROW_FROM)).coerceIn(0f, 1f) }
 }
 
 private const val GROW_FROM = 0.6f
+
+/**
+ * The one way a thing changes size in place (a label coming or going, a row folding away): smooth, without a bounce. It clips
+ * what it holds while it changes, so anything drawn outside (a shadow, a ring) goes before it in the modifier chain.
+ */
+@Composable
+fun Modifier.resizes(): Modifier = animateContentSize(Motion.settle())
+
+/** The spatial pace of what settles, as the theme's default spatial spring, without its bounce. */
+private const val SETTLE_STIFFNESS = 380f

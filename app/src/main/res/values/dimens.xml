@@ -24,9 +24,12 @@
     <dimen name="block_min">32dp</dimen>  <!-- a five-minute item stays tappable -->
     <dimen name="now_line">2dp</dimen>
     <dimen name="now_dot">10dp</dimen>
+    <dimen name="ring">3dp</dimen>        <!-- the ring draining around the mic while it listens for an answer -->
+    <dimen name="ring_gap">4dp</dimen>    <!-- between the mic and its ring -->
     <dimen name="dot">4dp</dimen>         <!-- a busy day's mark in the month -->
     <dimen name="day_cell">36dp</dimen>   <!-- a day's disc in the month -->
-    <dimen name="lift">3dp</dimen>        <!-- the shadow under a grown container and the dock -->
+    <dimen name="lift_floating">6dp</dimen> <!-- the shadow under what floats over the day: the toolbar, the mic, a message -->
+    <dimen name="lift_grown">3dp</dimen>    <!-- the shadow under a container grown open: a sheet, a panel -->
     <dimen name="radius_content">16dp</dimen> <!-- the widget's copy of the one content radius (the theme's large shape) -->
     <dimen name="radius_round">100dp</dimen>  <!-- fully round, for the widget's pill -->
 

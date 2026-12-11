@@ -100,8 +100,8 @@ class DragClose(val follows: Modifier, val handle: Modifier)
 fun rememberDragClose(edge: Edge, onClose: (() -> Unit)?): DragClose {
     var drag by remember { mutableFloatStateOf(0f) }
     val past = remember { booleanArrayOf(false) }
-    val closeAt = with(LocalDensity.current) { Measure.Touch.toPx() * 2 }
-    val settle = Motion.spatial<Float>()
+    val closeAt = with(LocalDensity.current) { Measure.Touch.toPx() * Feel.DRAG_TOUCHES }
+    val settle = Motion.press<Float>()
     val haptic = rememberHaptics()
     val close by rememberUpdatedState(onClose)
     // Toward its edge only: down for what lives at the bottom, up for what lives at the top.

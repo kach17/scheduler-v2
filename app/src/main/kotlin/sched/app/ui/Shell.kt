@@ -182,7 +182,7 @@ fun MessageArea(screen: Screen) {
 }
 
 /** What the line says while listening: the words so far, then, until the reply lands, what was heard. */
-private fun heard(screen: Screen): String = screen.listening.line ?: screen.echo ?: Words.LISTENING
+private fun heard(screen: Screen): String = screen.listening.line ?: screen.echo ?: ""
 
 /**
  * The mic, wired once for wherever it appears: the dock and a question. [extended]: until the first add it says how to use it,
@@ -193,8 +193,8 @@ private fun Mic(screen: Screen, extended: Boolean = false) {
     val l = screen.listening
     val state = when { l.busy || screen.waiting > 0 -> MicState.Busy; l.active -> MicState.Listening; else -> MicState.Idle }
     MicButton(
-        if (extended) Hint.HOLD_TO_TALK.words else Words.TALK, Words.LET_GO_TO_CANCEL, state, { l.level }, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micCancelled,
-        large = true, window = l.window, onWindowEnd = l::windowEnded, extended = extended, onFinger = l::finger,
+        if (extended) Hint.HOLD_TO_TALK.words else Words.TALK, Words.LET_GO_TO_CANCEL, state, { l.level }, screen.micLook, screen.refused, screen::micPressed, l::holdEnded, l::tapped, screen::micSlidOff,
+        large = true, window = l.window, onWindowEnd = l::windowEnded, extended = extended, onFinger = l::finger, onHesitate = l::hesitated,
     )
 }
 

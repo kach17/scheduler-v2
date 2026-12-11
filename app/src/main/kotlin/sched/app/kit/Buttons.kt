@@ -66,14 +66,12 @@ fun ActionButton(
     ) {
         Box(
             Modifier.heightIn(min = if (heft == Heft.Large) Measure.ButtonLarge else Measure.Button).drawBehind {
-                val f = fill?.invoke() ?: 0f
-                if (f > 0f) drawRect(ink.copy(alpha = FILL), size = size.copy(width = size.width * f.coerceAtMost(1f)))
+                drawFill(ink, fill?.invoke() ?: 0f)
             },
             contentAlignment = Alignment.Center,
         ) {
-            Swap(busy) { waiting ->
-                if (waiting) Busy(ink, Modifier.padding(horizontal = pad))
-                else Row(
+            BusyOr(busy, ink, Modifier.padding(horizontal = pad)) {
+                Row(
                     Modifier.padding(horizontal = pad).settles(press),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Xs),
                 ) {
@@ -116,7 +114,7 @@ fun ButtonRow(acts: List<Act>, connected: Boolean = false, heft: Heft = Heft.Lar
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (connected) ButtonGroupDefaults.ConnectedSpaceBetween else Space.S)) {
         acts.forEachIndexed { i, a ->
             val press = rememberPress()
-            val share by animateFloatAsState(if (press.pressed) PRESSED_SHARE else 1f, Motion.fastSpatial(), label = "share")
+            val share by animateFloatAsState(if (press.pressed) PRESSED_SHARE else 1f, Motion.pressFast(), label = "share")
             ActionButton(
                 a.label, a.onClick, a.tone, Modifier.weight(share), heft, glyph = a.glyph, busy = a.busy, press = press,
                 index = if (connected) i else 0, count = if (connected) acts.size else 1,

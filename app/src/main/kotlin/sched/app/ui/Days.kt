@@ -16,6 +16,7 @@ import sched.app.kit.Group
 import sched.app.kit.ValueRow
 import sched.app.kit.Emphasis
 import sched.app.kit.Glyph
+import sched.app.kit.JUST_HAPPENED_MS
 import sched.app.kit.Placed
 import sched.app.kit.glide
 import sched.app.kit.TimelineSurface
@@ -34,7 +35,6 @@ import java.time.temporal.ChronoUnit
 
 private const val PAGES = 20_001
 private const val TODAY_PAGE = PAGES / 2
-private const val PULSE_MS = 2_000L
 
 /**
  * The days, side by side: swiping turns the day, and the day in view is always [Screen.day] (decision 10). A change of day
@@ -71,7 +71,7 @@ private fun Day(screen: Screen, date: LocalDate) {
     val openId = draft?.id
     val ghost = draft?.takeIf { it.id == null && it.date == date && it.time != null }
     val today = date == screen.today
-    LaunchedEffect(screen.highlight) { if (screen.highlight != null) { delay(PULSE_MS); screen.clearHighlight() } }
+    LaunchedEffect(screen.highlight) { if (screen.highlight != null) { delay(JUST_HAPPENED_MS); screen.clearHighlight() } }
 
     val focus = model.blocks.firstOrNull { it.occurrence.id == (openId ?: screen.highlight) }?.start ?: ghost?.time?.minuteOfDay
     // The first time a block that can be finished is on screen, the dock says how to finish it.

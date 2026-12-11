@@ -101,7 +101,7 @@ object Corners {
      */
     @Composable
     fun button(pressed: Boolean, index: Int = 0, count: Int = 1): Shape {
-        val outer by animateIntAsState(if (pressed) PRESSED_PERCENT else ROUND_PERCENT, Motion.fastSpatial(), label = "corner")
+        val outer by animateIntAsState(if (pressed) PRESSED_PERCENT else ROUND_PERCENT, Motion.pressFast(), label = "corner")
         return grouped(index, count, CornerSize(outer), CornerSize(minOf(INNER_PERCENT, outer)))
     }
 
@@ -120,6 +120,16 @@ object Corners {
     private const val PRESSED_PERCENT = 25
     private const val INNER_PERCENT = 12
 
+}
+
+/**
+ * How a thing sits above the day, by what it is (DESIGN.md, Tokens); its shadow comes only from here. Floating: the toolbar, the
+ * mic, a message, the typing bar, which hover over the day as one unit. Grown: a sheet or a panel, opened from an edge.
+ */
+enum class Lift {
+    Floating, Grown;
+
+    val shadow: Dp @Composable get() = dimensionResource(if (this == Floating) R.dimen.lift_floating else R.dimen.lift_grown)
 }
 
 /** Spacing, from res/values/dimens.xml: the one place these numbers live, shared with the widget. */
@@ -150,9 +160,11 @@ object Measure {
     val BlockMin: Dp @Composable get() = dimensionResource(R.dimen.block_min)
     val NowLine: Dp @Composable get() = dimensionResource(R.dimen.now_line)
     val NowDot: Dp @Composable get() = dimensionResource(R.dimen.now_dot)
+    /** The ring around the mic while it listens for an answer, and the gap to it. */
+    val Ring: Dp @Composable get() = dimensionResource(R.dimen.ring)
+    val RingGap: Dp @Composable get() = dimensionResource(R.dimen.ring_gap)
     val Dot: Dp @Composable get() = dimensionResource(R.dimen.dot)
     val DayCell: Dp @Composable get() = dimensionResource(R.dimen.day_cell)
-    val Lift: Dp @Composable get() = dimensionResource(R.dimen.lift)
     val PanelMax: Dp @Composable get() = dimensionResource(R.dimen.panel_max)
     /** A button in a bar or a row; a sheet's own buttons are large. */
     val Button: Dp @Composable get() = dimensionResource(R.dimen.button)

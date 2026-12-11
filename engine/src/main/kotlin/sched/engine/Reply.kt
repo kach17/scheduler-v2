@@ -13,8 +13,14 @@ sealed interface Input {
     /** The item the person is looking at, so "delete it" or a bare "done" knows what is meant. */
     val screen: Long?
 
-    /** Heard or typed words. Also the answer to an open question. */
-    data class Text(override val id: String, val text: String, override val source: Source = Source.KEYBOARD, override val screen: Long? = null) : Input
+    /**
+     * Heard or typed words. Also the answer to an open question. [alternatives]: the recognizer's other guesses at what was said,
+     * best first; tried only when [text] means nothing the engine can act on ([Engine.chosen]).
+     */
+    data class Text(
+        override val id: String, val text: String, override val source: Source = Source.KEYBOARD, override val screen: Long? = null,
+        val alternatives: List<String> = emptyList(),
+    ) : Input
     /**
      * A form or a button, which already knows its command. [origin]: where it was pressed (a notification's id), so the reply
      * goes back to the same place; the engine passes it on and never reads it.

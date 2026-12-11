@@ -54,13 +54,18 @@ class Screen(
     /** How input reaches the engine: on its own thread in the app, the reply back on the main thread; at once in tests. */
     private val send: (Input, (Reply) -> Unit) -> Unit = { input, then -> then(engine.handle(input)) },
 ) {
-    val listening = Listening(platform, onQuiet = { leaveListening() }) { input ->
+    val listening = Listening(platform, onQuiet = { leaveListening() }, favour = { engine.voiceWords() }, knowsCancel = { slidOff }) { input ->
         if (input is Input.Fault) refused++
         // Listening stays on screen, with the words heard, until the reply lands: nothing flashes in between.
         echo = (input as? Input.Text)?.text
         waiting++
-        send(input) { waiting--; echo = null; show(it, voice = input.source == Source.VOICE) }
+        // Late is dropped (DESIGN.md, Principles): if the person moved on before the reply landed, it says its result but does
+        // not turn the screen.
+        val asked = nav
+        send(input) { r -> waiting--; echo = null; if (nav == asked) show(r, voice = input.source == Source.VOICE) else show(r.copy(focus = null)) }
     }
+    /** The person has slid off the mic to cancel once: how to is never taught again (guidance fades). */
+    private var slidOff = platform.flag(Hint.SLIDE_OFF.key)
     /** Replies still to come for what was said: the mic is busy, and the capture screen does not close. */
     var waiting by mutableIntStateOf(0); private set
     /** What was heard, kept on the line while its reply is on its way. */
@@ -251,11 +256,19 @@ class Screen(
             handle(Input.Fault(Input.id(), Failure.PERMISSION_MISSING, Requirement.MICROPHONE))
             return
         }
+        // The person acts: anything still being said stops, so the mic never hears the app.
+        platform.hush()
         nav = nav.listen()
         listening.press()
     }
 
     fun micCancelled() { listening.cancel(); leaveListening() }
+
+    /** Slid off the mic: cancelled, and from now on the person knows how, so the line never teaches it again. */
+    fun micSlidOff() {
+        micCancelled()
+        if (!slidOff) { slidOff = true; platform.setFlag(Hint.SLIDE_OFF.key) }
+    }
 
     /**
      * A way in from outside (a reminder, the widget, a shortcut, the missed list): it lands where [Nav.arrive] says. A form with

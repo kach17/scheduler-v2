@@ -29,7 +29,7 @@ rule by its name (`BLUEPRINT: messages`).
 
 | Rule | Says | Carried by | Checks | Status |
 |---|---|---|---|---|
-| **meaning** | the engine decides what anything means; screens decide nothing | `Engine.handle` | check: engine · check: items first | holds |
+| **meaning** | the engine decides what anything means; screens decide nothing; one matcher finds which item words mean, and of the recognizer's guesses the engine acts on the first unless it means nothing; a first guess that would add a near-duplicate of one of theirs asks; the parser's shorthand never rewrites the person's own words | `Engine.handle`, `Match`, `Vocabulary`, `Shorthand` | check: engine · check: items first · check: match · check: guesses · check: misheard · check: vocabulary | holds |
 | **effects** | what the phone does is data; one runner does it, through one door | `Output`, `Runner`, `Phone` | scan: one runner · scan: one door to the phone · check: outputs | holds |
 | **thread** | one writer, off the main thread; screens read finished snapshots | `Writer` | scan: one writer | holds |
 | **data** | one fact, one place; what is old is let go; caches are only caches | engine tables, `Memory` | scan: every stored field is read · scan: one memory · check: lifetimes | holds |
@@ -51,15 +51,17 @@ rule by its name (`BLUEPRINT: messages`).
 | Rule | Says | Carried by | Checks | Status |
 |---|---|---|---|---|
 | **containers** | everything that opens keeps one contract: it grows from what opened it and returns into it; Back previews it toward its edge and closes it; a tap outside closes it; it drags back toward its edge to close (a sheet down, a panel up, the capture dock down), with a tick where letting go closes it, settling back from the finger short of it; a screen reader is told it opened | `Modifier.container`, `Edge`, `BackToClose` | scan: one container contract · scan: one Back rule · scan: only the two containers come over the day | holds |
-| **motion** | detail below | `Appear`, `Swap`, `Slide`, `Through`, `LocalReturn`, `rememberGlide` | scan: one way to appear and swap · scan: motion is read when drawing | holds |
+| **motion** | detail below | `Appear`, `Swap`, `Slide`, `Through`, `LocalReturn`, `rememberGlide`, `resizes`, `Motion.settle`, `Motion.press` | scan: one way to appear and swap · scan: sizes change one way, unclipped and unbouncing · scan: only presses bounce · scan: motion is read when drawing | holds |
 | **messages** | every reply is one Message: one card, at most one timed button, announced politely, wherever it shows; times below | `message()`, the kit's card | scan: one message · check: messages stay long enough to read and no longer | holds |
 | **interruptions** | one message at a time, and the newest replaces it at once (a ring too), so none is late and Undo means the latest change; a change made where it shows (a settings row) says nothing; while a sheet is open the newest waits, alone, and its time starts when shown; the form says only its own replies and a ring; one that no longer holds (its item finished, skipped or deleted) is dropped; a ring is never lost, the phone's notification carries it too | `Messages`, `Engine.holds` | check: interruptions | holds |
 | **time running out** | anything that drains (a message, Undo, the answer ring, a hold) runs on one real-time clock | `runFor`, `rememberDrain` | scan: one clock for time running out | holds |
 | **presses** | every press looks, feels and sounds the same | `Tap`, `rememberPress` | scan: one press | holds |
-| **gestures** | one table says what each place takes and which wins | `Gesture` | scan: every gesture is in the one table | holds |
+| **gestures** | one table says what each place takes and which wins; what is a hold, how long finishing takes and how far a drag goes are set once | `Gesture`, `Feel` | scan: every gesture is in the one table · scan: gesture thresholds come from Feel | holds |
 | **haptics** | start, tick, commit, reject; nothing else vibrates | `rememberHaptics` | scan: one haptic vocabulary | holds |
-| **hints** | each hint once, from one table, never over a message | `Hint`, `Messages.hint` | check: hints · scan: one hint table | holds |
-| **empty and busy** | an empty place says so in one quiet line; busy shows in the thing touched, only after 300 ms | `Empty`, `Busy` | — | partial: no check |
+| **hints** | each hint once, from one table, never over a message; guidance fades: anything that teaches says in the table when it stops | `Hint`, `Messages.hint` | check: hints · scan: one hint table | holds |
+| **intent** | feedback in proportion to what was meant: accidental, cancelled or empty input says nothing beyond a shake; nothing heard once is silent, twice offers the keyboard; "never mind" and a "no" close the question and say nothing | `Engine.handle`, `Listening` | check: engine | holds |
+| **late is dropped** | a result after its moment does not act: a recognizer's call after a cancel or a newer press, a reply after the person moved on (said, but the screen does not turn); pressing the mic stops anything being said aloud | `Voice`, `Listening`, `Screen`, `Speaker.hush` | check: interruptions | partial: the app half has no check |
+| **empty and busy** | an empty place says so in one quiet line; busy shows in the thing touched, only after 300 ms | `Empty`, `BusyOr` | scan: busy shows one way | partial: empty has no check |
 
 ### Care
 
@@ -76,8 +78,8 @@ rule by its name (`BLUEPRINT: messages`).
 | Rule | Says | Carried by | Checks | Status |
 |---|---|---|---|---|
 | **layers** | engine → screen models → kit → screens, each using only the one below; only the kit touches Material, colour, shape, motion, gestures | modules, kit | scan: module boundaries · scan: screens use only the kit · scan: only the kit imports Material | holds |
-| **look** | tokens, shapes and type only from the kit, read only where Compose can | `Ink`, `Space`, `Measure`, `Corners`, `Role`, `Look` | scan: shapes come from Corners · scan: theme tokens read only where Compose can | holds |
-| **proof** | the journeys are walked on the real screen and hold the build back; every state is drawn and compared with the last run | `Journeys`, `Screenshots`, `shots_diff.py` | the CI steps "Screen journeys" and "Compare screenshots" | holds |
+| **look** | tokens, sizes, shapes, shadows and type only from the kit, read only where Compose can | `Ink`, `Space`, `Measure`, `Corners`, `Lift`, `Role`, `Look` | scan: shapes come from Corners · scan: shadows come from Lift · scan: sizes come from dimens · scan: theme tokens read only where Compose can | holds |
+| **proof** | the journeys are walked on the real screen and hold the build back; every state is drawn, and every specified motion drawn frame by frame through its change, and compared with the last run | `Journeys`, `Screenshots`, `Motions`, `shots_diff.py` | the CI steps "Screen journeys" and "Compare screenshots" | holds |
 | **citations** | code cites rules by name and docs by section, and every one exists | — | scan: every rule and section cited exists · scan: every check the blueprint names exists | holds |
 
 ### Detail
@@ -90,7 +92,7 @@ offers the old one back.
 
 **motion.** The theme's springs. A container grows out of what was pressed and folds back into it, leaving quicker than it came and without a bounce; coming back, it grows from
 where it first grew; its rows come in one after another, once per opening. A state change morphs; a refused press shakes
-once; only presses bounce. Change goes the way you moved: a day or month slides with the finger, the title changing at
+once; only presses bounce: a size changes smoothly and is never clipped, so shadows and rings stay whole. Change goes the way you moved: a day or month slides with the finger, the title changing at
 halfway. Glides settle, never rush: one spring; a long way jumps close first. In a row, things appear sideways. With the
 phone's animations off, things change at once, but a fill that means time still takes its time.
 
@@ -165,7 +167,7 @@ opening at night · Android closes the app and it comes back.
 ## 7. Still open
 
 1. **accessibility**: move focus into what opens and back to what opened it, tried on a phone with TalkBack.
-2. **empty and busy**: a check.
+2. **empty**: a check that an empty place says so in one quiet line.
 3. **performance**: opening and scrolling measured in CI.
 4. **the timeline's scroll** across Android closing the app.
 

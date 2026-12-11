@@ -11,8 +11,9 @@ class Parser {
         UndoIntent, NextIntent, QueryIntent, AskedIntent, QuestionIntent, CompleteIntent, ShiftIntent, SkipIntent, CancelIntent, RescheduleIntent, UnsupportedIntent, OrphanCorrectionIntent, CreateIntent,
     )
 
-    fun parse(text: String, now: LocalDateTime): Command {
-        val u = utterance(text, now) ?: return Command.Unknown(text)
+    /** [keep]: the person's own words, which [Shorthand] never rewrites. */
+    fun parse(text: String, now: LocalDateTime, keep: Set<String> = emptySet()): Command {
+        val u = utterance(Shorthand.expand(text, keep), now) ?: return Command.Unknown(text)
         return intents.firstNotNullOf { if (it.claims(u)) it.build(u) else null }
     }
 
@@ -29,14 +30,14 @@ class Parser {
     }
 
     /** A short answer read as a moment: "5", "tomorrow", "at 6 tonight". Empty when it names none. */
-    fun moment(text: String, now: LocalDateTime): When = Extractor.reply(normalize(text), now).at
+    fun moment(text: String, now: LocalDateTime): When = Extractor.reply(normalize(Shorthand.expand(text)), now).at
 
     /** A short answer read as a title: "buy milk" becomes "Buy milk", the speaker's capitals kept. Blank when nothing is left. */
     fun title(text: String): String = Phrasing.restoreCase(Phrasing.cleanTitle(normalize(text)).first, text).trim()
 
     /** The words that name an existing item, with the day they mention taken out: "today's judo", "judo on wednesday". */
-    fun reference(text: String, now: LocalDateTime): Reference {
-        val t = normalize(text)
+    fun reference(text: String, now: LocalDateTime, keep: Set<String> = emptySet()): Reference {
+        val t = normalize(Shorthand.expand(text, keep))
         val d = findDate(t, now.toLocalDate())
         val rest = (if (d == null) t else t.removeRange(d.range)).replace(POSSESSIVE, " ").squeeze()
         return Reference(rest, d?.value)

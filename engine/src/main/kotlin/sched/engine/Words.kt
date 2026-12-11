@@ -23,7 +23,6 @@ object Words {
     const val ASK_WHICH = "Which one?"
     const val ASK_SCOPE = "Just this one, or all of them?"
     const val NOT_CAUGHT = "I didn't catch that"
-    const val NOTHING_CHANGED = "Okay, nothing changed"
     const val UNDONE = "Undone"
     const val NOTHING_PLANNED = "Nothing planned"
     const val NEXT = "Next"

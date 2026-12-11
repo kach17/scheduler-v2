@@ -120,7 +120,7 @@ internal fun find(s: Snapshot, c: Context, t: Target?, date: LocalDate? = null):
     null -> c.screen?.let { find(s, c, Target.Id(it), date) } ?: Found.Missing
     is Target.Id -> s.items[t.id]?.let { item -> Found.One(occurrence(s, c, item, t.at, date), t.at != null || date != null) } ?: Found.Gone
     is Target.Named -> {
-        val ref = parser.reference(t.words, c.now)
+        val ref = parser.reference(t.words, c.now, Vocabulary.yours(s))
         val day = date ?: ref.date
         val all = words(ref.words)
         val said = (all - FILLER).ifEmpty { all }
@@ -128,14 +128,21 @@ internal fun find(s: Snapshot, c: Context, t: Target?, date: LocalDate? = null):
             said.isEmpty() -> if (day == null) Found.Missing else Found.None(t.words)
             said.all { it in PRONOUNS } -> (c.last ?: c.screen)?.let { find(s, c, Target.Id(it), day) } ?: Found.Missing
             else -> {
-                val matches = s.items.values.filter { item ->
+                // The one matcher (BLUEPRINT: meaning): clearly ahead acts, close asks which, too weak finds nothing. An exact tie
+                // goes to what just rang, then what is on screen, then what falls on the day named. Never to what was touched last:
+                // "cancel call" right after adding "call dad" still asks.
+                val spoken = said.toList()
+                val scored = s.items.values.map { item ->
                     val title = words(item.title)
-                    said.all { w -> title.any { it.startsWith(w) || w.startsWith(it) } }
-                }.map { occurrence(s, c, it, null, day) }
-                when (matches.size) {
-                    0 -> Found.None(t.words)
-                    1 -> Found.One(matches[0], day != null)
-                    else -> Found.Many(matches.sortedWith(compareBy<Occurrence> { it.start == null }.thenBy { it.start }))
+                    occurrence(s, c, item, null, day) to Match.score(spoken, (title - FILLER).ifEmpty { title }.toList())
+                }
+                val prefer = listOf<(Occurrence) -> Boolean>(
+                    { it.id == c.rang?.id }, { it.id == c.screen }, { day != null && it.start?.date == day },
+                )
+                when (val p = Match.pick(scored, prefer)) {
+                    Match.Pick.None -> Found.None(t.words)
+                    is Match.Pick.One -> Found.One(p.it, day != null)
+                    is Match.Pick.Many -> Found.Many(p.options.sortedWith(compareBy<Occurrence> { it.start == null }.thenBy { it.start }))
                 }
             }
         }

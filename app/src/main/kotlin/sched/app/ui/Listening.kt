@@ -15,11 +15,18 @@ import sched.app.kit.AnswerWindow
  * What was heard goes to `onInput` as one [Input], the same as typed text. After a spoken question it can also listen by
  * itself for one short [window] ([follow]); silence then ends it quietly (`onQuiet`), with no "didn't catch that".
  */
-class Listening(platform: Platform, private val onQuiet: () -> Unit, private val onInput: (Input) -> Unit) {
+class Listening(
+    platform: Platform, private val onQuiet: () -> Unit, private val favour: () -> List<String> = { emptyList() },
+    /** Whether the person already knows sliding off cancels: then it is never taught again. */
+    private val knowsCancel: () -> Boolean = { false },
+    private val onInput: (Input) -> Unit,
+) {
     private val voice = platform.voice(
         { words -> if (active) { heard = words; if (words.isNotEmpty()) window = null } },
         { l -> if (active) level = l },
         { input ->
+            // Late is dropped (DESIGN.md, Principles): cancelled, nothing that comes after is reported.
+            if (heard == null) return@voice
             val silent = window != null && input is Input.Fault && input.failure == Failure.NOTHING_HEARD
             heard = null; busy = false; level = 0f; window = null
             if (silent) onQuiet() else onInput(input)
@@ -37,17 +44,21 @@ class Listening(platform: Platform, private val onQuiet: () -> Unit, private val
     /** The finger is on the mic, and whether it has slid off far enough that letting go cancels. */
     var held by mutableStateOf(false); private set
     var away by mutableStateOf(false); private set
-    fun finger(held: Boolean, away: Boolean) { this.held = held; this.away = away }
+    /** Held a moment with nothing said: the one time someone might want out, so the line says how. */
+    private var hesitating by mutableStateOf(false)
+    fun finger(held: Boolean, away: Boolean) { this.held = held; this.away = away; if (!held) hesitating = false }
+    fun hesitated() { if (held && heard.isNullOrEmpty()) hesitating = true }
 
     /**
-     * What the dock shows while it listens: past the point, that letting go cancels; held with nothing heard yet, how to cancel;
-     * then the words heard so far, or that it is listening. Nothing when it is not listening.
+     * What the dock shows while it listens: past the point, that letting go cancels; held a moment in silence, how to cancel,
+     * until the person has done it once (guidance fades); then the words heard so far. The listening mic says it is listening.
+     * Nothing when it is not listening.
      */
     val line: String? get() = when {
         heard == null -> null
         away -> Words.LET_GO_TO_CANCEL
-        held && heard.isNullOrEmpty() -> Words.SLIDE_OFF_TO_CANCEL
-        else -> heard?.ifEmpty { Words.LISTENING }
+        held && hesitating && heard.isNullOrEmpty() && !knowsCancel() -> Words.SLIDE_OFF_TO_CANCEL
+        else -> heard
     }
     /** Let go, and the words are being turned into text: the mic shows it is busy. */
     var busy by mutableStateOf(false); private set
@@ -59,7 +70,7 @@ class Listening(platform: Platform, private val onQuiet: () -> Unit, private val
         window = null
         heard = ""
         pressedAgain = false
-        voice.start()
+        voice.start(favour())
     }
 
     /** Listens as a tap does, for an answer, without a press; nothing said within [millis] ends it quietly. */

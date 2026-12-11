@@ -35,6 +35,45 @@ if grep -rln "AnimatedVisibility\|AnimatedContent" app/src/main/kotlin | grep -v
 fi
 echo "ok    one way to appear and swap"
 
+# Coming, going and resizing never clip or bounce (BLUEPRINT: motion): a bouncing, clipping size cuts shadows and rings.
+if grep -nE "(expand|shrink)(Vertically|Horizontally)\(" app/src/main/kotlin/sched/app/kit/Motion.kt | grep -v "clip = false" \
+    || grep -nE "(expand|shrink)(Vertically|Horizontally)\(Motion\.spatial" app/src/main/kotlin/sched/app/kit/Motion.kt \
+    || grep -rln "animateContentSize" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Motion.kt$"; then
+    echo "FAIL  a size changes its own way, clips or bounces; use Appear, Swap or resizes()"; exit 1
+fi
+echo "ok    sizes change one way, unclipped and unbouncing"
+
+# Shadows by what a thing is (DESIGN.md, Tokens): only from Lift.
+if grep -rnE "shadowElevation *= *" app/src/main/kotlin | grep -vE "shadowElevation *= *(Lift\.(Floating|Grown)\.shadow|lift\b)" \
+    || grep -rn "\.shadow(" app/src/main/kotlin; then
+    echo "FAIL  a shadow set by hand; use Lift"; exit 1
+fi
+echo "ok    shadows come from Lift"
+
+# The gestures' numbers are set once, in kit/Gestures.kt (Feel): what is a hold, how long finishing takes, how far a drag goes.
+if grep -rnE "(TAP|HOLD)_MS *=|Touch\.toPx\(\) \* [0-9]" app/src/main/kotlin; then
+    echo "FAIL  a gesture threshold set outside Feel"; exit 1
+fi
+echo "ok    gesture thresholds come from Feel"
+
+# Sizes come from dimens.xml, through Measure and Space: none written in the code.
+if grep -rnE "[1-9][0-9]*(\.[0-9]+)?\.dp\b" app/src/main/kotlin; then
+    echo "FAIL  a size written in the code; add it to dimens.xml"; exit 1
+fi
+echo "ok    sizes come from dimens"
+
+# Only presses bounce (BLUEPRINT: motion): the bouncing springs (Motion.press) only where something answers a press.
+if grep -rln "Motion\.press" app/src/main/kotlin | grep -vE "kit/(Press|Theme|Buttons|Container|Bottom|Motion)\.kt$"; then
+    echo "FAIL  something bounces that was not pressed; use Motion.settle"; exit 1
+fi
+echo "ok    only presses bounce"
+
+# Busy is shown one way, after 300 ms, by BusyOr (BLUEPRINT: empty and busy).
+if grep -rln "LoadingIndicator" app/src/main/kotlin | grep -v "kit/States.kt$"; then
+    echo "FAIL  busy shown its own way; use BusyOr"; exit 1
+fi
+echo "ok    busy shows one way"
+
 # Shapes by kind: every shape comes from Corners (kit/Theme.kt), a group's tightened inner corners too.
 if grep -rn "MaterialTheme.shapes\|RoundedCornerShape(" app/src/main/kotlin | grep -v "kit/Theme.kt"; then
     echo "FAIL  a shape chosen outside Corners"; exit 1

@@ -58,10 +58,7 @@ data class Statement(val create: Command?, val said: Said, val target: Target.Id
             // Its own action on something else ("buy flowers for mom" beside "Call mom") is a new thing.
             create != null && one.extra.any { it in Verbs.BASE && it !in ABOUT_IT } -> create.resolve(s, c)
             create == null -> Move(one.occ.target, Motion.To(said.at)).resolve(s, c)
-            else -> Resolution.NeedInfo(ChoiceSlot(Words.askNewOrChange(title), listOf(
-                Choice(Words.ADD_NEW, Answer.NEW, setOf("new", "add", "another", "second")),
-                Choice(Words.moveItem(title), Answer.CHANGE, setOf("move", "change", "that", "it") + words(title)),
-            )), copy(target = one.occ.target))
+            else -> Resolution.NeedInfo(newOrMove(title), copy(target = one.occ.target))
         }
     }
 
@@ -109,8 +106,8 @@ internal sealed interface Anchor {
 }
 
 /**
- * An item is named when the sentence covers its own words: its title without filler or, where it has any, its common verbs
- * ("Take pills" needs "pills"). The most specific match wins; equal ones prefer what is open today. [open]: only open items
+ * An item is named when the sentence covers its own words (by [Match.same]: a form of the word, or a slip of spelling): its title
+ * without filler or, where it has any, its common verbs ("Take pills" needs "pills"). The most specific match wins; equal ones prefer what is open today. [open]: only open items
  * count, so a plain mention of something already done is a new thing.
  */
 internal fun anchor(s: Snapshot, c: Context, said: List<String>, open: Boolean): Anchor {
@@ -118,10 +115,10 @@ internal fun anchor(s: Snapshot, c: Context, said: List<String>, open: Boolean):
     val matched = s.items.values.mapNotNull { item ->
         val title = words(item.title).filter { it !in FILLER }
         val own = title.filter { it !in Verbs.BASE }.ifEmpty { title }
-        if (own.isEmpty() || !own.all { d -> said.any { w -> same(w, d) } }) return@mapNotNull null
+        if (own.isEmpty() || !own.all { d -> said.any { w -> Match.same(w, d) } }) return@mapNotNull null
         val occ = occurrence(s, c, item, null, null)
         if (open && !occ.open) return@mapNotNull null
-        own.size to Anchor.One(occ, said.any { w -> title.any { pastOf(w, it) } }, said.filter { w -> w !in FILLER && title.none { same(w, it) } })
+        own.size to Anchor.One(occ, said.any { w -> title.any { Match.pastOf(w, it) } }, said.filter { w -> w !in FILLER && title.none { Match.same(w, it) } })
     }
     val best = matched.maxOfOrNull { it.first } ?: return Anchor.None
     val top = matched.filter { it.first == best }.map { it.second }
@@ -129,11 +126,22 @@ internal fun anchor(s: Snapshot, c: Context, said: List<String>, open: Boolean):
     return pick.singleOrNull() ?: Anchor.Many(pick.map { it.occ }.sortedWith(compareBy<Occurrence> { it.start == null }.thenBy { it.start }))
 }
 
-/** A word and a title word are the same word in another form: "pills"/"pill", "calling"/"call", "called"/"call". */
-private fun same(w: String, d: String): Boolean = w == d || pastOf(w, d) ||
-    w == d + "s" || w == d + "es" || d == w + "s" || d == w + "es" ||
-    w == d + "ing" || (d.endsWith("e") && w == d.dropLast(1) + "ing") || w == d + d.last() + "ing"
 
-/** "called" for "call", "watered" for "water", "tidied" for "tidy", "stopped" for "stop". */
-private fun pastOf(w: String, d: String): Boolean = d.isNotEmpty() &&
-    (w == d + "ed" || (d.endsWith("e") && w == d + "d") || (d.endsWith("y") && w == d.dropLast(1) + "ied") || w == d + d.last() + "ed")
+/** The one question when words could be a new thing or one of the person's items moved: "A new one, or move Gym?". */
+internal fun newOrMove(title: String) = ChoiceSlot(Words.askNewOrChange(title), listOf(
+    Choice(Words.ADD_NEW, Statement.Answer.NEW, setOf("new", "add", "another", "second")),
+    Choice(Words.moveItem(title), Statement.Answer.CHANGE, setOf("move", "change", "that", "it") + words(title)),
+))
+
+/**
+ * A recognizer's first guess would add [create] at [at], while another of its guesses names the person's item [target]: one
+ * question, so a misheard name never becomes a near-duplicate. Add new keeps the first guess as said; Move moves theirs.
+ */
+internal data class NewOrMove(val create: Command, val target: Target.Id, val at: When, val title: String) : Command {
+    override fun resolve(s: Snapshot, c: Context): Resolution = Resolution.NeedInfo(newOrMove(title), this)
+    override fun fill(value: Any): Command = when (value) {
+        Statement.Answer.NEW -> create
+        Statement.Answer.CHANGE -> Move(target, Motion.To(at))
+        else -> this
+    }
+}

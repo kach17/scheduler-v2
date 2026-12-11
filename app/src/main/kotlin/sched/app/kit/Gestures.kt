@@ -19,3 +19,18 @@ enum class Gesture(val where: String, val wins: String) {
     BACK("Back from the edge: previews what is open and closes it", "every other gesture"),
     PRESS_ORIGIN("any press, passively: where it lands is where what it opens grows from", "nothing: it takes nothing from the press"),
 }
+
+/**
+ * The numbers the gestures share, set once (BLUEPRINT: gestures): what counts as a hold, how long a hold takes to finish
+ * something, and how far a drag goes before letting go acts. Nothing else decides these.
+ */
+object Feel {
+    /** A press shorter than this is a tap; longer, a hold: the mic's hold-to-send and a block's hold to finish alike. */
+    const val HOLD_AFTER_MS = 250L
+    /** How long a hold takes to finish something, once it has begun. */
+    const val FINISH_MS = 700
+    /** How far, in touch heights, a drag goes before letting go acts: closing a container, swiping a message away. */
+    const val DRAG_TOUCHES = 2f
+    /** Holding the mic this long in silence is hesitating: the one moment the line says how to cancel. */
+    const val HESITATE_MS = 1_000L
+}

@@ -74,7 +74,7 @@ class Press internal constructor(val source: MutableInteractionSource, pressed: 
 fun rememberPress(source: MutableInteractionSource? = null): Press {
     val s = source ?: remember { MutableInteractionSource() }
     val pressed = s.collectIsPressedAsState()
-    val settle = animateFloatAsState(if (pressed.value) PRESSED_SCALE else 1f, Motion.fastSpatial(), label = "settle")
+    val settle = animateFloatAsState(if (pressed.value) PRESSED_SCALE else 1f, Motion.pressFast(), label = "settle")
     return remember(s) { Press(s, pressed, settle) }
 }
 
@@ -108,7 +108,7 @@ fun Tap(
     val container by animateColorAsState(look.container(base), Motion.effects(), label = "container")
     val ink by animateColorAsState(look.content(baseContent), Motion.effects(), label = "content")
     val pulse = remember { Animatable(1f) }
-    val spring = Motion.spatial<Float>()
+    val spring = Motion.press<Float>()
     LaunchedEffect(look) { if (look == Look.JUST_HAPPENED) { pulse.animateTo(PULSE, spring); pulse.animateTo(1f, spring) } }
 
     val fill = remember { Animatable(0f) }
@@ -123,7 +123,7 @@ fun Tap(
     val inner: @Composable () -> Unit = {
         Box(Modifier.drawWithContent {
             drawContent()
-            if (fill.value > 0f) drawRect(ink.copy(alpha = FILL), size = size.copy(width = size.width * fill.value))
+            drawFill(ink, fill.value)
         }) {
             Box(Modifier.fade { if (done) 0f else 1f }) { content() }
             if (done) Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.CHECK) }
@@ -142,11 +142,11 @@ fun Tap(
                     held = true
                     var holding = false
                     val job = scope.launch {
-                        delay(TAP_MS)
+                        delay(Feel.HOLD_AFTER_MS)
                         holding = true
                         haptic(Haptic.Start)
                         var ticks = 0
-                        fill.runFor(HOLD_MS, 1f) { v ->
+                        fill.runFor(Feel.FINISH_MS, 1f) { v ->
                             val step = (v * HOLD_TICKS).toInt()
                             if (step > ticks && v < 1f) { ticks = step; haptic(Haptic.Tick) }
                         }
@@ -172,10 +172,6 @@ fun Tap(
 }
 
 
-/** A press shorter than this is a tap; longer, a hold begins. */
-private const val TAP_MS = 250L
-/** How long the hold takes to finish something, once it has begun. */
-private const val HOLD_MS = 700
 /** Light ticks along the way. */
 private const val HOLD_TICKS = 3
 private const val DRAIN_MS = 250

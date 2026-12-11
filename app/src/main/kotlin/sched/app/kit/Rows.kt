@@ -1,6 +1,5 @@
 package sched.app.kit
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +33,7 @@ import sched.engine.Look
 @Composable
 fun <T> Group(label: String?, items: List<T>, modifier: Modifier = Modifier, row: @Composable (T, Shape) -> Unit) =
     // A row that goes (a setup row once granted) folds away instead of vanishing.
-    Column(modifier.fillMaxWidth().animateContentSize(Motion.spatial()), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
+    Column(modifier.fillMaxWidth().resizes(), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
         if (label != null) Txt(label, Role.Label, Modifier.padding(start = Space.L, top = Space.L, bottom = Space.Xs), heading = true)
         items.forEachIndexed { i, item -> Box(Modifier.fillMaxWidth().staggerIn(i)) { row(item, Corners.row(i, items.size)) } }
     }
@@ -52,7 +51,7 @@ fun ValueRow(
     RowLayout(
         label, detail, if (look == Look.NEEDS_YOU) Ink.onWarm else Ink.quiet,
         value = if (value != null) ({ Txt(value, Role.Quiet, ink = look.valueInk()) }) else null,
-        held = if (busy) ({ _ -> Busy(look.valueInk()) }) else null,
+        held = if (busy) ({ _ -> BusyOr(true, look.valueInk()) {} }) else null,
         end = if (chevron != null && !busy) ({ ChevronIcon(chevron) }) else null,
     )
 }

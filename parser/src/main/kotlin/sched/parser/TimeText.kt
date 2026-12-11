@@ -238,9 +238,11 @@ internal fun findTime(s: String, hint: Daypart?): Match<TimeOfDay>? {
     rx("""\b(?:at )?(noon|midday|midnight)\b""").find(s)?.let { m ->
         c += Match(TimeOfDay(if (m.groupValues[1] == "midnight") LocalTime.MIDNIGHT else LocalTime.NOON, false), m.range)
     }
-    rx("""\b(half|quarter) (past|to) (${Lex.NUM})\b""").find(s)?.let { m ->
+    // "half past three", "quarter to five", "ten to six", "twenty-five past four": the minutes in words, then past or to an hour.
+    // It takes a leading "at" too, so it starts where "at ten" would and wins as the longer match.
+    rx("""\b(?:at )?(half|quarter|five|ten|twenty|twenty[- ]five)(?: minutes)? (past|to) (${Lex.NUM})\b""").find(s)?.let { m ->
         val base = Lex.parseNum(m.groupValues[3])
-        val mins = if (m.groupValues[1] == "half") 30 else 15
+        val mins = when (m.groupValues[1]) { "half" -> 30; "quarter" -> 15; "five" -> 5; "ten" -> 10; "twenty" -> 20; else -> 25 }
         val (h, mm) = if (m.groupValues[2] == "past") base to mins else ((if (base == 1) 12 else base - 1) to 60 - mins)
         resolveTime(h, mm, null, hint)?.let { c += Match(it, m.range) }
     }

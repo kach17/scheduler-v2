@@ -3,7 +3,6 @@
 package sched.app.kit
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -73,6 +71,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -100,6 +99,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.graphics.shapes.Morph
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.sign
 import kotlinx.coroutines.delay
@@ -145,7 +147,7 @@ fun Dock(
         Swap(says) { who ->
             when (who) {
                 // Over the home screen there is no day to fade, so the words sit on a card of their own.
-                0 -> if (standalone) Surface(shape = Corners.content, color = Ink.overlay, shadowElevation = Measure.Lift) {
+                0 -> if (standalone) Surface(shape = Corners.content, color = Ink.overlay, shadowElevation = Lift.Floating.shadow) {
                     Txt(heard.orEmpty(), Role.Said, Modifier.padding(horizontal = Space.L, vertical = Space.M), align = TextAlign.Center, latest = true)
                 } else Txt(heard.orEmpty(), Role.Said, Modifier.padding(horizontal = Space.L), align = TextAlign.Center, latest = true)
                 1 -> if (message != null) MessageLine(message)
@@ -165,7 +167,7 @@ fun Dock(
 fun VoiceControls(typeLabel: String, onType: () -> Unit, listening: Boolean, mic: @Composable () -> Unit) =
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
         Appear(!listening, sideways = true) {
-            Surface(shape = Corners.press, color = Ink.group, shadowElevation = Measure.Lift) {
+            Surface(shape = Corners.press, color = Ink.group, shadowElevation = Lift.Floating.shadow) {
                 Row(Modifier.height(Measure.Toolbar).padding(horizontal = Space.S), verticalAlignment = Alignment.CenterVertically) {
                     GlyphButton(typeLabel, Glyph.KEYBOARD, onType)
                 }
@@ -188,7 +190,7 @@ fun CaptureFrame(
     val light by animateFloatAsState(if (open) 1f else 0f, if (open) Motion.effects() else Motion.leave(), label = "light")
     // The voice changes many times a second: it is followed here and drawn, never composed.
     val voice = remember { Animatable(0f) }
-    val follow = Motion.fastSpatial<Float>()
+    val follow = Motion.pressFast<Float>()
     val still = Motion.still()
     LaunchedEffect(listening, still) {
         if (listening && !still) snapshotFlow { level().coerceIn(0f, 1f) }.collectLatest { voice.animateTo(it, follow) }
@@ -227,8 +229,8 @@ private fun MessageLine(message: DockMessage) {
     val haptic = rememberHaptics()
     val gone by rememberUpdatedState(message.onGone)
     var drag by remember(message.key) { mutableFloatStateOf(0f) }
-    val away = with(LocalDensity.current) { Measure.Touch.toPx() * 2 }
-    val settle = Motion.spatial<Float>()
+    val away = with(LocalDensity.current) { Measure.Touch.toPx() * Feel.DRAG_TOUCHES }
+    val settle = Motion.press<Float>()
     val leave = Motion.leave<Float>()
     Surface(
         // Gesture: SWIPE_MESSAGE
@@ -242,7 +244,7 @@ private fun MessageLine(message: DockMessage) {
                 },
             )
             .semantics { dismiss { gone(); true } },
-        shape = Corners.content, color = Ink.tonal, contentColor = Ink.onTonal, shadowElevation = Measure.Lift,
+        shape = Corners.content, color = Ink.tonal, contentColor = Ink.onTonal, shadowElevation = Lift.Floating.shadow,
     ) {
         Row(
             Modifier.heightIn(min = Measure.Touch).padding(start = Space.M, end = if (message.button != null) Space.Xs else Space.M, top = Space.Xs, bottom = Space.Xs),
@@ -294,7 +296,7 @@ fun MessageBar(message: DockMessage?) =
 @Composable
 private fun Bar(end: @Composable () -> Unit, content: @Composable RowScope.() -> Unit) =
     // Only as wide as what it holds, centred, with the mic at its end, even inside a container that spans the screen.
-    Surface(Modifier.fillMaxWidth().wrapContentWidth().padding(horizontal = Space.L, vertical = Space.S), shape = Corners.press, color = Ink.group, shadowElevation = Measure.Lift) {
+    Surface(Modifier.fillMaxWidth().wrapContentWidth().padding(horizontal = Space.L, vertical = Space.S), shape = Corners.press, color = Ink.group, shadowElevation = Lift.Floating.shadow) {
         Row(
             Modifier.heightIn(min = Measure.Toolbar).padding(Space.S),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Xs),
@@ -328,7 +330,7 @@ fun Sheet(
     val drag = rememberDragClose(Edge.BOTTOM, onClose)
     Surface(
         modifier.fillMaxWidth().container(Edge.BOTTOM, spoken ?: "").then(drag.follows),
-        shape = Corners.sheet, color = Ink.overlay, shadowElevation = Measure.Lift,
+        shape = Corners.sheet, color = Ink.overlay, shadowElevation = Lift.Grown.shadow,
     ) {
         Column(Modifier.padding(start = Space.L, end = Space.L, bottom = Space.M)) {
             Box(Modifier.fillMaxWidth().then(drag.handle), contentAlignment = Alignment.Center) {
@@ -346,8 +348,6 @@ fun Sheet(
 /** What the mic is doing; it shows each in itself (BLUEPRINT: touches). */
 enum class MicState { Idle, Listening, Busy }
 
-/** How long a press must last to count as holding; anything shorter is a tap. */
-private const val HOLD_MS = 350L
 
 /**
  * The mic. Hold and tap both work (decision 3): a press starts listening at once; releasing after a hold sends, a tap keeps
@@ -366,6 +366,7 @@ fun MicButton(
     onPress: () -> Unit, onHoldEnd: () -> Unit, onTap: () -> Unit, onSlideAway: () -> Unit, large: Boolean = false,
     window: AnswerWindow? = null, onWindowEnd: (AnswerWindow) -> Unit = {}, extended: Boolean = false,
     onFinger: (held: Boolean, away: Boolean) -> Unit = { _, _ -> },
+    onHesitate: () -> Unit = {},
 ) {
     val size = if (large) Measure.MicLarge else Measure.Mic
     val haptic = rememberHaptics()
@@ -375,6 +376,10 @@ fun MicButton(
     val slide by rememberUpdatedState(onSlideAway)
     val windowEnd by rememberUpdatedState(onWindowEnd)
     val finger by rememberUpdatedState(onFinger)
+    val hesitate by rememberUpdatedState(onHesitate)
+    // Held a moment (the line may then say how to cancel, if nothing has been said).
+    var holding by remember { mutableStateOf(false) }
+    LaunchedEffect(holding) { if (holding) { delay(Feel.HESITATE_MS); hesitate() } }
     val reach = with(LocalDensity.current) { size.toPx() * 1.5f }
     var away by remember { mutableStateOf(false) }
     // How far the finger has slid off it: followed in drawing only. [pull] is 0 at the mic, 1 at the point where it cancels.
@@ -382,13 +387,14 @@ fun MicButton(
     var pullY by remember { mutableFloatStateOf(0f) }
     val pull = { (sqrt(pullX * pullX + pullY * pullY) / reach).coerceIn(0f, 1f) }
     val scope = rememberCoroutineScope()
-    val springBack = Motion.spatial<Float>()
+    val springBack = Motion.press<Float>()
+    val lift = with(LocalDensity.current) { Lift.Floating.shadow.toPx() }
     // A rounded square at rest; while listening it moves toward the cookie shape with the voice, so you can see it hears you.
     val morph = remember { Morph(MaterialShapes.Square, MaterialShapes.Cookie9Sided) }
     val rest = Corners.mic
     // The voice level changes many times a second: it is followed here and drawn, never composed.
     val amount = remember { Animatable(0f) }
-    val follow = Motion.fastSpatial<Float>()
+    val follow = Motion.pressFast<Float>()
     val listening = state == MicState.Listening && !away
     LaunchedEffect(listening) {
         if (listening) snapshotFlow { LISTENING_SHAPE + (1f - LISTENING_SHAPE) * level().coerceIn(0f, 1f) }.collectLatest { amount.animateTo(it, follow) }
@@ -406,15 +412,12 @@ fun MicButton(
         if (window == null) left.snapTo(0f) else { haptic(Haptic.Start); left.snapTo(1f); left.runFor(window.millis, 0f); windowEnd(window) }
     }
     val ringInk = Ink.accent
-    val ring = with(LocalDensity.current) { RING_WIDTH.toPx() to RING_GAP.toPx() }
-    // Busy shows only if interpreting takes noticeable time: a quick result never flashes the indicator.
-    var slow by remember { mutableStateOf(false) }
-    LaunchedEffect(state) { slow = false; if (state == MicState.Busy) { delay(BUSY_AFTER_MS); slow = true } }
+    val ring = with(LocalDensity.current) { Measure.Ring.toPx() to Measure.RingGap.toPx() }
     // Room for the answer ring is kept around the mic at all times, so it never covers what is beside it or moves the layout.
-    Box(Modifier.padding(RING_GAP + RING_WIDTH), contentAlignment = Alignment.Center) { Box(
+    Box(Modifier.padding(Measure.RingGap + Measure.Ring), contentAlignment = Alignment.Center) { Box(
         Modifier.marksOrigin().offset { IntOffset((pullX * ELASTIC).roundToInt(), (pullY * ELASTIC).roundToInt()) }
-            .shake(refused).animateContentSize(Motion.spatial())
-            .then(if (wide) Modifier.height(size).widthIn(min = size) else Modifier.size(size))
+            .shake(refused)
+            // What draws outside the mic (the answer ring, its shadow) comes before the resize, which clips what it holds.
             .drawWithContent {
                 drawContent()
                 val f = left.value
@@ -424,7 +427,17 @@ fun MicButton(
                     drawArc(ringInk, -90f, 360f * f, false, topLeft = center - Offset(r, r), size = Size(r * 2, r * 2), style = Stroke(w, cap = StrokeCap.Round))
                 }
             }
-            .fade { look.fade * (1f - (1f - FADED) * pull()) }.clipTo { if (wide) rest else MorphShape(morph, amount.value * (1f - pull())) }.background(container)
+            .fade { look.fade * (1f - (1f - FADED) * pull()) }
+            // Its shadow follows its shape (the cookie, the slide): the same floating lift as the toolbar beside it.
+            // Pulled off, it stretches toward the finger like rubber; only its shape, so the icon stays as it is.
+            .graphicsLayer {
+                val p = pull()
+                shape = if (wide) rest else MorphShape(morph, amount.value * (1f - p), STRETCH * p, atan2(pullY, pullX))
+                clip = true; shadowElevation = lift
+            }
+            .resizes()
+            .then(if (wide) Modifier.height(size).widthIn(min = size) else Modifier.size(size))
+            .background(container)
             .semantics { contentDescription = if (away) cancelLabel else label; role = SemanticsRole.Button; onClick(null) { press(); tap(); true } }
             // Gesture: MIC
             .pointerInput(Unit) {
@@ -434,6 +447,7 @@ fun MicButton(
                     haptic(Haptic.Start)
                     press()
                     away = false
+                    holding = true
                     finger(true, false)
                     while (true) {
                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
@@ -447,10 +461,11 @@ fun MicButton(
                     }
                     when {
                         away -> { haptic(Haptic.Reject); slide() }
-                        System.currentTimeMillis() - startedAt >= HOLD_MS -> holdEnd()
+                        System.currentTimeMillis() - startedAt >= Feel.HOLD_AFTER_MS -> holdEnd()
                         else -> tap()
                     }
                     away = false
+                    holding = false
                     finger(false, false)
                     // Let go anywhere, it springs back to its place.
                     val fromX = pullX; val fromY = pullY
@@ -459,30 +474,26 @@ fun MicButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        when {
-            // The mic's icon gives way to the cancel mark over the last part of the slide, so the point is seen coming.
-            state == MicState.Listening -> Box(contentAlignment = Alignment.Center) {
-                Box(Modifier.fade { 1f - turned(pull()) }) { GlyphIcon(Glyph.MIC, ink) }
-                Box(Modifier.fade { turned(pull()) }) { GlyphIcon(Glyph.CLOSE, ink) }
+        BusyOr(state == MicState.Busy, ink) {
+            when {
+                // The mic's icon gives way to the cancel mark over the last part of the slide, so the point is seen coming.
+                state == MicState.Listening -> Box(contentAlignment = Alignment.Center) {
+                    Box(Modifier.fade { 1f - turned(pull()) }) { GlyphIcon(Glyph.MIC, ink) }
+                    Box(Modifier.fade { turned(pull()) }) { GlyphIcon(Glyph.CLOSE, ink) }
+                }
+                wide -> Row(Modifier.padding(horizontal = Space.Xl), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.M)) {
+                    GlyphIcon(Glyph.MIC, ink)
+                    Txt(label, Role.Action, ink = ink, lines = 1)
+                }
+                else -> GlyphIcon(Glyph.MIC, ink)
             }
-            state == MicState.Busy && slow -> Busy(ink)
-            wide -> Row(Modifier.padding(horizontal = Space.Xl), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-                GlyphIcon(Glyph.MIC, ink)
-                Txt(label, Role.Action, ink = ink, lines = 1)
-            }
-            else -> GlyphIcon(Glyph.MIC, ink)
         }
     } }
 }
 
-/** Busy shows after this long, and not before. */
-private const val BUSY_AFTER_MS = 300L
-
 /** A short time to answer in, by voice, without a press: drawn as a ring that drains around the mic. [key]: each window anew. */
 data class AnswerWindow(val millis: Int, val key: Int)
 
-private val RING_WIDTH = 3.dp
-private val RING_GAP = 4.dp
 
 /** How much of the finger's slide the mic follows: an elastic, so it can be seen to give without leaving its place. */
 private const val ELASTIC = 0.35f
@@ -495,11 +506,39 @@ private const val TURN_FROM = 0.6f
 private const val LISTENING_SHAPE = 0.2f
 
 /** A shape between two of Material's shapes: [morph] at [progress], scaled to the size it is drawn in. The mic and the hero use it. */
-internal class MorphShape(private val morph: Morph, private val progress: Float) : Shape {
+internal class MorphShape(
+    private val morph: Morph, private val progress: Float, private val stretch: Float = 0f, private val toward: Float = 0f,
+) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val path = morph.toPath(progress)
         path.transform(Matrix().apply { scale(size.width, size.height) })
+        if (stretch > 0f) path.transform(stretched(size.width / 2, size.height / 2))
         return Outline.Generic(path)
     }
+
+    /**
+     * Pulled like rubber: longer by [stretch] along the direction [toward] (radians, as the finger went) and narrower across
+     * it, about the centre. Written out as one matrix, so there is no question of which way its parts apply.
+     */
+    private fun stretched(cx: Float, cy: Float): Matrix {
+        val along = 1f + stretch
+        val across = 1f - stretch * NARROWS
+        val c = cos(toward)
+        val s = sin(toward)
+        val a = along * c * c + across * s * s
+        val b = (along - across) * c * s
+        val d = along * s * s + across * c * c
+        return Matrix().apply {
+            values[Matrix.ScaleX] = a; values[Matrix.SkewY] = b
+            values[Matrix.SkewX] = b; values[Matrix.ScaleY] = d
+            values[Matrix.TranslateX] = cx - (a * cx + b * cy)
+            values[Matrix.TranslateY] = cy - (b * cx + d * cy)
+        }
+    }
 }
+
+/** How much narrower across the pull the mic gets for its stretch along it: it keeps roughly its area. */
+private const val NARROWS = 0.6f
+/** How far the mic stretches at the point where letting go cancels. */
+private const val STRETCH = 0.22f
 

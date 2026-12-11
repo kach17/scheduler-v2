@@ -115,6 +115,57 @@ fun main() {
         if (bad.isNotEmpty()) throw AssertionError("\n        " + bad.joinToString("\n        "))
     }
 
+    check("match: words joined or split, a slip of spelling on a longer word, a stray word; short words stay exact; close asks") {
+        fun fresh(vararg seeds: String) = Session().also { s -> seeds.forEach { s.say(it) } }
+        var s = fresh("dentist appointment at 3pm")
+        eq(brief(s.say("move dentest to 4pm")).startsWith("day 12-07 | Moved, Dentist"), true, "a slip of spelling: \"dentest\" is the dentist")
+        s = fresh("dentist appointment at 3pm")
+        eq(brief(s.say("move the dentist thing to 4pm")).startsWith("day 12-07 | Moved, Dentist"), true, "a stray word does not sink the match")
+        s = fresh("workout at 6pm")
+        eq(brief(s.say("move work out to 7pm")).startsWith("day 12-07 | Moved, Workout"), true, "two words said for one")
+        s = fresh("check up at 2pm")
+        eq(brief(s.say("move checkup to 4pm")).startsWith("day 12-07 | Moved, Check up"), true, "one word said for two")
+        s = fresh("gym at 6pm")
+        eq(brief(s.say("cancel gem")), "- | I can't find gem", "short words stay exact: gem is not gym")
+        s = fresh("call mom at 5pm", "call tom at 6pm")
+        eq(brief(s.say("cancel call")).startsWith("ask Which one?"), true, "an exact tie asks")
+        s = fresh("dentist appointment at 3pm", "dental floss")
+        eq(brief(s.say("cancel dent")).startsWith("ask Which one?"), true, "two close matches ask")
+        eq(Match.score(listOf("aldy"), listOf("aldi")), 0f, "four letters: too short for a slip")
+        eq(Match.score(listOf("dentest"), listOf("dentist")) >= Match.ACT, true)
+    }
+
+    check("guesses: the first unless it means nothing, then the first other that does; a result is never changed") {
+        val s = Session().also { it.say("dentist appointment at 3pm") }
+        fun heard(first: String, vararg others: String) = brief(s.send(Input.Text("v${first.hashCode()}${others.size}", first, Source.VOICE, alternatives = others.toList())))
+        eq(heard("cancel the dancest party", "cancel the dentist").startsWith("day 12-07 | Deleted, Dentist"), true, "the first finds nothing: the next guess that does is used")
+        s.say("undo")
+        eq(heard("move dentist to 4pm", "move dentist to 5pm").contains("16:00"), true, "the first works: it is kept")
+        s.say("undo")
+        eq(heard("cancel the zebra", "cancel the giraffe"), "- | I can't find the zebra", "none works: the first, and its own failure")
+    }
+
+    check("misheard: a first guess that would add a near-duplicate asks \"A new one, or move …?\"; never decided silently") {
+        fun aldi() = Session().also { it.say("go to aldi at 5pm") }
+        fun heard(s: Session, first: String, vararg others: String) =
+            brief(s.send(Input.Text("v${first.hashCode()}${others.size}", first, Source.VOICE, alternatives = others.toList())))
+        var s = aldi()
+        eq(heard(s, "audi at 6pm", "aldi at 6pm"), "ask A new one, or move Go to aldi? [Add new/Move Go to aldi]", "another guess names one of yours: one question")
+        eq(brief(s.say("move")), "day 12-07 | Moved, Go to aldi [Undo]", "move: theirs, to the time said")
+        s = aldi(); heard(s, "audi at 6pm", "aldi at 6pm")
+        eq(brief(s.say("add new")), "day 12-07 | Added, Audi [Undo]", "add new: the first guess, as said")
+        s = aldi()
+        eq(heard(s, "audi at 6pm"), "day 12-07 | Added, Audi, Today 18:00 [Undo]", "no other guess: added as said")
+        s = aldi()
+        eq(heard(s, "swim at 6pm", "swim at 6 pm"), "day 12-07 | Added, Swim, Today 18:00 [Undo]", "a truly new thing: added, no question")
+    }
+
+    check("vocabulary: the parser's shorthand never rewrites the person's own words") {
+        val s = Session().also { it.say("lunch with wed crew at 1pm") }
+        eq(brief(s.say("move wed crew to 2pm")), "day 12-07 | Moved, Lunch with wed crew [Undo]", "\"wed\" is theirs here, not Wednesday")
+        eq(Vocabulary.yours(s.engine.snapshot).contains("wed"), true)
+    }
+
     check("engine: example tables (input to reply)") {
         val bad = runExamples()
         if (bad.isNotEmpty()) throw AssertionError("\n        " + bad.joinToString("\n        "))

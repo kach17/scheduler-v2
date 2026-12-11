@@ -1,6 +1,7 @@
 package sched.engine
 
 import sched.parser.Correction
+import sched.parser.Command as Parsed
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -39,6 +40,8 @@ class Engine(
     private class Pending(val slot: Slot, val then: (Any) -> Command?, val askedAt: LocalDateTime, val tries: Int = 0)
 
     @Volatile private var pending: Pending? = null
+    /** Times in a row nothing was heard: the first passes quietly. */
+    private var heardNothing = 0
     /**
      * What the person was just dealing with, in one place: the item last touched ("it"), the one just made (a correction
      * may follow), and the one that just rang ("done" or "later" alone). Each with when, so each can go stale.
@@ -71,12 +74,16 @@ class Engine(
         pending?.let { if (Duration.between(it.askedAt, now) > QUESTION_LIFETIME) pending = null }
         val turned = c.moment != minute
         val outputs = ArrayList<Output>()
+        if (input !is Input.Fault && input !is Input.Tick) heardNothing = 0
         val reply = when (input) {
-            is Input.Fault -> failed(input.failure, input.missing?.label ?: "", c, input.missing)
+            // Feedback in proportion to what was meant (DESIGN.md, Principles): nothing heard once is a brush or a silent hold, and
+            // says nothing (the mic shakes); twice in a row it is a real problem, and the keyboard is offered.
+            is Input.Fault -> if (input.failure == Failure.NOTHING_HEARD && heardNothing++ == 0) Reply(null, null, null)
+                else failed(input.failure, input.missing?.label ?: "", c, input.missing)
             is Input.Run -> { pending = null; run(input.command, c) }
             is Input.Drop -> { pending = null; Reply(null, null, null) }
             is Input.Pick -> pending?.let { p -> p.slot.read(Answer.Picked(input.index), now)?.let { answer(p, it, c) } } ?: Reply(null, null, null)
-            is Input.Text -> text(input.text, c)
+            is Input.Text -> heard(input, c)
             is Input.Tick -> Reply(null, null, null)
             is Input.Ring -> { ringFor(input.item, input.at, c)?.let { outputs += Output.Ring(it) }; Reply(null, null, null) }
             is Input.Started -> {
@@ -146,6 +153,9 @@ class Engine(
     /** Everything with no time now, behind the top bar's to-do button. */
     fun toDo(): ToDoModel = toDoView.get(snapshot, now(), Unit)
     fun formModel(draft: FormDraft, opened: FormDraft, moreOpen: Boolean, tried: Boolean): FormModel = FormModel.of(draft, opened, moreOpen, tried, now())
+    /** The titles the recognizer is asked to favour while listening, so a name like "Aldi" is heard as itself, not "Audi". */
+    fun voiceWords(): List<String> = Vocabulary.favoured(snapshot, now().today)
+
     fun settingsModel(): SettingsModel = SettingsModel.of(snapshot.settings, requirements(), now(), store.unreadable)
     /** How a setting's value reads ("15 min", "Twice", "22:00"). */
     fun <T : Any> show(setting: Setting<T>, value: T): String = setting.show(value, now())
@@ -229,19 +239,89 @@ class Engine(
         val p = pending
         if (p != null) {
             p.slot.read(Answer.Said(t), c.now)?.let { return answer(p, it, c) }
-            if (words(t).joinToString(" ") in DISMISS) { pending = null; return said(Words.NOTHING_CHANGED, c) }
-            val parsed = parser.parse(t, c.now)
+            // "Never mind": the question closing is the answer; nothing more is said.
+            if (words(t).joinToString(" ") in DISMISS) { pending = null; return Reply(null, null, null) }
+            val parsed = parser.parse(t, c.now, yours)
             if (parsed.isAboutExisting()) { pending = null; return run(parsed.toCommand(), c) }
             return unclear(p, c)
         }
         val fresh = recent.made?.takeIf { Duration.between(it.second, c.now) <= CORRECTION_WINDOW }
         if (fresh != null) Correction.moment(t, c.now)?.let { return run(Move(Target.Id(fresh.first), Motion.To(it), correction = true), c) }
-        return run(parser.parse(t, c.now).toCommand(), c)
+        return run(parser.parse(t, c.now, yours).toCommand(), c)
     }
+
+    /** The person's own words, which the parser's shorthand never rewrites. */
+    private val yours: Set<String> get() = Vocabulary.yours(snapshot)
+
+    /**
+     * Words heard or typed: the recognizer's guess to act on ([chosen]); and when the first would add something new at a time
+     * while another guess plainly names one of the person's open items, the one question "A new one, or move …?" instead of a
+     * near-duplicate ("audi at 6pm" beside "Go to Aldi"). Never decided silently.
+     */
+    private fun heard(input: Input.Text, c: Context): Reply {
+        val t = chosen(input, c)
+        if (t == input.text && pending == null) misheard(input, c)?.let { return run(it, c) }
+        return text(t, c)
+    }
+
+    private fun misheard(input: Input.Text, c: Context): Command? {
+        if (input.alternatives.isEmpty()) return null
+        val parsed = parser.parse(input.text, c.now, yours)
+        val at = when (parsed) {
+            is Parsed.Open -> parsed.said.at
+            is Parsed.CreateAppointment -> parsed.at
+            is Parsed.CreateTask -> parsed.at
+            is Parsed.AddReminder -> parsed.at
+            else -> return null
+        }
+        if (at.isEmpty) return null
+        val first = parsed.toCommand()
+        val adds = first.resolve(snapshot, c).let { it is Resolution.Apply && it.seq > 0 }
+        if (!adds) return null
+        val yoursNamed = input.alternatives.firstNotNullOfOrNull { named(it, c) } ?: return null
+        return NewOrMove(first, yoursNamed.target, at, yoursNamed.item.title)
+    }
+
+    /** The one open item these words plainly name, if any. */
+    private fun named(t: String, c: Context): Occurrence? {
+        val said = when (val p = parser.parse(t, c.now, yours)) {
+            is Parsed.Open -> p.said.words
+            is Parsed.CreateAppointment -> words(p.title).toList()
+            is Parsed.CreateTask -> words(p.title).toList()
+            is Parsed.AddReminder -> words(p.title).toList()
+            else -> return null
+        }
+        return (anchor(snapshot, c, said, open = true) as? Anchor.One)?.occ
+    }
+
+    /**
+     * Which of the recognizer's guesses to act on: the first, unless it means nothing to act on (not understood, or nothing found);
+     * then the first other guess that does. Each is only looked at, never run, so a guess can turn a failure into a result but
+     * never change a result: a first guess that asks a question is kept, as said. None works: the first, and its own failure.
+     */
+    private fun chosen(input: Input.Text, c: Context): String {
+        if (input.alternatives.isEmpty() || works(input.text, c)) return input.text
+        return input.alternatives.firstOrNull { works(it, c) } ?: input.text
+    }
+
+    /** Whether these words would lead anywhere, taking the same path as [text] without acting. */
+    private fun works(t: String, c: Context): Boolean {
+        pending?.let { p ->
+            if (p.slot.read(Answer.Said(t), c.now) != null) return true
+            val parsed = parser.parse(t, c.now, yours)
+            return parsed.isAboutExisting() && leads(parsed.toCommand().resolve(snapshot, c))
+        }
+        val fresh = recent.made?.takeIf { Duration.between(it.second, c.now) <= CORRECTION_WINDOW }
+        if (fresh != null && Correction.moment(t, c.now) != null) return true
+        return leads(parser.parse(t, c.now, yours).toCommand().resolve(snapshot, c))
+    }
+
+    private fun leads(r: Resolution) = !(r is Resolution.Fail && (r.failure == Failure.NOT_UNDERSTOOD || r.failure == Failure.NOT_FOUND))
 
     private fun answer(p: Pending, value: Any, c: Context): Reply {
         pending = null
-        val next = p.then(value) ?: return said(Words.NOTHING_CHANGED, c)
+        // Answered with nothing to do ("no"): the question closing is the answer.
+        val next = p.then(value) ?: return Reply(null, null, null)
         return run(next, c)
     }
 

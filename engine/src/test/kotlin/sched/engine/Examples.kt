@@ -47,7 +47,7 @@ seed: dentist appointment tomorrow at 3pm
 remind me to call mom => ask When? [Today 08:15/Today 18:00/Tomorrow 09:00]
 cancel the gym => - | I can't find the gym
 remind me to call mom => ask When? [Today 08:15/Today 18:00/Tomorrow 09:00]
-never mind => - | Okay, nothing changed
+never mind => -
 what's next => read Next: 15:00 Dentist appointment
 
 # A clash adds it anyway and says so
@@ -57,7 +57,7 @@ meeting tomorrow 12:30 to 1:30pm => day 12-08 | Added, Meeting, overlaps Lunch w
 # The same thing captured twice asks first
 seed: dentist appointment tomorrow at 3pm
 dentist appointment tomorrow at 3pm => ask You already have Dentist appointment Tomorrow 15:00. Add it again? [Yes/No]
-no => - | Okay, nothing changed
+no => -
 dentist appointment tomorrow at 3pm => ask You already have Dentist appointment Tomorrow 15:00. Add it again? [Yes/No]
 @pick 1 => day 12-08 | Added, Dentist appointment, overlaps Dentist appointment [Undo]
 
@@ -145,8 +145,11 @@ what tasks do I have => read Tasks:
 call mom at 5pm => - | Couldn't save. Nothing changed
 what's on today => read Today:
 
-# Speech failures and things not understood
+# Speech failures and things not understood: nothing heard once passes quietly (a brush, a silent hold), twice in a row offers typing
+@nothing => -
 @nothing => - | I didn't catch that [Type it]
+call mom at 5pm => day 12-07 | Added, Call mom [Undo]
+@nothing => -
 @voice what is the capital of france => - | I didn't understand that [Type it]
 what is the capital of france => - | I didn't understand that
 

@@ -27,6 +27,7 @@ class AndroidPlatform(private val activity: Activity) : Platform {
     })
 
     override fun whenQuiet(then: () -> Unit) = App.of(activity).speaker.whenQuiet(then)
+    override fun hush() = App.of(activity).speaker.hush()
     override val screenReader get() = activity.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
 
     override fun readTime(millis: Int, hasButton: Boolean): Int {

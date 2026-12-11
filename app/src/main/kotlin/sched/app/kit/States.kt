@@ -4,6 +4,11 @@ package sched.app.kit
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -49,15 +54,30 @@ val Look.fade: Float get() = if (this == Look.STEPPED_BACK || this == Look.UNAVA
 
 
 /**
- * The one fill (BLUEPRINT: touches): how strongly it tints whatever it fills, whether a hold, a block happening
- * now, or the time left to undo.
+ * The one fill (BLUEPRINT: touches), drawn the one way: from the start edge, [part] of the width (0 to 1), in [ink] at the fill's
+ * strength. A hold filling and the time left to undo are the same thing to the eye.
  */
-const val FILL = 0.16f
+fun DrawScope.drawFill(ink: Color, part: Float) {
+    if (part > 0f) drawRect(ink.copy(alpha = FILL), size = size.copy(width = size.width * part.coerceAtMost(1f)))
+}
 
+private const val FILL = 0.16f
 
-/** Busy: Material's loading indicator, inside the thing that was touched. */
+/** How long "just happened" shows: the one pulse, then the thing is at rest again. */
+const val JUST_HAPPENED_MS = 2_000L
+
+/**
+ * Busy, inside the thing that was touched (BLUEPRINT: empty and busy): its [content] until the work has taken [BUSY_AFTER_MS],
+ * then Material's loading indicator in its place, so a quick result never flashes it. The one place busy is shown.
+ */
 @Composable
-fun Busy(color: Color, modifier: Modifier = Modifier) = LoadingIndicator(modifier.size(Measure.Icon + Space.S), color = color)
+fun BusyOr(busy: Boolean, color: Color, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(busy) { slow = false; if (busy) { delay(BUSY_AFTER_MS); slow = true } }
+    Swap(busy && slow) { shown -> if (shown) LoadingIndicator(modifier.size(Measure.Icon + Space.S), color = color) else content() }
+}
+
+private const val BUSY_AFTER_MS = 300L
 
 /** The one line shown where there is nothing. */
 @Composable
@@ -69,6 +89,6 @@ enum class Chevron(val turn: Float) { Forward(0f), Down(90f), Up(270f) }
 /** The chevron turns to its new way rather than flipping: opening and closing are the same motion, both ways. */
 @Composable
 fun ChevronIcon(way: Chevron) {
-    val turn by animateFloatAsState(way.turn, Motion.fastSpatial(), label = "chevron")
+    val turn by animateFloatAsState(way.turn, Motion.settle(), label = "chevron")
     GlyphIcon(Glyph.CHEVRON, Ink.quiet, turn = { turn })
 }

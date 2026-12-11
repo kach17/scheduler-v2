@@ -150,7 +150,7 @@ fun BoxScope.TopPanel(open: Boolean, label: String, onClose: () -> Unit, content
         Appear(open, fromTop = true, grow = true) {
             // Its handle at the foot drags it back up, as a sheet's drags it down.
             val drag = rememberDragClose(Edge.TOP, onClose)
-            Surface(Modifier.fillMaxWidth().container(Edge.TOP, label).then(drag.follows), shape = Corners.panel, color = Ink.overlay, shadowElevation = Measure.Lift) {
+            Surface(Modifier.fillMaxWidth().container(Edge.TOP, label).then(drag.follows), shape = Corners.panel, color = Ink.overlay, shadowElevation = Lift.Grown.shadow) {
                 Column {
                     Column(
                         // Gesture: SCROLL

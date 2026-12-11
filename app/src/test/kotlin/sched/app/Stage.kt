@@ -47,11 +47,12 @@ class FakePlatform : Platform {
     override val micAllowed = true
     override fun fix(r: Requirement) {}
     override fun voice(hearing: (String) -> Unit, level: (Float) -> Unit, heard: (Input) -> Unit) = object : VoiceControl {
-        override fun start() { hearing(next.removeFirstOrNull() ?: this@FakePlatform.hearing); level(0.7f) }
+        override fun start(favour: List<String>) { hearing(next.removeFirstOrNull() ?: this@FakePlatform.hearing); level(0.7f) }
         override fun stop() { sends?.let { sends = null; heard(Input.Text("voice${it.hashCode()}", it, Source.VOICE)) } }
         override fun cancel() {}
     }
     override fun whenQuiet(then: () -> Unit) = then()
+    override fun hush() {}
     override val screenReader = false
     override fun readTime(millis: Int, hasButton: Boolean) = millis
     override fun write(uri: Uri, text: String) = true
