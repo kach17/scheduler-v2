@@ -69,7 +69,7 @@ Tones: main (the one primary), tonal (Cancel, Today, a step), option (a choice n
 - **Colour, by meaning:** ground · overlay (containers grown open, with a shadow) · group (blocks, rows, the toolbar) · option (a choice not taken) · band (sleep hours) · accent (now-line, selected, the one primary) · soft accent (the next thing, allowed) · tonal (a message, time gone in a block, Cancel, Today) · warm (needs you) · remove (Delete only) · ink. Surfaces are told apart by their fill, never by an edge; `Contrast` checks words and fills, light and dark.
 - **Type:** Material roles only (`Role`). The largest is a screen's or a question's own title. Emphasized for titles, the next block and large buttons; regular elsewhere. Only the next block is in large type: one happening now shows itself by its fill.
 - **Space:** 4, 8, 12, 16, 24. Margin 16. Touch target 48.
-- **Lift (`Lift`), by what a thing is:** floating over the day (the toolbar, the mic, a message, the typing bar) · grown open from an edge (a sheet, a panel). The mic's shadow follows its shape.
+- **Lift (`Lift`), by what a thing is:** floating over the day (the toolbar, the mic, a message) · grown open from an edge (a sheet, a panel, typing on the keyboard). The mic's shadow follows its shape.
 - **Shapes (`Corners`):** pressed things are round, the mic a rounded square · content has one radius · anything in a group, rows or buttons, is round at the group's ends and tight inside · a grown container is square against its edge, extra-large away from it.
 - **Marks:** tick = done · bell = reminder · nothing else.
 

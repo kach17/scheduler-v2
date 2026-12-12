@@ -22,9 +22,9 @@ if grep -rnE 'MaterialTheme\.|Color\(|clickable|pointerInput|LocalDate\.now|Loca
 fi
 echo "ok    screens use only the kit"
 
-# One Back rule, in one place: the kit's BackToClose handles Back, and only the shell uses it (BLUEPRINT: containers).
-if grep -rln "BackHandler" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Container.kt$" \
-    || grep -rln "BackToClose(" app/src/main/kotlin | grep -vE "^app/src/main/kotlin/sched/app/(kit/Container|ui/Shell)\.kt$"; then
+# One Back rule, in one place: the kit's BackToClose (Gestures.kt) handles Back, and only the shell uses it (BLUEPRINT: containers).
+if grep -rln "BackHandler" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Gestures.kt$" \
+    || grep -rln "BackToClose(" app/src/main/kotlin | grep -vE "^app/src/main/kotlin/sched/app/(kit/Gestures|ui/Shell)\.kt$"; then
     echo "FAIL  Back is handled outside the shell"; exit 1
 fi
 echo "ok    one Back rule"
@@ -63,10 +63,18 @@ fi
 echo "ok    sizes come from dimens"
 
 # Only presses bounce (BLUEPRINT: motion): the bouncing springs (Motion.press) only where something answers a press.
-if grep -rln "Motion\.press" app/src/main/kotlin | grep -vE "kit/(Press|Theme|Buttons|Container|Bottom|Motion)\.kt$"; then
+if grep -rln "Motion\.press" app/src/main/kotlin | grep -vE "kit/(Press|Theme|Buttons|Gestures|Bottom|Motion)\.kt$"; then
     echo "FAIL  something bounces that was not pressed; use Motion.settle"; exit 1
 fi
 echo "ok    only presses bounce"
+
+# Motion lives in two places (BLUEPRINT: motion): what moves on its own in kit/Motion.kt, what moves with the finger in
+# kit/Gestures.kt. Everywhere else uses their named motions, never the animation tools themselves.
+if grep -rnE "animate(Color|Float|Dp|Int|Offset)AsState\(|\bAnimatable\(|\banimate\(|\btween\(|\bspring\(|\.animateTo\(" app/src/main/kotlin \
+    | grep -vE "^app/src/main/kotlin/sched/app/kit/(Motion|Gestures)\.kt:"; then
+    echo "FAIL  motion made by hand; use a named motion from Motion.kt or Gestures.kt"; exit 1
+fi
+echo "ok    motion comes from its two places"
 
 # Busy is shown one way, after 300 ms, by BusyOr (BLUEPRINT: empty and busy).
 if grep -rln "LoadingIndicator" app/src/main/kotlin | grep -v "kit/States.kt$"; then
@@ -87,7 +95,7 @@ fi
 echo "ok    no edges"
 
 # One haptic vocabulary: only the kit's rememberHaptics vibrates (BLUEPRINT: haptics).
-if grep -rln "performHapticFeedback" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Press.kt$"; then
+if grep -rln "performHapticFeedback" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Gestures.kt$"; then
     echo "FAIL  something vibrates outside the haptic vocabulary"; exit 1
 fi
 echo "ok    one haptic vocabulary"
@@ -116,7 +124,7 @@ fi
 echo "ok    motion is read when drawing"
 
 # One press (BLUEPRINT: presses): only the kit's rememberPress reads whether something is held.
-if grep -rln "collectIsPressedAsState" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Press.kt$"; then
+if grep -rln "collectIsPressedAsState" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Gestures.kt$"; then
     echo "FAIL  a press is read outside rememberPress"; exit 1
 fi
 echo "ok    one press"
@@ -177,7 +185,7 @@ fi
 echo "ok    one message"
 
 # One container contract (BLUEPRINT: containers): only the kit's container() previews Back and tells a screen reader it opened.
-if grep -rn "shrinksWithBack\|paneTitle" app/src/main/kotlin --include=*.kt | grep -v "import \|/kit/Container\.kt:"; then
+if grep -rn "shrinksWithBack\|paneTitle" app/src/main/kotlin --include=*.kt | grep -vE "import |/kit/(Container|Gestures)\.kt:"; then
     echo "FAIL  a container held its own way; use Modifier.container"; exit 1
 fi
 echo "ok    one container contract"
@@ -208,8 +216,8 @@ print("ok    every word a person reads is in Words")
 PY
 
 # Time running out (BLUEPRINT: time running out): one real-time clock, and no screen keeps its own delay for it.
-if grep -rln "withFrameMillis" app/src/main/kotlin | grep -v "/kit/Timed\.kt$" || grep -rln "delay(" app/src/main/kotlin/sched/app/ui | grep -v "/ui/Days\.kt$"; then
-    echo "FAIL  time kept outside the one clock (kit/Timed.kt)"; exit 1
+if grep -rln "withFrameMillis" app/src/main/kotlin | grep -v "/kit/Motion\.kt$" || grep -rln "delay(" app/src/main/kotlin/sched/app/ui | grep -v "/ui/Days\.kt$"; then
+    echo "FAIL  time kept outside the one clock (kit/Motion.kt, runFor)"; exit 1
 fi
 echo "ok    one clock for time running out"
 

@@ -2,7 +2,7 @@
 
 package sched.app.kit
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -15,7 +15,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import sched.engine.Look
@@ -91,7 +90,7 @@ enum class Chevron(val turn: Float) { Forward(0f), Down(90f), Up(270f) }
 /** The chevron turns to its new way rather than flipping: opening and closing are the same motion, both ways. */
 @Composable
 fun ChevronIcon(way: Chevron) {
-    val turn by animateFloatAsState(way.turn, Motion.settle(), label = "chevron")
+    val turn by rememberTurn(way.turn, "chevron")
     GlyphIcon(Glyph.CHEVRON, Ink.quiet, turn = { turn })
 }
 

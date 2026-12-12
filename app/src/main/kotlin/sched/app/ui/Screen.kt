@@ -326,7 +326,7 @@ class Screen(
     fun toggleMonth() = fromBar(Mode.Month)
     fun openSettings() = fromBar(Mode.Settings)
     fun chooseDay(d: LocalDate) { day = d; nav = nav.close() }
-    fun monthToday() { nav = nav.close(); backToToday() }
+    fun monthToday() = backToToday()
 
     /** The capture screen's to-do count: the list grows from the dock. */
     fun openToDo() { nav = nav.open(Mode.ToDo) }

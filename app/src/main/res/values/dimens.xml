@@ -18,7 +18,6 @@
     <dimen name="button">40dp</dimen>     <!-- a button in a bar or a row -->
     <dimen name="button_large">56dp</dimen> <!-- a sheet's own buttons -->
     <dimen name="panel_max">420dp</dimen> <!-- the most a grown top bar takes; more scrolls inside it -->
-    <dimen name="bar_text">220dp</dimen>  <!-- the typing field in the dock -->
     <dimen name="hour">90dp</dimen>       <!-- one hour of the timeline: 1.5 dp a minute -->
     <dimen name="gutter">84dp</dimen>     <!-- the screen margin and the hour labels' column: "10:00 PM" fits on one line -->
     <dimen name="block_min">32dp</dimen>  <!-- a five-minute item stays tappable -->

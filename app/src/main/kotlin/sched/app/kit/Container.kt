@@ -1,36 +1,27 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 
 package sched.app.kit
 
-import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.animate
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.offset
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.FloatState
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.staticCompositionLocalOf
-import kotlin.coroutines.cancellation.CancellationException
-import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 
 /*
  * The container contract (BLUEPRINT: containers): everything that opens is held the same way. Back closes it and previews it
@@ -49,75 +40,38 @@ enum class Edge(val origin: TransformOrigin) {
 fun Modifier.container(edge: Edge, title: String?): Modifier =
     shrinksWithBack(edge.origin).semantics { if (title != null) paneTitle = title; isTraversalGroup = true }
 
-/** How far Back has been dragged (0 to 1) while something can be closed. */
-private val LocalBack = staticCompositionLocalOf<FloatState> { mutableFloatStateOf(0f) }
-
 /**
- * The one Back rule (BLUEPRINT: containers): while something is [open], Back closes it, and dragging Back from the edge shrinks it first
- * ([shrinksWithBack]), so letting go is no surprise. With nothing open, Back is the phone's own: it leaves, showing where to.
- * [what] is what is open: something new opening starts at full size.
+ * Something grown open over the day from an [edge] (BLUEPRINT: containers): the dock into a sheet from the bottom, the top bar
+ * into a panel from the top. One container for both, so they look, scroll and close alike: the overlay tone with its shadow,
+ * square against its edge and round away from it, its handle on the side away from the edge, dragged toward the edge to close.
+ * What does not fit scrolls inside [cap]; [header] stays above what scrolls, [footer] below it. A screen reader is told
+ * [label] when it opens and reads it as one group.
  */
 @Composable
-fun BackToClose(open: Boolean, what: Any?, onBack: () -> Unit, content: @Composable () -> Unit) {
-    val drag = remember { mutableFloatStateOf(0f) }
-    // Closed by Back, it folds away from where the drag left it; only what opens next starts again at full size.
-    LaunchedEffect(what) { if (open) drag.floatValue = 0f }
-    // Gesture: BACK
-    PredictiveBackHandler(open) { events ->
-        try {
-            events.collect { drag.floatValue = it.progress }
-            onBack()
-        } catch (e: CancellationException) {
-            drag.floatValue = 0f
-            throw e
+fun Grown(
+    edge: Edge, label: String, onClose: (() -> Unit)?, modifier: Modifier = Modifier, cap: Modifier = Modifier,
+    header: @Composable ColumnScope.() -> Unit = {}, footer: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val top = edge == Edge.TOP
+    val drag = rememberDragClose(edge, onClose)
+    val handle: @Composable () -> Unit = {
+        Box(Modifier.fillMaxWidth().then(drag.handle), contentAlignment = Alignment.Center) {
+            if (onClose != null) BottomSheetDefaults.DragHandle() else Box(Modifier.padding(top = Space.L))
         }
     }
-    CompositionLocalProvider(LocalBack provides drag, content = content)
-}
-
-/** What Back would close shrinks toward [origin] (its fixed edge) as Back is dragged. Only through [container]. */
-@Composable
-private fun Modifier.shrinksWithBack(origin: TransformOrigin): Modifier {
-    val drag = LocalBack.current
-    return graphicsLayer {
-        val s = 1f - BACK_SHRINK * drag.floatValue
-        scaleX = s; scaleY = s; transformOrigin = origin
+    Surface(
+        modifier.fillMaxWidth().container(edge, label).then(drag.follows),
+        shape = if (top) Corners.panel else Corners.sheet, color = Ink.overlay, shadowElevation = Lift.Grown.shadow,
+    ) {
+        Column(Modifier.padding(start = Space.L, end = Space.L, top = if (top) Space.S else 0.dp, bottom = if (top) 0.dp else Space.M)) {
+            if (!top) handle()
+            header()
+            // Gesture: SCROLL
+            Column(Modifier.weight(1f, fill = false).then(cap).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S), content = content)
+            // Its message, then its buttons, one under the other: they never share a place.
+            if (footer != null) Column(Modifier.padding(top = Space.S), verticalArrangement = Arrangement.spacedBy(Space.S)) { footer() }
+            if (top) handle()
+        }
     }
-}
-
-/** How much smaller something is with Back dragged all the way. */
-private const val BACK_SHRINK = 0.1f
-
-/** A container dragged back toward its edge: [follows] goes on the container, [handle] on what the finger takes. */
-class DragClose(val follows: Modifier, val handle: Modifier)
-
-/**
- * Dragging a container back toward its [edge] closes it (BLUEPRINT: containers), the same for a sheet, a panel and the capture
- * dock: it follows the finger; past two touch heights a tick says letting go will close it, and letting go there calls
- * [onClose]; short of it, it settles back. Null [onClose]: it cannot be dragged.
- */
-@Composable
-fun rememberDragClose(edge: Edge, onClose: (() -> Unit)?): DragClose {
-    var drag by remember { mutableFloatStateOf(0f) }
-    val past = remember { booleanArrayOf(false) }
-    val closeAt = with(LocalDensity.current) { Measure.Touch.toPx() * Feel.DRAG_TOUCHES }
-    val settle = Motion.press<Float>()
-    val haptic = rememberHaptics()
-    val close by rememberUpdatedState(onClose)
-    // Toward its edge only: down for what lives at the bottom, up for what lives at the top.
-    val toward = if (edge == Edge.TOP) -1f else 1f
-    val state = rememberDraggableState { d ->
-        drag = ((drag + d) * toward).coerceAtLeast(0f) * toward
-        val now = abs(drag) > closeAt
-        if (now != past[0]) { past[0] = now; haptic(Haptic.Tick) }
-    }
-    // Gesture: DRAG_CLOSE
-    val handle = if (onClose == null) Modifier else Modifier.draggable(
-        state = state, orientation = Orientation.Vertical,
-        onDragStopped = {
-            if (abs(drag) > closeAt) close?.invoke()
-            else { past[0] = false; animate(drag, 0f, animationSpec = settle) { v, _ -> drag = v } }
-        },
-    )
-    return DragClose(Modifier.offset { IntOffset(0, drag.roundToInt()) }, handle)
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -28,14 +29,16 @@ import sched.engine.Look
 
 /**
  * Rows that belong together, in one container colour with small gaps and corners by position, under an optional quiet label.
- * Each item draws one row in the shape it is given.
+ * Each item draws one row in the shape it is given. With [id], change shows as movement, as on the day (Motion: [Changing]): a
+ * new row comes in, one that went (settled, finished) folds away where it was, and the others make room.
  */
 @Composable
-fun <T> Group(label: String?, items: List<T>, modifier: Modifier = Modifier, row: @Composable (T, Shape) -> Unit) =
+fun <T> Group(label: String?, items: List<T>, modifier: Modifier = Modifier, id: ((T) -> Any)? = null, row: @Composable (T, Shape) -> Unit) =
     // A row that goes (a setup row once granted) folds away instead of vanishing.
     Column(modifier.fillMaxWidth().resizes(), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
         if (label != null) Txt(label, Role.Label, Modifier.padding(start = Space.L, top = Space.L, bottom = Space.Xs), heading = true)
-        items.forEachIndexed { i, item -> Box(Modifier.fillMaxWidth().staggerIn(i)) { row(item, Corners.row(i, items.size)) } }
+        if (id == null) items.forEachIndexed { i, item -> Box(Modifier.fillMaxWidth().staggerIn(i)) { row(item, Corners.row(i, items.size)) } }
+        else Changing(items, id) { item, i, n -> Box(Modifier.fillMaxWidth().staggerIn(i)) { row(item, Corners.row(i, n)) } }
     }
 
 /**
@@ -46,8 +49,8 @@ fun <T> Group(label: String?, items: List<T>, modifier: Modifier = Modifier, row
 @Composable
 fun ValueRow(
     label: String, value: String?, shape: Shape, onClick: () -> Unit, detail: String? = null, look: Look = Look.REST, chevron: Chevron? = null,
-    busy: Boolean = false, onFinish: (() -> Unit)? = null, finishLabel: String? = null,
-) = Tap(onClick, Modifier.fillMaxWidth(), look, shape = shape, onHold = onFinish, holdLabel = finishLabel) {
+    busy: Boolean = false, onFinish: (() -> Unit)? = null, finishLabel: String? = null, origin: Any? = null,
+) = Tap(onClick, Modifier.fillMaxWidth(), look, shape = shape, onHold = onFinish, holdLabel = finishLabel, origin = origin) {
     RowLayout(
         label, detail, if (look == Look.NEEDS_YOU) Ink.onWarm else Ink.quiet,
         value = if (value != null) ({ Txt(value, Role.Quiet, ink = look.valueInk()) }) else null,
@@ -87,10 +90,10 @@ private const val IN_PLACE_LETTERS = 10
 fun StepRow(
     label: String, detail: String?, step: String?, shape: Shape, onClick: () -> Unit, onStep: () -> Unit,
     glyph: Glyph? = null, busy: Boolean = false, done: Boolean = false, stepTone: Tone = Tone.Tonal,
-    onFinish: (() -> Unit)? = null, finishLabel: String? = null,
+    onFinish: (() -> Unit)? = null, finishLabel: String? = null, origin: Any? = null,
 ) = Tap(
     onClick, Modifier.fillMaxWidth(), shape = shape, base = if (done) Ink.accentSoft else Ink.group, baseContent = if (done) Ink.onAccentSoft else Ink.main,
-    onHold = onFinish, holdLabel = finishLabel,
+    onHold = onFinish, holdLabel = finishLabel, origin = origin,
 ) {
     RowLayout(
         label, detail, Color.Unspecified, glyph, endPadding = Space.S,
@@ -145,11 +148,15 @@ private fun RowLayout(
 private const val STACK_AT = 1.5f
 
 /**
- * The title field, as the first row of its group: one line, a sentence's capital. A missing title needs you: the row turns warm
+ * The one text field, as a row: the form's title (the first row of its group) and the typing sheet's line are the same thing.
+ * One line, a sentence's capital; the keyboard's own key does [action] ([onAction]). A [problem] needs you: the row turns warm
  * and says so, the same as a missing time (never red: red only takes something away).
  */
 @Composable
-fun TitleField(value: String, onValue: (String) -> Unit, label: String, problem: String?, shape: Shape, focus: FocusRequester? = null) {
+fun Field(
+    value: String, onValue: (String) -> Unit, label: String, shape: Shape, modifier: Modifier = Modifier, problem: String? = null,
+    focus: FocusRequester? = null, action: ImeAction = ImeAction.Done, onAction: (() -> Unit)? = null,
+) {
     val look = if (problem != null) Look.NEEDS_YOU else Look.REST
     val container = look.container(Ink.group)
     TextField(
@@ -158,8 +165,9 @@ fun TitleField(value: String, onValue: (String) -> Unit, label: String, problem:
             focusedContainerColor = container, unfocusedContainerColor = container,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
         ),
-        modifier = Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
+        modifier = modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
         label = { Text(label) }, supportingText = if (problem != null) ({ Text(problem) }) else null,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = action),
+        keyboardActions = if (onAction != null) KeyboardActions(onAny = { onAction() }) else KeyboardActions.Default,
     )
 }

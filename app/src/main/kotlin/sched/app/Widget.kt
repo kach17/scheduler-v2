@@ -4,6 +4,9 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
@@ -13,6 +16,12 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.RemoteViews
+import androidx.compose.ui.geometry.Size as GeoSize
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import sched.app.kit.Cookie
 import sched.engine.Arrival
 import sched.engine.Widget
 import sched.engine.WidgetLine
@@ -91,11 +100,15 @@ object Widgets {
             // Free: the one line, and below it the quiet shape where there is room; it never sits behind words.
             views.setTextViewText(R.id.widget_free_text, Words.FREE)
             views.setOnClickPendingIntent(R.id.widget_free, Open.app(context, Arrival.Today))
-            if (size == Size.LARGE) {
-                val px = context.resources.getDimension(R.dimen.widget_shape_tall)
-                views.setViewLayoutWidth(R.id.widget_shape, px, TypedValue.COMPLEX_UNIT_PX)
-                views.setViewLayoutHeight(R.id.widget_shape, px, TypedValue.COMPLEX_UNIT_PX)
-                views.setViewLayoutMargin(R.id.widget_shape, RemoteViews.MARGIN_BOTTOM, context.resources.getDimension(R.dimen.widget_shape_sink_tall), TypedValue.COMPLEX_UNIT_PX)
+            if (!line) {
+                val tall = size == Size.LARGE
+                val px = context.resources.getDimension(if (tall) R.dimen.widget_shape_tall else R.dimen.widget_shape)
+                views.setImageViewBitmap(R.id.widget_shape, cookie(px.toInt()))
+                if (tall) {
+                    views.setViewLayoutWidth(R.id.widget_shape, px, TypedValue.COMPLEX_UNIT_PX)
+                    views.setViewLayoutHeight(R.id.widget_shape, px, TypedValue.COMPLEX_UNIT_PX)
+                    views.setViewLayoutMargin(R.id.widget_shape, RemoteViews.MARGIN_BOTTOM, context.resources.getDimension(R.dimen.widget_shape_sink_tall), TypedValue.COMPLEX_UNIT_PX)
+                }
             }
         }
         views.setViewVisibility(R.id.widget_shape, if (lead == null && !line) View.VISIBLE else View.GONE)
@@ -126,6 +139,12 @@ object Widgets {
         }
         setContentDescription(R.id.widget_mic, Words.TALK)
         setOnClickPendingIntent(R.id.widget_mic, Open.capture(context, LISTEN_CODE))
+    }
+
+    /** The app's own cookie ([Cookie]) as a mask [px] wide; the layout tints it. A widget cannot draw a Compose shape itself. */
+    private fun cookie(px: Int): Bitmap {
+        val outline = Cookie.createOutline(GeoSize(px.toFloat(), px.toFloat()), LayoutDirection.Ltr, Density(1f)) as Outline.Generic
+        return Bitmap.createBitmap(px, px, Bitmap.Config.ALPHA_8).also { Canvas(it).drawPath(outline.path.asAndroidPath(), Paint(Paint.ANTI_ALIAS_FLAG)) }
     }
 
     /** "11:00  Dentist" with its time in bold, or the title alone while it is on. */

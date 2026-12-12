@@ -2,8 +2,7 @@
 
 package sched.app.kit
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,7 +17,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,8 +52,8 @@ fun ActionButton(
 ) {
     val haptic = rememberHaptics()
     val waits = busy && tone == Tone.Main
-    val container by animateColorAsState(if (waits) Ink.accentSoft else tone.container(), Motion.effects(), label = "button")
-    val ink by animateColorAsState(if (waits) Ink.onAccentSoft else tone.ink(), Motion.effects(), label = "buttonInk")
+    val container by rememberTone(if (waits) Ink.accentSoft else tone.container(), "button")
+    val ink by rememberTone(if (waits) Ink.onAccentSoft else tone.ink(), "buttonInk")
     val pad = if (heft == Heft.Large) Space.Xl else Space.L
     Surface(
         onClick = { if (!busy) { haptic(if (tone == Tone.Main) Haptic.Commit else Haptic.Tick); onClick() } },
@@ -114,7 +112,7 @@ fun ButtonRow(acts: List<Act>, connected: Boolean = false, heft: Heft = Heft.Lar
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (connected) ButtonGroupDefaults.ConnectedSpaceBetween else Space.S)) {
         acts.forEachIndexed { i, a ->
             val press = rememberPress()
-            val share by animateFloatAsState(if (press.pressed) PRESSED_SHARE else 1f, Motion.pressFast(), label = "share")
+            val share by rememberWiden(press)
             ActionButton(
                 a.label, a.onClick, a.tone, Modifier.weight(share), heft, glyph = a.glyph, busy = a.busy, press = press,
                 index = if (connected) i else 0, count = if (connected) acts.size else 1,
@@ -166,7 +164,7 @@ fun Answers(options: List<String>, onPick: (Int) -> Unit) = BoxWithConstraints(M
 fun GlyphButton(label: String, glyph: Glyph, onClick: () -> Unit, modifier: Modifier = Modifier, filled: Boolean = false) {
     val haptic = rememberHaptics()
     val press = rememberPress()
-    val disc by animateColorAsState(if (filled) Ink.accent else if (press.pressed) Ink.group else Color.Transparent, Motion.effects(), label = "iconDisc")
+    val disc by rememberTone(if (filled) Ink.accent else if (press.pressed) Ink.group else Color.Transparent, "iconDisc")
     Surface(
         onClick = { haptic(if (filled) Haptic.Commit else Haptic.Tick); onClick() },
         modifier = modifier.marksOrigin().size(if (filled) Measure.Mic else Measure.Touch).semantics { contentDescription = label },
@@ -176,5 +174,4 @@ fun GlyphButton(label: String, glyph: Glyph, onClick: () -> Unit, modifier: Modi
     }
 }
 
-/** How much wider a pressed button in a shared row grows while its neighbours make room. */
-private const val PRESSED_SHARE = 1.25f
+

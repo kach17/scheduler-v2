@@ -1,5 +1,6 @@
 package sched.app.kit
 
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -20,9 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,8 +39,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.max
 import sched.engine.Look
 
-/** Where one block sits: its start and length in minutes from midnight, and its lane of `lanes` beside what overlaps it. */
-data class Placed(val key: Any, val start: Int, val minutes: Int, val lane: Int, val lanes: Int)
+/**
+ * Where one block sits: its start and length in minutes from midnight, and its lane of `lanes` beside what overlaps it. [id]
+ * is the same block across changes (its time, its title), so a change moves it rather than drawing a new one.
+ */
+data class Placed(val key: Any, val start: Int, val minutes: Int, val lane: Int, val lanes: Int, val id: Any = key)
 
 /**
  * One day's hours, drawn to scale (1.5 dp a minute): a quiet label per hour and no grid lines, the blocks, and on today the
@@ -84,9 +88,10 @@ fun TimelineSurface(
             Modifier.fillMaxWidth().height(top + hour * (toHour - fromHour) + Space.Xl)
                 // Gesture: TAP_EMPTY
                 .pointerInput(fromHour) {
-                    detectTapGestures { p -> onEmpty(((base + (p.y - topPx).coerceAtLeast(0f) / hourPx * 60).toInt() / 15 * 15).coerceIn(0, 24 * 60 - 15)) }
+                    // A new item's form grows from the slot it will take.
+                    detectTapGestures { p -> Origin.key = Origin.NEW; onEmpty(((base + (p.y - topPx).coerceAtLeast(0f) / hourPx * 60).toInt() / 15 * 15).coerceIn(0, 24 * 60 - 15)) }
                 }
-                .semantics { customActions = listOf(CustomAccessibilityAction(emptyAction) { onEmpty(now?.let { (it + 14) / 15 * 15 } ?: base); true }) },
+                .semantics { customActions = listOf(CustomAccessibilityAction(emptyAction) { Origin.key = Origin.NEW; onEmpty(now?.let { (it + 14) / 15 * 15 } ?: base); true }) },
         ) {
             // The hour column fits its widest label at the phone's text size: never cut off, never wider than needed.
             val style = Role.Small.style
@@ -104,10 +109,13 @@ fun TimelineSurface(
             // The now-line runs behind the blocks: it never strikes through a title, and a block happening now shows the time
             // by its own fill. Its dot sits in front, at the edge of the hour column, so now is always findable.
             if (now != null) Box(Modifier.offset(x = gutter, y = y(now) - Measure.NowLine / 2).width(area - Space.Xs).height(Measure.NowLine).background(Ink.accent))
-            for (p in items) {
+            // Change shows as movement (Motion: [Changing]): a block whose time changed slides there and its neighbours make room,
+            // a new one grows in where it lands, one that went (finished, deleted, undone) folds away where it was.
+            Changing(items, { it.id }, around = { p, block ->
                 val w = area / p.lanes
-                Box(Modifier.offset(x = gutter + w * p.lane, y = y(p.start)).width(w - Space.Xs).height(max(hour * p.minutes / 60f, Measure.BlockMin))) { block(p) }
-            }
+                val box = with(density) { listOf((gutter + w * p.lane).toPx(), y(p.start).toPx(), (w - Space.Xs).toPx(), max(hour * p.minutes / 60f, Measure.BlockMin).toPx()) }
+                Box(Modifier.movesTo(box[0], box[1], box[2], box[3])) { block() }
+            }) { p, _, _ -> block(p) }
             if (now != null) {
                 val dot = Measure.NowDot
                 Box(Modifier.offset(x = gutter - dot / 2, y = y(now) - dot / 2).size(dot).background(Ink.accent, CircleShape))
@@ -140,7 +148,7 @@ enum class Emphasis { None, Next, Running }
 @Composable
 fun Block(
     look: Look, emphasis: Emphasis, glyph: Glyph?, title: String, time: String, progress: Float?, onClick: () -> Unit,
-    onFinish: (() -> Unit)? = null, finishLabel: String? = null,
+    onFinish: (() -> Unit)? = null, finishLabel: String? = null, origin: Any? = null,
 ) {
     countRebuild("block:$title")
     val next = emphasis == Emphasis.Next
@@ -154,7 +162,7 @@ fun Block(
     val gapPx = with(density) { Space.Xxs.roundToPx() }
     Tap(
         onClick, Modifier.fillMaxSize(), look, base = if (next) Ink.accentSoft else Ink.group, baseContent = if (next) Ink.onAccentSoft else Ink.main,
-        label = "$title, $time", onHold = onFinish, holdLabel = finishLabel,
+        label = "$title, $time", onHold = onFinish, holdLabel = finishLabel, origin = origin,
     ) {
         Box {
             if (progress != null) Box(Modifier.fillMaxWidth().fillMaxHeight(progress.coerceIn(0f, 1f)).background(Ink.tonal))

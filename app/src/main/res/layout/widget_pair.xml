@@ -12,18 +12,7 @@
 
     <TextView
         android:id="@+id/widget_todo"
-        android:layout_width="@dimen/mic"
-        android:layout_height="@dimen/touch"
-        android:background="@drawable/widget_todo_background"
-        android:drawableStart="@drawable/ic_list"
-        android:drawablePadding="@dimen/space_xxs"
-        android:drawableTint="@color/ink_main"
-        android:gravity="center"
-        android:paddingStart="@dimen/space_s"
-        android:paddingEnd="@dimen/space_s"
-        android:textColor="@color/ink_main"
-        android:textSize="@dimen/text_small"
-        android:visibility="gone" />
+        style="@style/WidgetTodo" />
 
     <View
         android:layout_width="0dp"
@@ -34,8 +23,5 @@
         android:id="@+id/widget_mic"
         android:layout_width="@dimen/widget_mic_short"
         android:layout_height="@dimen/widget_mic_short"
-        android:background="@drawable/widget_mic_background"
-        android:scaleType="center"
-        android:src="@drawable/ic_mic"
-        android:tint="@color/ink_on_accent" />
+        style="@style/WidgetMic" />
 </LinearLayout>

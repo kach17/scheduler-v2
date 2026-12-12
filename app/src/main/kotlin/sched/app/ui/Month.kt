@@ -14,7 +14,8 @@ import java.time.YearMonth
 
 /**
  * Choosing a day (SCREENS.md, Top bar). Opens on the month of the day in view, that day selected. A day closes it and turns to
- * that day; Today (whenever the month or the day is not today's) closes it at the now-line (decision 11); Back or a tap on the day below (the screen's one rule) closes it and nothing moves.
+ * that day; Today (whenever the month or the day is not today's) brings the month and the day in view back to today and stays
+ * open, so a day near today can be picked next; Back or a tap on the day below (the screen's one rule) closes it and nothing moves.
  */
 @Composable
 fun MonthPanelOf(screen: Screen) {
@@ -39,7 +40,7 @@ fun MonthPanelOf(screen: Screen) {
     MonthPanel(
         ym, { it.year * 12L + it.monthValue }, Words::month, ::cells,
         Words.PREVIOUS, Words.NEXT_MONTH, { by -> ym = ym.plusMonths(by.toLong()) },
-        if (away) Words.TODAY else null, screen::monthToday,
+        if (away) Words.TODAY else null, { ym = YearMonth.from(today); screen.monthToday() },
         DayOfWeek.entries.map(Words::weekdayLetter),
     )
 }

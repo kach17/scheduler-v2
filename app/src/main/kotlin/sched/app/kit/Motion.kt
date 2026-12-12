@@ -3,6 +3,37 @@
 package sched.app.kit
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -84,6 +115,8 @@ object Motion {
     @Composable fun <T> effects(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.defaultEffectsSpec()
     /** Leaving: quicker and simpler than arriving, with no bounce, so closing feels instant. */
     @Composable fun <T> leave(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.fastEffectsSpec()
+    /** Leaving, for size and place: the theme's fast spatial pace without its bounce, so what closes moves as quickly as it fades. */
+    fun <T> leaveMove(): FiniteAnimationSpec<T> = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = LEAVE_STIFFNESS)
     /**
      * Anything that moves or resizes without being pressed (something growing in, a row folding away, a day sliding, rows coming
      * in): the theme's spatial pace without its bounce. Only presses bounce (BLUEPRINT: motion): a bouncing size is briefly
@@ -116,65 +149,151 @@ suspend fun glide(from: Int, to: Int, step: Int, jump: suspend (Int) -> Unit, mo
 internal const val PULSE = 1.04f
 
 /**
- * Where the last press was, in the window. What opens next grows from there (BLUEPRINT.md, The parts: things grow from where they were asked
- * for). Plain, not state: it is read only when something opens, never drawn.
+ * What was pressed last, and where each pressable thing is (BLUEPRINT.md, The parts: things grow from where they were asked
+ * for). What opens next starts as the thing pressed ([key]); closing returns into it wherever it is by then (a block whose time
+ * changed, the row it came from). Plain, not state: read only while something opens, closes or moves.
  */
-object Origin { var point: Offset? = null }
-
-/** Records this thing's place, so a press on it becomes the [Origin] of whatever it opens. It takes nothing from the press. */
-@Composable
-fun Modifier.marksOrigin(): Modifier {
-    val box = remember { arrayOfNulls<Rect>(1) }
-    return onGloballyPositioned { box[0] = it.boundsInWindow() }
-        // Gesture: PRESS_ORIGIN
-        .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); box[0]?.let { Origin.point = it.center } } }
+object Origin {
+    /** Where the last press was, in the window. */
+    var point: Offset? = null
+    /** The thing pressed last. */
+    var key: Any? = null
+    /** A new item asked for on empty time: the slot it will take is where its form grows from. */
+    val NEW = Any()
+    private val places = HashMap<Any, Rect>()
+    /** Where [key] is now, in the window; null when it never was. */
+    fun place(key: Any?): Rect? = key?.let { places[it] }
+    internal fun put(key: Any, r: Rect) {
+        places[key] = r
+        // A long session leaves places behind (things pressed, then gone): the oldest give way, never what was pressed last.
+        if (places.size > KEPT_PLACES) places.keys.firstOrNull { it != key && it != this.key }?.let(places::remove)
+    }
+    /**
+     * A press outside the app opened it (the widget's mic, its to-do count), at [r] on the screen: what opens grows from there,
+     * and closing returns into it, on the home screen.
+     */
+    fun pressedOutside(r: Rect) { key = OUTSIDE; places[OUTSIDE] = r }
+    private val OUTSIDE = Any()
+    /** A thing that has gone: forgotten, unless it is what was pressed last, which what it opened still returns into. */
+    internal fun drop(key: Any) { if (key != this.key) places.remove(key) }
+    private const val KEPT_PLACES = 256
 }
 
-/** The point inside `box` nearest the last press: what grows there scales out from it. */
-private fun pivotOf(box: Rect?, fromTop: Boolean): TransformOrigin {
-    val edge = if (fromTop) 0f else 1f
-    val p = Origin.point
-    if (p == null || box == null || box.width <= 0f) return TransformOrigin(0.5f, edge)
-    val x = ((p.x - box.left) / box.width).coerceIn(0f, 1f)
-    val y = if (box.height <= 0f) edge else ((p.y - box.top) / box.height).coerceIn(0f, 1f)
-    return TransformOrigin(x, y)
+/**
+ * Records this thing's place under [key] (its own when none), so a press on it makes it the [Origin] of whatever it opens. It
+ * takes nothing from the press. A keyed thing (a block, a row) keeps its last place when it goes, so what it opened can still
+ * close into where it was (a deleted block).
+ */
+@Composable
+fun Modifier.marksOrigin(key: Any? = null): Modifier {
+    val own = remember { Any() }
+    val k = key ?: own
+    DisposableEffect(k) { onDispose { if (key == null) Origin.drop(k) } }
+    return onGloballyPositioned { Origin.put(k, it.boundsInWindow()) }
+        // Gesture: PRESS_ORIGIN
+        .pointerInput(k) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); Origin.key = k; Origin.place(k)?.let { Origin.point = it.center } } }
+}
+
+/**
+ * Where what is open grew from, inside it (0 to 1 each way): Back's preview shrinks it toward there ([container]), so dragging
+ * Back starts the way home. Set while it is drawn; empty when it grew from its edge.
+ */
+val LocalGrownFrom = staticCompositionLocalOf<Array<TransformOrigin?>> { arrayOf(null) }
+
+/**
+ * The container transform (M3: what you press becomes what opens): the container starts as the thing pressed, [from] (in the
+ * window), and stretches into its own place as [progress] goes to 1; closing, it shrinks back into it, wherever that is by
+ * then. Its contents are revealed, never stretched. With nothing to grow from (gone, off the screen), it does nothing, and the
+ * caller unfolds it from its edge instead.
+ */
+@Composable
+private fun Modifier.transformed(progress: () -> Float, from: () -> Rect?, grownFrom: Array<TransformOrigin?>): Modifier {
+    val self = remember { arrayOfNulls<Rect>(1) }
+    val window = LocalWindowInfo.current.containerSize
+    val round = with(LocalDensity.current) { Space.L.toPx() }
+    return onGloballyPositioned { self[0] = it.boundsInWindow() }.graphicsLayer {
+        val s = self[0]
+        val f = onScreen(from(), window)
+        if (s == null || f == null || s.width <= 0f || s.height <= 0f) { grownFrom[0] = null; return@graphicsLayer }
+        grownFrom[0] = TransformOrigin(((f.center.x - s.left) / s.width).coerceIn(0f, 1f), ((f.center.y - s.top) / s.height).coerceIn(0f, 1f))
+        val p = progress().coerceIn(0f, 1f)
+        if (p >= 1f) return@graphicsLayer
+        val q = 1f - p
+        translationX = (f.left - s.left) * q
+        translationY = (f.top - s.top) * q
+        shape = Revealed(f.width + (s.width - f.width) * p, f.height + (s.height - f.height) * p, minOf(round, f.height / 2) * q)
+        clip = true
+    }
+}
+
+/** A place in the window, if any of it is on the screen. */
+private fun onScreen(r: Rect?, window: IntSize): Rect? =
+    r?.takeIf { it.width > 0f && it.height > 0f && it.overlaps(Rect(0f, 0f, window.width.toFloat(), window.height.toFloat())) }
+
+/** Whether something opening or closing now has a thing on the screen to grow from or return into. */
+private fun canTransform(key: Any?, window: IntSize): Boolean = onScreen(Origin.place(key), window) != null
+
+/** The part of a container shown while it transforms: its top-start corner, [w] by [h], rounded by [r]. */
+private class Revealed(private val w: Float, private val h: Float, private val r: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
+        Outline.Rounded(RoundRect(0f, 0f, w, h, CornerRadius(r)))
+}
+
+/** The transform's progress, from this content's own coming and going: 0 before it enters and after it leaves. */
+@Composable
+private fun AnimatedVisibilityScope.shown(): State<Float> = transition.animateFloat(
+    transitionSpec = { if (targetState == EnterExitState.Visible) Motion.settle() else Motion.leaveMove() }, label = "transform",
+) { if (it == EnterExitState.Visible) 1f else 0f }
+
+/** What grows, held so it transforms from [source]; the point it grew from goes to Back's preview. */
+@Composable
+private fun AnimatedVisibilityScope.Grows(source: () -> Any?, content: @Composable () -> Unit) {
+    val p by shown()
+    val grownFrom = remember { arrayOfNulls<TransformOrigin>(1) }
+    CompositionLocalProvider(LocalGrownFrom provides grownFrom) {
+        Box(Modifier.transformed({ p }, { Origin.place(source()) }, grownFrom)) { content() }
+    }
 }
 
 /**
  * Everything that comes and goes does it this one way: it fades and unfolds, and leaves the way it came, only quicker and
- * without the bounce. With [grow], it also scales out of where it was asked for ([Origin]) and back into it; [sideways] in a row.
+ * without the bounce. With [grow], it is a container transform instead: it starts as what was pressed ([Origin]) and stretches
+ * into its place, and closes back into it; coming back (closing what was over it), it returns from what it first grew from.
+ * [sideways] in a row.
  */
 @Composable
 fun Appear(
     visible: Boolean, fromTop: Boolean = false, grow: Boolean = false, sideways: Boolean = false, onHidden: (() -> Unit)? = null,
-    content: @Composable () -> Unit,
+    enters: Boolean = false, content: @Composable () -> Unit,
 ) {
     val edge = if (fromTop) Alignment.Top else Alignment.Bottom
-    val box = remember { arrayOfNulls<Rect>(1) }
-    val pivot = remember { arrayOf(TransformOrigin(0.5f, if (fromTop) 0f else 1f)) }
-    // Coming back (closing what was over it), it grows from where it first grew, not from the last press.
-    if (grow && visible && !LocalReturn.current) pivot[0] = pivotOf(box[0], fromTop)
-    val state = remember { MutableTransitionState(visible) }
+    val source = remember { arrayOfNulls<Any>(1) }
+    val was = remember { booleanArrayOf(visible) }
+    if (grow && visible && !was[0] && !LocalReturn.current) source[0] = Origin.key
+    was[0] = visible
+    val window = LocalWindowInfo.current.containerSize
+    val transforms = grow && canTransform(source[0], window)
+    // Already there when first drawn, it simply is, unless it [enters]: something new on a surface already showing.
+    val state = remember { MutableTransitionState(visible && !enters) }
     state.targetState = visible
     // Gone once it has finished leaving: what closes after it (the capture window) waits for the motion.
     val hidden by rememberUpdatedState(onHidden)
     val seen = remember { booleanArrayOf(visible) }
     if (state.currentState) seen[0] = true
     LaunchedEffect(state.isIdle, state.currentState) { if (seen[0] && state.isIdle && !state.currentState) hidden?.invoke() }
-    val scaling = Motion.settle<Float>()
-    // In a row, the neighbours make room sideways; anywhere else it unfolds from its edge. Never clipped: the fade covers the
-    // in-between, and a shadow or a ring drawn outside the box stays whole.
-    val enter = fadeIn(Motion.effects()) +
-        if (sideways) expandHorizontally(Motion.settle(), clip = false) else expandVertically(Motion.settle(), expandFrom = edge, clip = false)
-    val exit = fadeOut(Motion.leave()) +
-        if (sideways) shrinkHorizontally(Motion.leave(), clip = false) else shrinkVertically(Motion.leave(), shrinkTowards = edge, clip = false)
-    Box(if (grow) Modifier.fillMaxWidth().onGloballyPositioned { box[0] = it.boundsInWindow() } else Modifier) {
-        AnimatedVisibility(
-            state,
-            enter = if (grow) enter + scaleIn(scaling, GROW_FROM, pivot[0]) else enter,
-            exit = if (grow) exit + scaleOut(Motion.leave(), GROW_FROM, pivot[0]) else exit,
-        ) { content() }
+    // In a row, the neighbours make room sideways; anywhere else it unfolds from its edge, unless it transforms. Never clipped:
+    // the fade covers the in-between, and a shadow or a ring drawn outside the box stays whole.
+    val enter = fadeIn(Motion.effects()) + when {
+        transforms -> EnterTransition.None
+        sideways -> expandHorizontally(Motion.settle(), clip = false)
+        else -> expandVertically(Motion.settle(), expandFrom = edge, clip = false)
     }
+    val exit = fadeOut(Motion.leave()) + when {
+        transforms -> ExitTransition.None
+        sideways -> shrinkHorizontally(Motion.leaveMove(), clip = false)
+        else -> shrinkVertically(Motion.leaveMove(), shrinkTowards = edge, clip = false)
+    }
+    AnimatedVisibility(state, enter = enter, exit = exit) { if (grow) Grows({ source[0] }) { content() } else content() }
 }
 
 /**
@@ -184,64 +303,150 @@ fun Appear(
 val LocalReturn = compositionLocalOf { false }
 
 /**
- * A screen of its own replacing another (the day, settings, first run): the old one fades out as the new one fades in and
- * settles to its size, and back the same way.
+ * A screen of its own replacing another (the day, settings, first run), in depth (M3's shared axis): going in ([depth] larger),
+ * the new one comes forward as the old one steps back behind it; coming out, the exact reverse. So in and out are told apart.
  */
 @Composable
-fun <T> Through(target: T, content: @Composable (T) -> Unit) {
+fun <T> Through(target: T, depth: (T) -> Int, content: @Composable (T) -> Unit) {
     val fade = Motion.effects<Float>()
     val scaling = Motion.settle<Float>()
     AnimatedContent(
         target,
-        transitionSpec = { (fadeIn(fade) + scaleIn(scaling, THROUGH_FROM)) togetherWith fadeOut(fade) using SizeTransform(clip = false) },
+        transitionSpec = {
+            val inward = depth(targetState) > depth(initialState)
+            val enter = fadeIn(fade) + scaleIn(scaling, if (inward) THROUGH_FRONT else THROUGH_BACK)
+            val exit = fadeOut(fade) + scaleOut(scaling, if (inward) THROUGH_BACK else THROUGH_FRONT)
+            (enter togetherWith exit using SizeTransform(clip = false)).apply { targetContentZIndex = if (inward) 1f else -1f }
+        },
         label = "through",
     ) { content(it) }
 }
 
-/** How small a screen of its own starts as it comes in. */
-private const val THROUGH_FROM = 0.92f
+/** In depth: the nearer screen starts this small as it comes forward; the one behind grows to this as it steps back. */
+private const val THROUGH_FRONT = 0.92f
+private const val THROUGH_BACK = 1.06f
 
-/** One pulse whenever `key` changes after the first time: a count that changed, a pill that grew. */
+/**
+ * One pulse whenever [key] changes after the first time, when it [pulses]: a count that changed, a pill that grew, a block or a
+ * row that has just changed. The one way something says "this just happened".
+ */
 @Composable
-fun Modifier.pulseOn(key: Any?): Modifier {
+fun Modifier.pulseOn(key: Any?, pulses: Boolean = true): Modifier {
     val pulse = remember { Animatable(1f) }
     val spring = Motion.press<Float>()
     var seen by remember { mutableStateOf(false) }
-    LaunchedEffect(key) { if (seen) { pulse.animateTo(PULSE, spring); pulse.animateTo(1f, spring) } else seen = true }
+    LaunchedEffect(key) { if (seen) { if (pulses) { pulse.animateTo(PULSE, spring); pulse.animateTo(1f, spring) } } else seen = true }
     return graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }
 }
 
+/** A turn that changes (a chevron opening): it settles there, the way anything moves that was not pressed. */
+@Composable
+fun rememberTurn(degrees: Float, label: String): State<Float> = animateFloatAsState(degrees, Motion.settle(), label = label)
+
+/** A colour that changes settles to its new one on the effects spring, never snapping: the one way a colour changes. */
+@Composable
+fun rememberTone(target: Color, label: String): State<Color> = animateColorAsState(target, Motion.effects(), label = label)
+
 /**
- * One thing in a place replaced by another (the dock by what it grows into), with the same motion. With [grow], the new one
- * scales out of where it was asked for ([Origin]), and the old one back into where it came from.
+ * A fade or a strength that changes (the day stepping back, the words' veil, the capture light): on the effects spring, and
+ * quicker going out than coming in, as everything that leaves.
+ */
+@Composable
+fun rememberFade(target: Float, label: String): State<Float> =
+    animateFloatAsState(target, if (target == 0f) Motion.leave() else Motion.effects(), label = label)
+
+/**
+ * The voice, followed (the mic's cookie, the capture light): its [level] while [listening], from [floor] up, on the fast press
+ * spring; back to rest when it stops. Read when drawing, never composed. With the phone's animations off, it holds at its
+ * floor while listening: what would move all the time does not.
+ */
+@Composable
+fun rememberVoice(level: () -> Float, listening: Boolean, floor: Float = 0f): () -> Float {
+    val voice = remember { Animatable(0f) }
+    val follow = Motion.pressFast<Float>()
+    val still = Motion.still()
+    LaunchedEffect(listening, still) {
+        when {
+            listening && !still -> snapshotFlow { floor + (1f - floor) * level().coerceIn(0f, 1f) }.collectLatest { voice.animateTo(it, follow) }
+            // Still: listening still shows, at its floor, but does not follow the voice.
+            listening -> voice.snapTo(floor)
+            else -> voice.animateTo(0f, follow)
+        }
+    }
+    return { voice.value }
+}
+
+/**
+ * Things in a list or on a surface, each by its [id], where change shows as movement (BLUEPRINT: motion): one that is new comes
+ * in where it lands, one that went folds away where it was, kept as it last was until it has; what is there when first drawn
+ * simply is. In a list the others make room as it comes and goes; on a surface [around] places each (a block, [movesTo]).
+ * [content] gets each with its place among those shown and how many there are, for its shape.
+ */
+@Composable
+fun <T> Changing(
+    items: List<T>, id: (T) -> Any, around: @Composable (T, @Composable () -> Unit) -> Unit = { _, c -> c() },
+    content: @Composable (item: T, index: Int, count: Int) -> Unit,
+) {
+    val previous = remember { HashMap<Any, T>() }
+    val leaving = remember { HashMap<Any, T>() }
+    val order = remember { ArrayList<Any>() }
+    val first = remember { booleanArrayOf(true) }
+    var gone by remember { mutableIntStateOf(0) }
+    if (gone < 0) return
+    val current = LinkedHashMap<Any, T>().apply { items.forEach { put(id(it), it) } }
+    for ((k, v) in previous) if (k !in current) leaving[k] = v
+    current.keys.forEach { leaving.remove(it) }
+    previous.clear(); previous.putAll(current)
+    // What leaves stays where it was among the rest while it folds away.
+    val shown = ArrayList<Any>()
+    var i = 0
+    for (k in current.keys) {
+        val at = order.indexOf(k)
+        if (at >= i) { while (i < at) { order[i].let { if (it in leaving && it !in shown) shown += it }; i++ }; i = at + 1 }
+        shown += k
+    }
+    while (i < order.size) { order[i].let { if (it in leaving && it !in shown) shown += it }; i++ }
+    leaving.keys.filter { it !in shown }.forEach { shown += it }
+    order.clear(); order.addAll(shown)
+    shown.forEachIndexed { n, k ->
+        val item = current[k] ?: leaving.getValue(k)
+        key(k) {
+            val enters = remember { !first[0] }
+            around(item) { Appear(k in current, enters = enters, onHidden = { leaving.remove(k); gone++ }) { content(item, n, shown.size) } }
+        }
+    }
+    SideEffect { first[0] = false }
+}
+
+/**
+ * One thing in a place replaced by another (the dock by what it grows into), with the same motion. With [grow], the new one is a
+ * container transform out of what was pressed ([Origin]), and the old one returns into what it came from, wherever that is
+ * now; with nothing on the screen to grow from, it unfolds from its edge.
  */
 @Composable
 fun <T> Swap(target: T, key: (T) -> Any? = { it }, grow: Boolean = false, content: @Composable (T) -> Unit) {
     val fade = Motion.effects<Float>()
     val size = Motion.settle<IntSize>()
-    val leave = Motion.leave<IntSize>()
-    val scaling = Motion.settle<Float>()
-    val box = remember { arrayOfNulls<Rect>(1) }
-    val pivots = remember { HashMap<Any?, TransformOrigin>() }
+    val leave = Motion.leaveMove<IntSize>()
+    // What each state first grew from: opening anew, the press; coming back, still what it first grew from.
+    val sources = remember { HashMap<Any?, Any?>() }
     val returning = LocalReturn.current
+    val window = LocalWindowInfo.current.containerSize
     AnimatedContent(
-        target, if (grow) Modifier.fillMaxWidth().onGloballyPositioned { box[0] = it.boundsInWindow() } else Modifier,
+        target, if (grow) Modifier.fillMaxWidth() else Modifier,
         contentKey = key,
         transitionSpec = {
-            // Never clipped, never bouncing: the fade covers the in-between, and shadows and rings stay whole.
-            val enter = fadeIn(fade) + expandVertically(size, clip = false)
-            val exit = fadeOut(fade) + shrinkVertically(leave, clip = false)
             val sizing = SizeTransform(clip = false) { _, _ -> size }
-            if (!grow) enter togetherWith exit using sizing
-            else {
-                // Coming back, it grows from where it first grew; opening anew, from the press.
-                val from = pivots[key(targetState)].takeIf { returning } ?: pivotOf(box[0], fromTop = false).also { pivots[key(targetState)] = it }
-                val back = pivots[key(initialState)] ?: from
-                (enter + scaleIn(scaling, GROW_FROM, from)) togetherWith (exit + scaleOut(scaling, GROW_FROM, back)) using sizing
-            }
+            if (grow && !returning) sources[key(targetState)] = Origin.key
+            val inward = grow && canTransform(sources[key(targetState)], window)
+            val outward = grow && canTransform(sources[key(initialState)], window)
+            // Never clipped, never bouncing: the fade covers the in-between, and shadows and rings stay whole.
+            val enter = fadeIn(fade) + if (inward) EnterTransition.None else expandVertically(size, clip = false)
+            val exit = fadeOut(fade) + if (outward) ExitTransition.None else shrinkVertically(leave, clip = false)
+            enter togetherWith exit using sizing
         },
         label = "swap",
-    ) { content(it) }
+    ) { t -> if (grow) Grows({ sources[key(t)] }) { content(t) } else content(t) }
 }
 
 /**
@@ -283,16 +488,24 @@ private const val STAGGER_MS = 30L
 private const val STAGGER_MAX = 8
 
 
-/** Something new grows out of where it was asked for: it starts small and settles to its size, once, when it first appears. */
-@Composable
-fun Modifier.growIn(): Modifier {
-    val grow = remember { Animatable(GROW_FROM) }
-    val spring = Motion.settle<Float>()
-    LaunchedEffect(Unit) { grow.animateTo(1f, spring) }
-    return graphicsLayer { scaleX = grow.value; scaleY = grow.value; alpha = ((grow.value - GROW_FROM) / (1f - GROW_FROM)).coerceIn(0f, 1f) }
-}
 
-private const val GROW_FROM = 0.6f
+/**
+ * A thing placed on a surface ([x], [y], [width], [height] in pixels) moves to its new place when that changes, and changes its
+ * size the same way: a block whose time changed slides there, its neighbours make room. Where it is first drawn it simply is.
+ * Read when laying out, so moving rebuilds nothing.
+ */
+@Composable
+fun Modifier.movesTo(x: Float, y: Float, width: Float, height: Float): Modifier {
+    val spring = Motion.settle<Float>()
+    val at = remember { listOf(Animatable(x), Animatable(y), Animatable(width), Animatable(height)) }
+    listOf(x, y, width, height).forEachIndexed { i, v -> LaunchedEffect(v) { at[i].animateTo(v, spring) } }
+    return offset { IntOffset(at[0].value.roundToInt(), at[1].value.roundToInt()) }.layout { m, _ ->
+        val w = at[2].value.roundToInt().coerceAtLeast(0)
+        val h = at[3].value.roundToInt().coerceAtLeast(0)
+        val placeable = m.measure(Constraints.fixed(w, h))
+        layout(w, h) { placeable.place(0, 0) }
+    }
+}
 
 /**
  * The one way a thing changes size in place (a label coming or going, a row folding away): smooth, without a bounce. It clips
@@ -303,3 +516,52 @@ fun Modifier.resizes(): Modifier = animateContentSize(Motion.settle())
 
 /** The spatial pace of what settles, as the theme's default spatial spring, without its bounce. */
 private const val SETTLE_STIFFNESS = 380f
+/** The pace of what leaves, as the theme's fast spatial spring, without its bounce. */
+private const val LEAVE_STIFFNESS = 800f
+
+/**
+ * Time running out (BLUEPRINT: time running out): everything that drains (a message's life, its Undo, the answer ring, a hold)
+ * runs on this one real-time clock, so it keeps its pace with the phone's animations turned off, which would otherwise run it
+ * out at once.
+ */
+suspend fun Animatable<Float, AnimationVector1D>.runFor(millis: Int, to: Float, step: (Float) -> Unit = {}) {
+    val from = value
+    val start = withFrameMillis { it }
+    var part = 0f
+    while (part < 1f) {
+        part = if (millis <= 0) 1f else ((withFrameMillis { it } - start).toFloat() / millis).coerceAtMost(1f)
+        snapTo(from + (to - from) * part)
+        step(value)
+    }
+}
+
+/**
+ * Drains from full to empty over [millis] while [running], then calls [onDone]; a new [key], or running again after a pause,
+ * starts it full again. What is left (1 to 0) is read when drawing, so the drain never rebuilds anything.
+ */
+@Composable
+fun rememberDrain(millis: Int, key: Any?, running: Boolean, onDone: () -> Unit): () -> Float {
+    val left = remember(key) { Animatable(1f) }
+    val done by rememberUpdatedState(onDone)
+    LaunchedEffect(key, running) {
+        if (!running) return@LaunchedEffect
+        left.snapTo(1f)
+        left.runFor(millis, 0f)
+        done()
+    }
+    return { left.value }
+}
+
+/** A refused press: the thing shakes once, sideways, whenever `key` changes (BLUEPRINT: motion). */
+@Composable
+fun Modifier.shake(key: Int): Modifier {
+    val offset = remember { Animatable(0f) }
+    val reach = with(LocalDensity.current) { Space.S.toPx() }
+    LaunchedEffect(key) {
+        if (key == 0) return@LaunchedEffect
+        for (x in listOf(reach, -reach, reach / 2, -reach / 2, 0f)) offset.animateTo(x, tween(SHAKE_STEP_MS))
+    }
+    return graphicsLayer { translationX = offset.value }
+}
+
+private const val SHAKE_STEP_MS = 45

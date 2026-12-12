@@ -34,6 +34,17 @@ data class BlockModel(
 /** Minutes of a day, from (inclusive) to (exclusive), such as the hours asleep. */
 data class Band(val from: Int, val to: Int)
 
+/**
+ * What is on now, or else the next thing, today, and how many minutes are [left] until it ends (on now) or starts. The status
+ * line and the widget's first line both say it from here, with the same words ([Words.note]).
+ */
+data class NowNext(val block: BlockModel, val running: Boolean, val left: Int) {
+    /** When it changes next: its end while it is on, otherwise its start. */
+    val turns: Moment get() = block.occurrence.span!!.let { if (running) it.end else it.start }
+    /** Its end, for "until 14:00". */
+    val end: LocalTime get() = block.occurrence.span!!.end.time
+}
+
 /** The end of a day, after midnight: the next day and its first thing, one tap to turn to it. */
 data class Ending(val label: String, val detail: String)
 
@@ -61,9 +72,11 @@ data class DayModel(
     val now: Int?,
     /** Every day ends: the next day at its foot, so the day has an end and the next is one tap away. */
     val ending: Ending,
+    /** On today: what is on now or next, if anything. */
+    val nowNext: NowNext? = null,
 ) {
     companion object {
-        /** The status line names the next thing when it is this close; further off it says how long you are free. */
+        /** What is on or next is counted down in minutes when it is this close; further off, it is said by the clock. */
         const val SOON_MINUTES = 60
 
         /** How a day other than today starts: its first open thing, or that nothing is planned. */
@@ -107,12 +120,12 @@ data class DayModel(
                 )
             }
 
+            val nowNext = blocks.firstOrNull { it.state == BlockState.RUNNING }?.let { NowNext(it, true, it.occurrence.span!!.end - now) }
+                ?: blocks.firstOrNull { it.state == BlockState.NEXT }?.let { NowNext(it, false, it.occurrence.start!! - now) }
             val status = when {
                 !today -> first(s, c, date)
-                running.isNotEmpty() -> Words.endsIn(running.first().item.title, running.first().span!!.end - now)
-                next != null && next.start!! - now <= SOON_MINUTES -> Words.startsSoon(next.item.title, next.start!! - now)
-                next != null -> Words.freeUntil(next.start!!.time, c)
-                else -> Words.NOTHING_ELSE
+                nowNext == null -> Words.FREE
+                else -> Words.status(nowNext, c)
             }
 
             // Every hour is drawn; today from the hour now is in. Another day opens at waking, or earlier if something is planned.
@@ -125,7 +138,7 @@ data class DayModel(
             // In the small hours "tomorrow" would mean the coming morning to the person, so the next day is named by its weekday.
             val after = date.plusDays(1)
             val ending = Ending(if (today && smallHours(c.now, st.sleep)) Words.weekday(after) else Words.day(after, c), first(s, c, after))
-            return DayModel(date, today, Words.dayTitle(date, c), status, from, opensAt, sleep, blocks, nowMinute, ending)
+            return DayModel(date, today, Words.dayTitle(date, c), status, from, opensAt, sleep, blocks, nowMinute, ending, nowNext)
         }
     }
 }

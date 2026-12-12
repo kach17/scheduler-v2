@@ -1,5 +1,6 @@
 package sched.app.kit
 
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -9,24 +10,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import sched.engine.Look
 
 /** One day in the month grid. What a cell shows is the caller's; how it looks is decided here. */
@@ -44,13 +44,14 @@ fun <M> MonthPanel(
     previous: String, next: String, onTurn: (Int) -> Unit, today: String?, onToday: () -> Unit, weekdays: List<String>,
 ) {
     val turn by rememberUpdatedState(onTurn)
-    var dragged by remember { mutableFloatStateOf(0f) }
-    val swipe = with(LocalDensity.current) { Measure.Touch.toPx() }
+    // Swiped by the one drag rule: the days follow a little, a tick at the point, and past it the month turns.
+    val pull = rememberPull(Way.SIDEWAYS)
     // Gesture: SWIPE_MONTH
     Box(Modifier.pointerInput(Unit) {
         detectHorizontalDragGestures(
-            onDragEnd = { if (dragged < -swipe) turn(1) else if (dragged > swipe) turn(-1); dragged = 0f },
-            onHorizontalDrag = { _, d -> dragged += d },
+            onDragEnd = { pull.release { turn(if (pull.offset.x < 0f) 1 else -1); pull.reset() } },
+            onDragCancel = { pull.back() },
+            onHorizontalDrag = { _, d -> pull.drag(Offset(d, 0f)) },
         )
     }) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
@@ -65,8 +66,10 @@ fun <M> MonthPanel(
             Row(Modifier.fillMaxWidth()) {
                 weekdays.forEach { Txt(it, Role.Small, Modifier.weight(1f), align = TextAlign.Center, lines = 1) }
             }
-            Slide(month, order) { m ->
-                Column { cellsOf(m).chunked(7).forEach { week -> Row(Modifier.fillMaxWidth()) { week.forEach { DayCell(it, Modifier.weight(1f)) } } } }
+            Box(Modifier.offset { IntOffset((pull.offset.x * Feel.ELASTIC).roundToInt(), 0) }) {
+                Slide(month, order) { m ->
+                    Column { cellsOf(m).chunked(7).forEach { week -> Row(Modifier.fillMaxWidth()) { week.forEach { DayCell(it, Modifier.weight(1f)) } } } }
+                }
             }
         }
     }

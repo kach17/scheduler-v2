@@ -23,7 +23,8 @@ import sched.app.kit.Placed
 import sched.app.kit.glide
 import sched.app.kit.TimelineSurface
 import sched.app.kit.rememberGlide
-import sched.app.kit.growIn
+import sched.engine.Occurrence
+import sched.app.kit.Origin
 import sched.engine.BlockModel
 import sched.engine.BlockState
 import sched.engine.FormDraft
@@ -87,8 +88,10 @@ private fun Day(screen: Screen, date: LocalDate) {
     // Every day ends: the next day and its first thing, one row at the foot.
     val e = model.ending
     val ending: @Composable () -> Unit = { Group(null, listOf(e)) { _, shape -> ValueRow(e.label, null, shape, screen::nextDay, e.detail, chevron = Chevron.Forward) } }
-    val placed = model.blocks.map { Placed(it, it.start, it.minutes, it.lane, it.lanes) } +
-        listOfNotNull(ghost?.let { g -> Placed(g, g.time!!.minuteOfDay, g.length, 0, 1) })
+    // The same block across a change: its item, and which of that item's blocks today it is (a repeat can show twice).
+    val nth = HashMap<Long, Int>()
+    val placed = model.blocks.map { Placed(it, it.start, it.minutes, it.lane, it.lanes, id = it.occurrence.id to nth.merge(it.occurrence.id, 1, Int::plus)) } +
+        listOfNotNull(ghost?.let { g -> Placed(g, g.time!!.minuteOfDay, g.length, 0, 1, id = Origin.NEW) })
     TimelineSurface(
         model.fromHour, screen::hour, model.now, model.opensAt, model.sleep.map { it.from until it.to },
         focus = focus, home = if (today) screen.backToNow else 0, onAway = { if (today) screen.scrolled(it) },
@@ -110,12 +113,18 @@ private fun Day(screen: Screen, date: LocalDate) {
                 title = b.title, time = b.time, progress = b.progress,
                 onClick = { screen.openItem(b.occurrence) },
                 onFinish = if (b.finishable) ({ screen.finish(b.occurrence) }) else null, finishLabel = Words.FINISH,
+                origin = blockOrigin(b.occurrence),
             )
-            // The new item grows out of the point tapped.
-            is FormDraft -> Box(Modifier.fillMaxSize().growIn()) {
-                Block(Look.SELECTED, Emphasis.None, Glyph.markOf(b.kind.glyph, false), b.title.ifBlank { Words.NEW_ITEM }, screen.clock(b.time!!), null, {})
+            // The new item comes in where it was tapped, as anything new on the day does.
+            is FormDraft -> Box(Modifier.fillMaxSize()) {
+                Block(Look.SELECTED, Emphasis.None, Glyph.markOf(b.kind.glyph, false), b.title.ifBlank { Words.NEW_ITEM }, screen.clock(b.time!!), null, {}, origin = Origin.NEW)
             }
             else -> {}
         }
     }
 }
+
+/** A block as the place its form grows from and closes into, wherever it is by then ([Origin]). */
+internal fun blockOrigin(o: Occurrence): Any = "block" to o.target
+/** A row (to-do, an answer) as the place its form grows from and closes into. */
+internal fun rowOrigin(o: Occurrence): Any = "row" to o.target

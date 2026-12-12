@@ -127,6 +127,8 @@ internal object Lex {
     /** Minutes part of a clock time ("ten thirty", "10 30"). */
     val MIN2 = """(?:[0-5]\d|$teensRe|(?:twenty|thirty|forty|fifty)(?:[ -](?:$onesRe))?)"""
     val WD = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+    /** The parts of a day said after a day or a time: "tomorrow morning", "6 in the evening". */
+    val PART = "morning|afternoon|evening"
     val MONTH = "january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec"
 
     fun parseNum(s: String): Int {

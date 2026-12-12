@@ -11,7 +11,7 @@ Each rule is written once, here; [SCREENS.md](SCREENS.md) says what each part sh
 |---|---|---|
 | **Top bar** | where you are, what is waiting | the top panel: the month (from the title), the to-do list (from its count) |
 | **Timeline** | the day, every hour, one day to a page | nothing: it steps back while something is open |
-| **Dock** | everything said, every answer | a sheet (a question, an answer list, the form) or the typing field |
+| **Dock** | everything said, every answer | a sheet (a question, an answer list, the form, typing on the keyboard) |
 | **Settings, first run** | a screen of their own | — |
 | **Capture** | the dock alone over the home screen | as the dock |
 | **Widget, notifications, shortcuts** | ways in, drawn by the phone | — |
@@ -50,13 +50,13 @@ rule by its name (`BLUEPRINT: messages`).
 
 | Rule | Says | Carried by | Checks | Status |
 |---|---|---|---|---|
-| **containers** | everything that opens keeps one contract: it grows from what opened it and returns into it; Back previews it toward its edge and closes it; a tap outside closes it; it drags back toward its edge to close (a sheet down, a panel up, the capture dock down), with a tick where letting go closes it, settling back from the finger short of it; a screen reader is told it opened | `Modifier.container`, `Edge`, `BackToClose` | scan: one container contract · scan: one Back rule · scan: only the two containers come over the day | holds |
+| **containers** | everything that opens keeps one contract: it grows from what opened it and returns into it; Back previews it toward its edge and closes it; a tap outside closes it; it drags back toward its edge to close (a sheet down, a panel up, the capture dock down), with a tick where letting go closes it, settling back from the finger short of it; a screen reader is told it opened | `Modifier.container`, `Edge`, `BackToClose`, `Grown` | scan: one container contract · scan: one Back rule · scan: only the two containers come over the day | holds |
 | **motion** | detail below | `Appear`, `Swap`, `Slide`, `Through`, `LocalReturn`, `rememberGlide`, `resizes`, `Motion.settle`, `Motion.press` | scan: one way to appear and swap · scan: sizes change one way, unclipped and unbouncing · scan: only presses bounce · scan: motion is read when drawing | holds |
 | **messages** | every reply is one Message: one card, at most one timed button, announced politely, wherever it shows; times below | `message()`, the kit's card | scan: one message · check: messages stay long enough to read and no longer | holds |
 | **interruptions** | one message at a time, and the newest replaces it at once (a ring too), so none is late and Undo means the latest change; a change made where it shows (a settings row) says nothing; while a sheet is open the newest waits, alone, and its time starts when shown; the form says only its own replies and a ring; one that no longer holds (its item finished, skipped or deleted) is dropped; a ring is never lost, the phone's notification carries it too | `Messages`, `Engine.holds` | check: interruptions | holds |
 | **time running out** | anything that drains (a message, Undo, the answer ring, a hold) runs on one real-time clock | `runFor`, `rememberDrain` | scan: one clock for time running out | holds |
 | **presses** | every press looks, feels and sounds the same | `Tap`, `rememberPress` | scan: one press | holds |
-| **gestures** | one table says what each place takes and which wins; what is a hold, how long finishing takes and how far a drag goes are set once | `Gesture`, `Feel` | scan: every gesture is in the one table · scan: gesture thresholds come from Feel | holds |
+| **gestures** | one table says what each place takes and which wins; what is a hold, how long finishing takes and how far a drag goes are set once; every drag (a container, a message, the month, the mic slid off) follows the one rule: it follows the finger, ticks at the point, acts past it and springs back short of it | `Gesture`, `Feel`, `Pull` | scan: every gesture is in the one table · scan: gesture thresholds come from Feel | holds |
 | **haptics** | start, tick, commit, reject; nothing else vibrates | `rememberHaptics` | scan: one haptic vocabulary | holds |
 | **hints** | each hint once, from one table, never over a message; guidance fades: anything that teaches says in the table when it stops | `Hint`, `Messages.hint` | check: hints · scan: one hint table | holds |
 | **intent** | feedback in proportion to what was meant: accidental, cancelled or empty input says nothing beyond a shake; nothing heard once is silent, twice offers the keyboard; "never mind" and a "no" close the question and say nothing | `Engine.handle`, `Listening` | check: engine | holds |
@@ -90,8 +90,15 @@ what is open; anything else opens over what shows. Each way in lands in one plac
 To do the to-do list, Talk listening, the widget's lead today; nothing over first run, only an item's form over a form, which
 offers the old one back.
 
-**motion.** The theme's springs. A container grows out of what was pressed and folds back into it, leaving quicker than it came and without a bounce; coming back, it grows from
-where it first grew; its rows come in one after another, once per opening. A state change morphs; a refused press shakes
+**motion.** The theme's springs, and a motion for each relation. What you press becomes what it opens (the container
+transform: a block into its form, a button into its sheet or panel) and closes back into it wherever it is by then, a saved
+block at its new time; with nothing on the screen to return into, it folds to its edge. Neighbours slide (days, months); a
+screen of its own comes forward in depth and goes back the same way (settings); the same surface glides (back to now).
+Change on the day shows as movement, however it was made (said, the form, Undo): a block whose time changed slides there and
+its neighbours make room, a new one grows in where it lands, one that went folds away where it was; Undo plays it back. Every
+way of closing runs the same reverse, Back's preview shrinks toward where it came from, and an interrupted motion turns back
+from where it is. Leaving is quicker than coming and never bounces; coming back, a thing returns from where it first grew;
+its rows come in one after another, once per opening. A state change morphs; a refused press shakes
 once; only presses bounce: a size changes smoothly and is never clipped, so shadows and rings stay whole. Change goes the way you moved: a day or month slides with the finger, the title changing at
 halfway. Glides settle, never rush: one spring; a long way jumps close first. In a row, things appear sideways. With the
 phone's animations off, things change at once, but a fill that means time still takes its time.
@@ -131,12 +138,34 @@ Components are made only of these; screens only of components.
 | Piece | Carries | Is |
 |---|---|---|
 | **Look** | colour, space, size, shape, type, state | `Theme.kt`, `Text.kt`, `States.kt` |
-| **Press** | how anything pressed looks and feels; the four haptics; holding to finish | `Press.kt` |
-| **Motion** | appear, swap, slide, through, glide; where things grow from, and come back to | `Motion.kt` |
+| **Motion** | everything that moves on its own: the springs and every named motion (the catalogue below); the one real-time clock for anything that drains | `Motion.kt` |
+| **Gestures** | everything that moves with the finger: the gesture table, `Feel`, the four haptics, a press and the one hold, the one drag rule, Back and its preview | `Gestures.kt` |
+| **Tap** | everything tappable that is not a button, made of a press, a hold and the motion's pulse | `Press.kt` |
 | **Container** | the containers rule; each keeps its own shape by its edge (bottom sheet, top panel, whole screen, over the home screen) | `Container.kt` |
 | **Message** | one card, its button, its life; the line it waits in | the kit's card, `message()`, `Messages` |
-| **Timed** | one real-time clock for anything that drains | `Timed.kt` |
-| **Gestures** | the gesture table | `Gestures.kt` |
+
+**The motion catalogue** (pick from it; anything new is added here first). Only `Motion.kt` and `Gestures.kt` use the animation tools themselves.
+
+| Meaning | Motion | Function |
+|---|---|---|
+| comes and goes | fades and unfolds; leaves quicker | `Appear` |
+| what you press becomes what opens | container transform, back into it wherever it is | `Appear(grow)`, `Swap(grow)`, `Origin`, `marksOrigin` |
+| one thing replaced in place | fade and resize | `Swap` |
+| next or previous in an order | slides the way it went | `Slide` |
+| into a place of its own and out | depth: forward in, back out | `Through` |
+| same surface, elsewhere | one glide, jumping close first | `rememberGlide`, `glide` |
+| change on a list or the day | arrives, moves, folds away | `Changing`, `movesTo` |
+| just happened | one pulse | `pulseOn` |
+| refused | one shake | `shake` |
+| a list opening | rows one after another, once | `staggerIn` |
+| size in place | smooth, never clipped | `resizes` |
+| a colour, a fade, a turn | settles, never snaps | `rememberTone`, `rememberFade`, `rememberTurn` |
+| the voice | followed, still when animations are off | `rememberVoice` |
+| time running out | drains on the real clock | `rememberDrain`, `runFor` |
+| pressed | corners tighten, content settles, a shared row widens | `rememberPress`, `settles`, `rememberCorner`, `rememberWiden` |
+| held to finish | fills, ticks, commits | `rememberHold` |
+| dragged | follows, ticks at the point, acts or springs back | `rememberPull`, `rememberDragClose` |
+| Back | previews toward where it came from | `BackToClose` |
 | **Saved** | where you were, the form draft, typed text | `Nav.saved`, `FormDraft.saved`, `Screen.saved` |
 | **Engine shapes** | what each part shows, where each move goes, every word and hint | `Zones`, `Nav`, `RowModel`, `FormModel`, `DayModel`, `Words`, `Hint`, `Time.kt` |
 
@@ -147,7 +176,7 @@ Components are made only of these; screens only of components.
 | Frame, TopBar | Look, Press, Motion (the title slides by day) |
 | Top panel, Sheet, LayerScreen, CentredScreen, CaptureFrame | Container by its edge, Motion |
 | Timeline, Block | Look, Press (tap, hold to finish), Timed (the hold), Motion (glide), Gestures |
-| Dock, TypingBar | Message, MicButton, GlyphButton, Container (on the capture screen, typing), Motion |
+| Dock, TypingSheet | Message, MicButton, GlyphButton, Container (on the capture screen, typing), Motion |
 | MicButton | Press, Gestures (the mic), Timed (the answer ring), Look |
 | Rows, Group, ActionButton, ButtonRow, Answers, GlyphButton | Press, Look, Motion (rows once per opening) |
 | Dialogs, MonthPanel, Txt, Empty, Busy, Hero | Look, Press, Motion |

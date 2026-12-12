@@ -2,7 +2,7 @@
 
 package sched.app.kit
 
-import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
@@ -18,7 +18,6 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
@@ -101,7 +100,7 @@ object Corners {
      */
     @Composable
     fun button(pressed: Boolean, index: Int = 0, count: Int = 1): Shape {
-        val outer by animateIntAsState(if (pressed) PRESSED_PERCENT else ROUND_PERCENT, Motion.pressFast(), label = "corner")
+        val outer by rememberCorner(pressed, ROUND_PERCENT, PRESSED_PERCENT)
         return grouped(index, count, CornerSize(outer), CornerSize(minOf(INNER_PERCENT, outer)))
     }
 
@@ -124,7 +123,7 @@ object Corners {
 
 /**
  * How a thing sits above the day, by what it is (DESIGN.md, Tokens); its shadow comes only from here. Floating: the toolbar, the
- * mic, a message, the typing bar, which hover over the day as one unit. Grown: a sheet or a panel, opened from an edge.
+ * mic, a message, which hover over the day as one unit. Grown: a sheet or a panel, opened from an edge.
  */
 enum class Lift {
     Floating, Grown;
@@ -154,7 +153,6 @@ object Measure {
     val Toolbar: Dp @Composable get() = dimensionResource(R.dimen.toolbar)
     /** The permission screen's hero shape. */
     val Hero: Dp @Composable get() = dimensionResource(R.dimen.hero)
-    val BarText: Dp @Composable get() = dimensionResource(R.dimen.bar_text)
     val Hour: Dp @Composable get() = dimensionResource(R.dimen.hour)
     val Gutter: Dp @Composable get() = dimensionResource(R.dimen.gutter)
     val BlockMin: Dp @Composable get() = dimensionResource(R.dimen.block_min)

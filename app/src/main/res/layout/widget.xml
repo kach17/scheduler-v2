@@ -34,7 +34,7 @@
                 android:layout_gravity="bottom|center_horizontal"
                 android:layout_marginBottom="@dimen/widget_shape_sink"
                 android:importantForAccessibility="no"
-                android:src="@drawable/widget_shape"
+                android:tint="@color/ink_accent_faint"
                 android:visibility="gone" />
 
             <LinearLayout
@@ -116,26 +116,12 @@
                 android:id="@+id/widget_mic"
                 android:layout_width="@dimen/mic"
                 android:layout_height="@dimen/mic"
-                android:background="@drawable/widget_mic_background"
-                android:scaleType="center"
-                android:src="@drawable/ic_mic"
-                android:tint="@color/ink_on_accent" />
+                style="@style/WidgetMic" />
 
             <TextView
                 android:id="@+id/widget_todo"
-                android:layout_width="@dimen/mic"
-                android:layout_height="@dimen/touch"
                 android:layout_marginTop="@dimen/space_s"
-                android:background="@drawable/widget_todo_background"
-                android:drawableStart="@drawable/ic_list"
-                android:drawablePadding="@dimen/space_xxs"
-                android:drawableTint="@color/ink_main"
-                android:gravity="center"
-                android:paddingStart="@dimen/space_s"
-                android:paddingEnd="@dimen/space_s"
-                android:textColor="@color/ink_main"
-                android:textSize="@dimen/text_small"
-                android:visibility="gone" />
+                style="@style/WidgetTodo" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

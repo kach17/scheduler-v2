@@ -47,7 +47,8 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|fontScale|fontWeightAdjustment|keyboard|keyboardHidden|navigation"
-            android:theme="@style/CaptureTheme" />
+            android:theme="@style/CaptureTheme"
+            android:windowSoftInputMode="adjustResize" />
 
         <receiver android:name=".WidgetProvider" android:exported="true">
             <intent-filter>

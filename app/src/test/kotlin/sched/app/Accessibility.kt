@@ -37,11 +37,14 @@ class Accessibility(private val state: String) {
             val said = n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
                 n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
             val box = n.touchBoundsInRoot
+            // Its own size, not what shows of it: a row half scrolled out of a list is still its full size to the finger.
+            val w = maxOf(box.width, n.size.width.toFloat())
+            val h = maxOf(box.height, n.size.height.toFloat())
             when {
                 // Off the screen (a block further down the day, a neighbouring page): nothing a finger can reach now.
                 box.width <= 0f || box.height <= 0f -> null
                 said.isEmpty() -> "unlabelled at $box"
-                box.width < least || box.height < least -> "smaller than $TOUCH_DP dp: ${said.first()} ($box)"
+                w < least || h < least -> "smaller than $TOUCH_DP dp: ${said.first()} ($box)"
                 else -> null
             }
         }

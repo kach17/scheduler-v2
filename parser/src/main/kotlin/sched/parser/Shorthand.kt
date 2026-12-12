@@ -50,7 +50,7 @@ object Shorthand {
     }
 
     /** One pass, so "the day after tomorrow" becomes tomorrow and is not read again as today. */
-    private val TOMORROWS = Regex("""(?i)\b(?:the )?day after tomorrow\b|\btomorrow (morning|afternoon|evening)\b|\btomorrow night\b|\btomorrow\b""")
+    private val TOMORROWS = Regex("""(?i)\b(?:the )?day after tomorrow\b|\btomorrow (${Lex.PART})\b|\btomorrow night\b|\btomorrow\b""")
 
     /** A token's word and what trails it ("thurs," is "thurs" and ","). */
     private fun split(token: String): Pair<String, String> {
@@ -71,7 +71,7 @@ object Shorthand {
     )
     private val DAY_WORDS = setOf("today", "tomorrow", "tonight")
     private val WORDS_TOO = setOf("sat", "sun", "wed")
-    private val PARTS = setOf("morning", "afternoon", "evening", "night")
+    private val PARTS = Lex.PART.split("|").toSet() + "night"
     private val DAY_BEFORE = setOf("on", "next", "this", "every", "by", "until", "till", "from", "before", "after", "last")
 
     /** A recognizer writes a number word as its sound-alike; only where a time goes ("at for", "for pm") is it the number. */
@@ -80,8 +80,8 @@ object Shorthand {
     private val AMPM = setOf("am", "pm")
 
     /** What can follow a day or a time: a number, am or pm, a part of the day, or a day. */
-    private val TIME_AFTER = Regex("""\d.*|am|pm|at|morning|afternoon|evening|night|tonight|noon|thirty|fifteen|forty-five|o'clock|oclock|today|tomorrow|${Lex.WD}""")
-    private val TIME_AFTER_STRICT = Regex("""\d.*|am|pm|morning|afternoon|evening|night|noon""")
+    private val TIME_AFTER = Regex("""\d.*|am|pm|at|${Lex.PART}|night|tonight|noon|thirty|fifteen|forty-five|o'clock|oclock|today|tomorrow|${Lex.WD}""")
+    private val TIME_AFTER_STRICT = Regex("""\d.*|am|pm|${Lex.PART}|night|noon""")
 
     private val SPACE = Regex("""\s+""")
     private val AT_SIGN = Regex("""\s*@\s*""")

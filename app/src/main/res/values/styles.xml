@@ -12,6 +12,28 @@
         <!-- The dock grows and folds itself (BLUEPRINT: containers); the phone's own window animation would move it twice. -->
         <item name="android:windowAnimationStyle">@null</item>
     </style>
+    <!-- The widget's to-do count: quiet, round like everything you press; its width is the mic's, so the two line up. -->
+    <style name="WidgetTodo">
+        <item name="android:layout_width">@dimen/mic</item>
+        <item name="android:layout_height">@dimen/touch</item>
+        <item name="android:background">@drawable/widget_todo_background</item>
+        <item name="android:drawableStart">@drawable/ic_list</item>
+        <item name="android:drawablePadding">@dimen/space_xxs</item>
+        <item name="android:drawableTint">@color/ink_main</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">@dimen/space_s</item>
+        <item name="android:paddingEnd">@dimen/space_s</item>
+        <item name="android:textColor">@color/ink_main</item>
+        <item name="android:textSize">@dimen/text_small</item>
+        <item name="android:visibility">gone</item>
+    </style>
+    <!-- The widget's mic: filled in the accent, a rounded square as in the app's dock. Each layout gives its size. -->
+    <style name="WidgetMic">
+        <item name="android:background">@drawable/widget_mic_background</item>
+        <item name="android:scaleType">center</item>
+        <item name="android:src">@drawable/ic_mic</item>
+        <item name="android:tint">@color/ink_on_accent</item>
+    </style>
     <!-- A line after the widget's first thing: its time in bold, digits of one width, so every title starts in the same place. -->
     <style name="WidgetLine">
         <item name="android:layout_width">match_parent</item>

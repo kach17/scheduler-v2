@@ -545,13 +545,15 @@ fun main() {
         val g = s.engine.reconcile().widget
         fun line(l: WidgetLine?) = l?.let { listOfNotNull(it.time, it.title, it.note).joinToString(" | ") }
         eq(line(g.lead) to g.after.map { line(it) }, "18:00 | Gym" to listOf("21:00 | Read"), "each thing once: the next with its time, then what follows")
-        eq(s.engine.reconcile().wake.time.toString(), "17:01", "the widget is told to look again when its line would change: the hour before")
+        eq(s.engine.reconcile().wake.time.toString(), "17:00", "the widget is told to look again when its line would change: the hour before")
         fun at(h: Int, m: Int) = run { s.now = START.withHour(h).withMinute(m); s.engine.reconcile().let { line(it.widget.lead) to it.wake.time.toString() } }
-        eq(at(17, 1), "18:00 | Gym | in 55 min" to "17:06", "a countdown in the last hour, in steps of five")
+        eq(at(17, 0), "18:00 | Gym | in 1 h" to "17:01", "a countdown in the last hour, as the status line says it")
+        eq(at(17, 1), "18:00 | Gym | in 55 min" to "17:06", "in steps of five")
         eq(at(17, 40), "18:00 | Gym | in 20 min" to "17:41")
         eq(at(17, 41), "18:00 | Gym | in 15 min" to "17:46", "rounded down, so it is never late")
         eq(at(17, 56), "18:00 | Gym | now" to "18:00", "its last minutes say now, until it starts")
-        eq(at(18, 10), "Gym | until 18:30" to "18:30", "on now: no start time, until its end")
+        eq(at(18, 10), "Gym | ends in 20 min" to "18:11", "on now: no start time; it counts down to its end")
+        eq(s.engine.dayModel(START.toLocalDate()).status, "Gym, ends in 20 min", "the status line says the same")
         s.now = START.withHour(22)
         eq(s.engine.reconcile().wake, Moment.startOf(START.toLocalDate().plusDays(1)), "with nothing left, when the day turns")
     }
@@ -825,7 +827,7 @@ fun main() {
         fun blocks() = day().blocks.joinToString(" ") { "${it.title}:${it.state}" }
         eq(day().status, "Call mom in 1 h"); eq(s.engine.toDo().anytime.map { it.title }, listOf("Buy milk")); eq(s.engine.toDo().warm, false)
         s.now = START.withHour(9).withMinute(10)
-        eq(day().status, "Call mom, ends in 20 min"); eq(s.engine.reconcile().widget.lead?.note, "until 09:30", "the widget's line needs no minute tick")
+        eq(day().status, "Call mom, ends in 20 min"); eq(s.engine.reconcile().widget.lead?.note, "ends in 20 min", "the widget says what the status line says")
         eq(blocks(), "Call mom:RUNNING Dentist appointment:NEXT")
         eq(day().blocks.map { it.finishable }, listOf(true, false), "a task can be finished by holding it; an appointment just passes")
         eq(day().fromHour, 9, "today starts at the hour now is in")
@@ -837,7 +839,7 @@ fun main() {
         s.now = START.withHour(10).withMinute(30)
         eq(day().status, "Dentist appointment in 30 min")
         s.now = START.withHour(12)
-        eq(day().status, "Nothing else today")
+        eq(day().status, "You're free!")
         eq(s.engine.dayModel(today.plusDays(1)).status, "Nothing planned")
     }
 

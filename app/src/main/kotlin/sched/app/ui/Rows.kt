@@ -40,7 +40,8 @@ fun Rows(
     fun picked(row: RowModel, p: Picked) { open = null; onEffect(row.pick(p)) }
 
     val items: List<RowModel?> = if (leading != null) listOf<RowModel?>(null) + rows else rows
-    Group(label, items) { row, shape ->
+    // Rows come and go as movement (a setup row once granted folds away; the form's More opens its rows).
+    Group(label, items, id = { it?.key ?: LEADING }) { row, shape ->
         if (row == null) leading?.invoke(shape)
         else when (val p = row.picker) {
             is Picker.Switch -> SwitchRow(row.label, row.detail, p.on, shape) { on -> picked(row, Picked.Switch(on)) }
@@ -65,3 +66,6 @@ fun Rows(
         else -> {}
     }
 }
+
+/** The leading row's place among a group's rows (the form's title field). */
+private val LEADING = Any()

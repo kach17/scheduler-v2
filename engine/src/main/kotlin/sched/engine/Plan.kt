@@ -20,8 +20,8 @@ data class Widget(val lead: WidgetLine?, val after: List<WidgetLine>, val todo: 
 }
 
 /**
- * One thing on the widget: its start [time] (none while it is on), its [title], what the lead says under it ([note]: "until
- * 10:00" while it is on, "in 20 min" in the hour before it) and what a tap opens.
+ * One thing on the widget: its start [time] (none while it is on), its [title], what the lead says under it ([note], as the
+ * status line says it: "ends in 20 min", "until 14:00", "in 20 min") and what a tap opens.
  */
 data class WidgetLine(val time: String?, val title: String, val target: Target.Id, val note: String? = null) {
     val key: String get() = "$time|$title|$note|$target"
@@ -52,8 +52,7 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val ringing: Set<Ta
     companion object {
         /** How far ahead alarms are set, and how many at most: the phone limits how many an app may hold. */
         const val DAYS_AHEAD = 7
-        /** The widget's countdown: shown in the last hour before the next thing, in steps of five minutes. */
-        private const val HOUR = 60
+        /** The widget's countdown steps: five minutes, since it cannot redraw every minute. */
         private const val STEP = 5
         const val MAX_ALARMS = 100
 
@@ -73,29 +72,24 @@ data class Plan(val alarms: List<Alarm>, val widget: Widget, val ringing: Set<Ta
                 .sortedBy { it.at }.take(MAX_ALARMS).toList()
             val ringing = ringable.filter { (_, rings) -> rings.first() <= now }.mapTo(HashSet()) { (o, _) -> o.target }
 
-            val ahead = today.blocks.filter { it.state == BlockState.RUNNING || it.state == BlockState.NEXT || it.state == BlockState.NORMAL }
-            val first = ahead.firstOrNull()
-            val running = first?.state == BlockState.RUNNING
-            val start = first?.occurrence?.start?.takeIf { !running }
-            val left = start?.let { it - now }
-            val lead = first?.let {
-                val o = it.occurrence
-                if (running) WidgetLine(null, it.title, o.target, Words.untilTime(o.span!!.end.time, c))
-                else WidgetLine(Words.timeOf(o, c), it.title, o.target, left?.takeIf { m -> m < HOUR }?.let { m -> Words.soon(m / STEP * STEP) })
+            // The first line is the status line's now-or-next, said the same way; its countdown only steps every five minutes.
+            val nn = today.nowNext
+            val lead = nn?.let {
+                val o = it.block.occurrence
+                WidgetLine(if (it.running) null else Words.timeOf(o, c), it.block.title, o.target, Words.note(it, it.left / STEP * STEP, c))
             }
-            val widget = Widget(
-                lead, ahead.drop(1).take(Widget.THEN).map { WidgetLine(Words.timeOf(it.occurrence, c), it.title, it.occurrence.target) },
-                todo.count, todo.warm,
-            )
+            val ahead = today.blocks.filter { (it.state == BlockState.RUNNING || it.state == BlockState.NEXT || it.state == BlockState.NORMAL) && it != nn?.block }
+            val widget = Widget(lead, ahead.take(Widget.THEN).map { WidgetLine(Words.timeOf(it.occurrence, c), it.title, it.occurrence.target) }, todo.count, todo.warm)
             val turn = Moment.startOf(c.today.plusDays(1))
-            val change = first?.occurrence?.span?.let { if (running) it.end else it.start }
-            // The countdown's next step: an hour ahead it starts at 55; then each five minutes, rounded down, so it is never late.
-            val step = if (start == null || left == null) null else when {
-                left >= HOUR -> start - (HOUR - 1)
-                left >= STEP -> start - (left / STEP * STEP - 1)
-                else -> null
+            // The countdown's next step: from an hour before, each five minutes, rounded down, so it is never late.
+            val step = nn?.let {
+                when {
+                    it.left > DayModel.SOON_MINUTES -> it.turns - DayModel.SOON_MINUTES
+                    it.left >= STEP -> it.turns - (it.left / STEP * STEP - 1)
+                    else -> null
+                }
             }
-            val wake = listOfNotNull(change, step).filter { it > now && it < turn }.minOrNull() ?: turn
+            val wake = listOfNotNull(nn?.turns, step).filter { it > now && it < turn }.minOrNull() ?: turn
             return Plan(alarms, widget, ringing, wake)
         }
 

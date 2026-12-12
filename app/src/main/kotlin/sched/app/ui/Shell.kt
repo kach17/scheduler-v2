@@ -1,6 +1,7 @@
 package sched.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,8 +39,8 @@ import sched.app.kit.ToDoButton
 import sched.app.kit.TopBar
 import sched.app.kit.TopPanel
 import sched.app.kit.Txt
-import sched.app.kit.TypingBar
-import sched.app.kit.VoiceControls
+import sched.app.kit.TypingSheet
+import sched.app.kit.VoiceArea
 import sched.app.kit.ValueRow
 import sched.engine.Focus
 import sched.engine.Hint
@@ -56,8 +57,11 @@ import sched.engine.Dock as DockState
 @Composable
 fun Shell(screen: Screen) = Closes(screen) {
     // A screen of its own (settings, first run) and the day replace each other the one way (BLUEPRINT: containers).
-    CompositionLocalProvider(LocalReturn provides screen.returning) { Through(screen.zones.layer) { layer -> Body(screen, layer) } }
+    CompositionLocalProvider(LocalReturn provides screen.returning) { Through(screen.zones.layer, depth = ::depthOf) { layer -> Body(screen, layer) } }
 }
+
+/** How deep a screen of its own lies: settings in front of the day; first run before it, so leaving it goes on into the app. */
+private fun depthOf(layer: Layer?): Int = when (layer) { Layer.SETTINGS -> 1; Layer.FIRST_RUN -> -1; null -> 0 }
 
 /** The one Back rule: it closes whatever is open; on the day itself, Back is the phone's own. */
 @Composable
@@ -80,7 +84,8 @@ private fun Body(screen: Screen, layer: Layer?) {
         top = {
             TopBar(
                 model.title, model.status, screen.day.toEpochDay(), Words.OPEN_MONTH, screen::toggleMonth,
-                today = if (z.today) Words.TODAY else null, onToday = screen::backToToday,
+                // On today, scrolled away, it goes back to now; on another day, to today.
+                today = if (!z.today) null else if (screen.day == screen.today) Words.NOW else Words.TODAY, onToday = screen::backToToday,
                 todo = ToDoButton(todo.count, todo.warm, Words.todo(todo.count), screen::toggleToDo),
                 settingsLabel = if (screen.needsSetup) Words.SETTINGS_SETUP else Words.SETTINGS, dot = screen.needsSetup, onSettings = screen::openSettings,
                 open = z.top != Top.REST, monthOpen = z.top == Top.MONTH,
@@ -213,10 +218,7 @@ private fun Typing(screen: Screen, q: Focus.Asking?) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     fun send() { val t = text; text = ""; screen.send(t) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (q != null) Txt(q.question, Role.Heading, Modifier.padding(horizontal = Space.L, vertical = Space.S), heading = true)
-        TypingBar(text, { text = it }, Words.TYPE_HINT, Words.SEND, ::send, focus, screen::keyboardHidden)
-    }
+    TypingSheet(q?.question, text, { text = it }, Words.TYPE_HINT, Words.SEND, ::send, focus, screen::keyboardHidden)
 }
 
 /** An answer to something said or typed ("what's on tomorrow"): the dock grows into it, to read; closed, the dock is back. */
@@ -225,20 +227,16 @@ private fun ReadingSheet(screen: Screen, r: Focus.Reading) =
     Sheet(r.title, onClose = screen::close, listRows = 3.5f) {
         if (r.entries.isEmpty()) Empty(Words.NOTHING_PLANNED)
         // A list about one day says the day once, in its title; its rows say only the time.
-        else Group(null, r.entries) { o, shape ->
+        else Group(null, r.entries, id = { rowOrigin(it) }) { o, shape ->
             ValueRow(
                 o.item.title, screen.timeOf(o, withDay = r.day == null || o.start?.date != r.day), shape, { screen.openItem(o) },
-                onFinish = finishing(screen, o), finishLabel = Words.FINISH,
+                onFinish = finishing(screen, o), finishLabel = Words.FINISH, origin = rowOrigin(o),
             )
         }
     }
 
-/** A question's two ways to answer, at its foot, as in the dock: what is heard so far, then the toolbar and the mic. */
+/** A question's two ways to answer, at its foot: the dock's own voice area, what is heard so far, then the toolbar and the mic. */
 @Composable
-private fun VoiceRow(screen: Screen) {
-    val heard = screen.listening.line ?: screen.echo
-    Column(Modifier.fillMaxWidth().padding(top = Space.M), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        if (heard != null) Txt(heard, Role.Said, Modifier.padding(horizontal = Space.L), align = TextAlign.Center, latest = true)
-        VoiceControls(Words.TYPE, screen::startTyping, listening = screen.listening.active) { Mic(screen) }
-    }
+private fun VoiceRow(screen: Screen) = Box(Modifier.padding(top = Space.M)) {
+    VoiceArea(screen.listening.line ?: screen.echo, screen.listening.active, null, Words.TYPE, screen::startTyping, { Mic(screen) }, gap = Space.S)
 }

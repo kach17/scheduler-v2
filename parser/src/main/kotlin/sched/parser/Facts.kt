@@ -71,7 +71,7 @@ internal class Reading(text: String, val now: LocalDateTime) {
 
 private val DEADLINE_KW = Regex("""\b(?:by|before|due on|due|until|no later than)\b""")
 private val RELATIVE = Regex("""\bin (?:half an hour|(${Lex.NUM}|an?) (hours?|hrs?|minutes?|mins?))\b""")
-internal val DAYPART_WORDS = Regex("""\b(?:(?:in the|this) )?(?:morning|afternoon|evening)\b|\btonight\b""")
+internal val DAYPART_WORDS = Regex("""\b(?:(?:in the|this) )?(?:${Lex.PART})\b|\btonight\b""")
 
 /** Listed in the order they must run; `after` makes the dependency explicit so a request for one fact pulls in what it needs. */
 internal val RULES: List<Rule> = listOf(

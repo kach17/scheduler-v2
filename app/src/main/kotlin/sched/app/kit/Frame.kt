@@ -2,9 +2,7 @@
 
 package sched.app.kit
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +25,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -36,10 +33,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
@@ -49,10 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialShapes
-import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
 import androidx.graphics.shapes.Morph
-import sched.engine.Look
 
 /**
  * The one screen frame (BLUEPRINT.md, The parts): the top bar, the timeline, the dock. What the top bar grows into ([overlay])
@@ -73,7 +67,7 @@ fun Frame(
     overlay: @Composable BoxScope.() -> Unit = {},
     body: @Composable BoxScope.() -> Unit,
 ) {
-    val fade by animateFloatAsState(if (stepBack) FADED else 1f, Motion.effects(), label = "stepBack")
+    val fade by rememberFade(if (stepBack) FADED else 1f, "stepBack")
     // With a floating dock only the dock rides the keyboard, frame by frame; the day keeps its place instead of squashing.
     val insets = if (floats) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime)) else Modifier.safeDrawingPadding()
     Column(modifier.fillMaxSize().background(Ink.ground).then(insets)) {
@@ -110,7 +104,7 @@ fun TopBar(
     settingsLabel: String, dot: Boolean, onSettings: () -> Unit,
     open: Boolean, monthOpen: Boolean,
 ) {
-    val tone by animateColorAsState(if (open) Ink.overlay else Ink.ground, Motion.effects(), label = "topTone")
+    val tone by rememberTone(if (open) Ink.overlay else Ink.ground, "topTone")
     Surface(Modifier.fillMaxWidth(), color = tone) {
         Row(Modifier.fillMaxWidth().padding(start = Space.S, end = Space.S, top = Space.S), verticalAlignment = Alignment.CenterVertically) {
                 // A screen reader hears the day and its status, then what a tap does.
@@ -147,21 +141,8 @@ fun TopBar(
 @Composable
 fun BoxScope.TopPanel(open: Boolean, label: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
     Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
-        Appear(open, fromTop = true, grow = true) {
-            // Its handle at the foot drags it back up, as a sheet's drags it down.
-            val drag = rememberDragClose(Edge.TOP, onClose)
-            Surface(Modifier.fillMaxWidth().container(Edge.TOP, label).then(drag.follows), shape = Corners.panel, color = Ink.overlay, shadowElevation = Lift.Grown.shadow) {
-                Column {
-                    Column(
-                        // Gesture: SCROLL
-                        Modifier.fillMaxWidth().heightIn(max = Measure.PanelMax).verticalScroll(rememberScrollState())
-                            .padding(start = Space.L, end = Space.L, top = Space.S),
-                        verticalArrangement = Arrangement.spacedBy(Space.S), content = content,
-                    )
-                    Box(Modifier.fillMaxWidth().then(drag.handle), contentAlignment = Alignment.Center) { BottomSheetDefaults.DragHandle() }
-                }
-            }
-        }
+        // The same container as a sheet, from the other edge: its handle at the foot drags it back up.
+        Appear(open, fromTop = true, grow = true) { Grown(Edge.TOP, label, onClose, cap = Modifier.heightIn(max = Measure.PanelMax), content = content) }
     }
 
 /**
@@ -178,11 +159,16 @@ fun CentredScreen(bottom: @Composable ColumnScope.() -> Unit, content: @Composab
         )
     }
 
-/** The one large shape at the head of a short screen: Material's cookie, in the soft accent, with its icon. */
+/**
+ * Material's cookie, the app's one decorative shape: the hero of a short screen, the mic while it listens, the quiet shape on the
+ * widget when the day is free. One definition, so they are always the same shape.
+ */
+internal val Cookie: Shape by lazy { MorphShape(Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided), 1f) }
+
+/** The one large shape at the head of a short screen: the cookie, in the soft accent, with its icon. */
 @Composable
 fun Hero(glyph: Glyph) {
-    val cookie = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
-    Box(Modifier.size(Measure.Hero).clip(MorphShape(cookie, 1f)).background(Ink.accentSoft), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(Measure.Hero).clip(Cookie).background(Ink.accentSoft), contentAlignment = Alignment.Center) {
         GlyphIcon(glyph, Ink.onAccentSoft, size = Measure.Touch)
     }
 }

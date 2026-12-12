@@ -20,6 +20,7 @@ import sched.app.kit.SchedTheme
 import sched.app.ui.Capture
 import sched.app.ui.Shell
 import sched.engine.Hint
+import sched.engine.Words
 import java.io.File
 import java.time.LocalTime
 
@@ -45,7 +46,8 @@ class Motions(private val name: String) {
         // What opens with the screen itself (the capture screen) is drawn from its first frame; anything else settles first.
         if (!motion.capture) { compose.mainClock.advanceTimeBy(SETTLE_MS); compose.waitForIdle() }
         if (motion.slideOffMic) {
-            val mic = compose.onNode(hasContentDescription(Hint.HOLD_TO_TALK.words))
+            // Until the first add the mic says how to use it; after, just what it is.
+            val mic = compose.onNode(hasContentDescription(Hint.HOLD_TO_TALK.words) or hasContentDescription(Words.TALK))
             mic.performTouchInput { down(center) }
             frames += frame()
             repeat(STEPS) { mic.performTouchInput { moveBy(Offset(SLIDE_PX / STEPS, 0f)) }; compose.mainClock.advanceTimeBy(STEP_MS); frames += frame() }

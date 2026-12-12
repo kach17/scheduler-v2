@@ -93,8 +93,7 @@ object Words {
     const val MORE = "More"
     const val KIND = "Kind"
     const val HEADS_UP = "Heads-up"
-    const val NOTHING_ELSE = "Nothing else today"
-    /** The widget when nothing is left today, planned or not: one line for every case. */
+    /** Nothing is left today, planned or not: one line for every case, on the status line and the widget. */
     const val FREE = "You're free!"
     const val TODO = "To do"
     const val EARLIER = "Earlier"
@@ -192,13 +191,28 @@ object Words {
     fun things(n: Int) = when (n) { 0 -> NOTHING_PLANNED; 1 -> "1 thing"; else -> "$n things" }
     /** Another day's status line: how it starts. */
     fun first(title: String, t: LocalTime, c: Context) = "First: $title at ${time(t, c)}"
-    /** The status line under the day. */
-    fun endsIn(title: String, m: Int) = "$title, ends in ${minutes(m)}"
+    /**
+     * How what is on now or next is said, by the status line and the widget alike, [left] minutes before it ends or starts:
+     * on now, "ends in 20 min", or "until 14:00" further off; next, "in 20 min", "now" at the very start, nothing further off.
+     */
+    fun note(n: NowNext, left: Int, c: Context): String? = when {
+        n.running && left <= 0 -> "ends now"
+        n.running -> if (left <= DayModel.SOON_MINUTES) "ends in ${minutes(left)}" else "until ${time(n.end, c)}"
+        left <= 0 -> "now"
+        left <= DayModel.SOON_MINUTES -> "in ${minutes(left)}"
+        else -> null
+    }
+    /** The status line under today: "Gym, ends in 20 min", "Gym until 14:00", "Gym in 20 min", "Free until 11:00". */
+    fun status(n: NowNext, c: Context): String {
+        val note = note(n, n.left, c)
+        return when {
+            n.running && n.left <= DayModel.SOON_MINUTES -> "${n.block.title}, $note"
+            note != null -> "${n.block.title} $note"
+            else -> "Free until ${time(n.block.occurrence.start!!.time, c)}"
+        }
+    }
+    /** A ring's heading before its thing starts: "Dentist in 15 min". */
     fun startsSoon(title: String, m: Int) = "$title in ${minutes(m)}"
-    fun freeUntil(t: LocalTime, c: Context) = "Free until ${time(t, c)}"
-    fun untilTime(t: LocalTime, c: Context) = "until ${time(t, c)}"
-    /** How soon the next thing starts, on the widget: "in 20 min", then "now" in its last five minutes. */
-    fun soon(m: Int) = if (m <= 0) "now" else "in $m min"
     /** "23:00 – 07:00". */
     fun stretch(from: LocalTime, to: LocalTime, c: Context) = "${time(from, c)} – ${time(to, c)}"
     /** A lead time: "15 min before", "At the time". */
