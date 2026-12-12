@@ -35,14 +35,13 @@ import sched.engine.Look
  * With [onHold], it also has the one hold (BLUEPRINT: touches): a short press is still a tap; held, it fills from
  * the start edge with a start haptic and light ticks along the way; let go early and the fill drains back and nothing happens;
  * held to the end it commits, shows the tick (done), and then calls [onHold]. A screen reader gets the hold as a named action,
- * [holdLabel]. [origin] names it as the place what it opens grows from and returns into ([Origin]), when that should outlast
- * this one drawing of it (a block, a row).
+ * [holdLabel]. [becomes] names it as an item that turns into what it opens (a block, a row into its form; Motion: [becomes]).
  */
 @Composable
 fun Tap(
     onClick: () -> Unit, modifier: Modifier = Modifier, look: Look = Look.REST, base: Color = Ink.group, baseContent: Color = Ink.main,
     shape: Shape = Corners.content, label: String? = null, onHold: (() -> Unit)? = null, holdLabel: String? = null,
-    origin: Any? = null, content: @Composable () -> Unit,
+    becomes: Any? = null, content: @Composable () -> Unit,
 ) {
     val haptic = rememberHaptics()
     val press = rememberPress()
@@ -55,7 +54,7 @@ fun Tap(
     val finish by rememberUpdatedState(onHold)
 
     // Something that has just changed pulses once (Motion: [pulseOn]).
-    val outer = modifier.marksOrigin(origin).pulseOn(look, pulses = look == Look.JUST_HAPPENED).graphicsLayer { alpha = look.fade }
+    val outer = modifier.becomes(becomes).marksOrigin(becomes).pulseOn(look, pulses = look == Look.JUST_HAPPENED).graphicsLayer { alpha = look.fade }
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
     val inner: @Composable () -> Unit = {
         Box(Modifier.drawWithContent {

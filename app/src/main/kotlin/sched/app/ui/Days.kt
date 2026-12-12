@@ -24,7 +24,6 @@ import sched.app.kit.glide
 import sched.app.kit.TimelineSurface
 import sched.app.kit.rememberGlide
 import sched.engine.Occurrence
-import sched.app.kit.Origin
 import sched.engine.BlockModel
 import sched.engine.BlockState
 import sched.engine.FormDraft
@@ -91,13 +90,15 @@ private fun Day(screen: Screen, date: LocalDate) {
     // The same block across a change: its item, and which of that item's blocks today it is (a repeat can show twice).
     val nth = HashMap<Long, Int>()
     val placed = model.blocks.map { Placed(it, it.start, it.minutes, it.lane, it.lanes, id = it.occurrence.id to nth.merge(it.occurrence.id, 1, Int::plus)) } +
-        listOfNotNull(ghost?.let { g -> Placed(g, g.time!!.minuteOfDay, g.length, 0, 1, id = Origin.NEW) })
+        listOfNotNull(ghost?.let { g -> Placed(g, g.time!!.minuteOfDay, g.length, 0, 1, id = NEW_ITEM) })
     TimelineSurface(
         model.fromHour, screen::hour, model.now, model.opensAt, model.sleep.map { it.from until it.to },
         focus = focus, home = if (today) screen.backToNow else 0, onAway = { if (today) screen.scrolled(it) },
         emptyAction = Words.NEW_ITEM, onEmpty = { minute -> screen.openNew(date, LocalTime.of(minute / 60, minute % 60)) },
         items = placed,
         ending = ending,
+        // The block turned into its open form is that form for now (Motion: [becomes]).
+        shown = { p -> (p.key as? BlockModel)?.let { blockOrigin(it.occurrence) != screen.becoming } ?: true },
     ) { p ->
         when (val b = p.key) {
             is BlockModel -> Block(
@@ -113,18 +114,22 @@ private fun Day(screen: Screen, date: LocalDate) {
                 title = b.title, time = b.time, progress = b.progress,
                 onClick = { screen.openItem(b.occurrence) },
                 onFinish = if (b.finishable) ({ screen.finish(b.occurrence) }) else null, finishLabel = Words.FINISH,
-                origin = blockOrigin(b.occurrence),
+                becomes = blockOrigin(b.occurrence),
             )
             // The new item comes in where it was tapped, as anything new on the day does.
             is FormDraft -> Box(Modifier.fillMaxSize()) {
-                Block(Look.SELECTED, Emphasis.None, Glyph.markOf(b.kind.glyph, false), b.title.ifBlank { Words.NEW_ITEM }, screen.clock(b.time!!), null, {}, origin = Origin.NEW)
+                Block(Look.SELECTED, Emphasis.None, Glyph.markOf(b.kind.glyph, false), b.title.ifBlank { Words.NEW_ITEM }, screen.clock(b.time!!), null, {})
             }
             else -> {}
         }
     }
 }
 
-/** A block as the place its form grows from and closes into, wherever it is by then ([Origin]). */
-internal fun blockOrigin(o: Occurrence): Any = "block" to o.target
-/** A row (to-do, an answer) as the place its form grows from and closes into. */
-internal fun rowOrigin(o: Occurrence): Any = "row" to o.target
+/** A block as the item that turns into its form, and back into the block wherever it is by then (Motion: [becomes]). */
+internal fun blockOrigin(o: Occurrence): Any = "block" to sameAcross(o)
+/** A row (to-do, an answer) as the item that turns into its form. */
+internal fun rowOrigin(o: Occurrence): Any = "row" to sameAcross(o)
+/** The same item after a change of time: a one-off by its item; a repeat's occurrence by its own slot, which a move keeps. */
+private fun sameAcross(o: Occurrence): Any = if (o.item.repeat == null) o.id else o.target
+/** The new item's placeholder block, while its form is open. */
+private val NEW_ITEM = Any()

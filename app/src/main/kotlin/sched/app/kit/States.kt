@@ -100,6 +100,18 @@ fun ChevronIcon(way: Chevron) {
  */
 val LocalRebuilds = staticCompositionLocalOf<MutableMap<String, Int>?> { null }
 
+/**
+ * [value], or while it is gone, the last it was: something closing is still drawn as it last was (a form turning back into its
+ * item). Kept only once a frame is applied, never while composing (BLUEPRINT: lifetimes).
+ */
+@Composable
+fun <T : Any> rememberLatest(value: T?): T? {
+    val kept = remember { arrayOfNulls<Any>(1) }
+    SideEffect { if (value != null) kept[0] = value }
+    @Suppress("UNCHECKED_CAST")
+    return value ?: kept[0] as T?
+}
+
 @Composable
 fun countRebuild(name: String) {
     val counts = LocalRebuilds.current ?: return

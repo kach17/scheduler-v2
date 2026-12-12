@@ -61,6 +61,10 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3:1.5.0-alpha17")
     implementation("androidx.activity:activity-compose:1.9.3")
+    // Slow frames, counted in debug builds only (DebugWatch): so "it is laggy" becomes where.
+    implementation("androidx.metrics:metrics-performance:1.0.0-beta01")
+    // Debug builds only: a screen kept alive after it closed is found and named on the phone itself.
+    debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
 
     // Screenshot tests: every state in SCREENS.md, rendered on the JVM (DESIGN.md, Proof).
     testImplementation(platform("androidx.compose:compose-bom:2026.03.01"))

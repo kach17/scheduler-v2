@@ -23,9 +23,12 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        Memory.clean(this)
+        Crashes.keep(this)
+        DebugWatch.start(this)
+        // The one exception to "no disk on the main thread": the saved data, read once as the app starts (DebugWatch.starting).
+        DebugWatch.starting { Memory.clean(this) }
         Notifications.channels(this)
-        engine = Engine(TableStore(Db(this)), Clock { LocalDateTime.now() }, AndroidDevice(this)) { Log.e(TAG, "a listener failed", it) }
+        engine = DebugWatch.starting { Engine(TableStore(Db(this)), Clock { LocalDateTime.now() }, AndroidDevice(this)) { Log.e(TAG, "a listener failed", it) } }
         speaker = Speaker(this)
         val runner = Runner(this, speaker)
         phone = Phone(this, engine, runner)

@@ -11,6 +11,7 @@ import sched.app.kit.Actions
 import sched.app.kit.Sheet
 import sched.app.kit.MessageBar
 import sched.app.kit.Field
+import sched.app.kit.rememberLatest
 import sched.engine.FormDraft
 import sched.engine.Words
 
@@ -71,7 +72,10 @@ class FormHolder {
  */
 @Composable
 fun FormSheet(screen: Screen) {
-    val m = screen.formModel() ?: return
+    // While it closes, it is still drawn as it last was, so it can turn back into its item.
+    val m = rememberLatest(screen.formModel()) ?: return
+    // The item it was opened from, kept for as long as this form is drawn: it closes back into it.
+    val from = remember { screen.becoming }
     val forms = screen.forms
     val focus = remember { FocusRequester() }
     val adding = forms.draft?.id == null
@@ -79,7 +83,7 @@ fun FormSheet(screen: Screen) {
 
     // The dock grew into the form, so a reply that keeps the form open (a save that could not go through) is said here, and a ring.
     val said = message(screen, shown = screen.formSays)
-    Sheet(null, onClose = screen::close, spoken = m.spoken, actions = {
+    Sheet(null, onClose = screen::close, spoken = m.spoken, becomes = from, actions = {
         MessageBar(said)
         Actions(m.primary.label, screen::primary, m.secondary?.label, screen::secondary, if (m.moreOpen && m.canDelete) Words.DELETE else null, screen::deleteForm)
     }) {

@@ -93,3 +93,17 @@ flowchart TD
 - How each sentence parses: the parser *corpus*, one line per sentence ever met.
 - What each everyday report does on a fixed day: the engine *items first* table.
 - How each question and answer goes: the engine *example tables*.
+
+## 4. Contracts
+
+Three things every part keeps, because reading the code cannot show them breaking. The scans keep what can be scanned; debug
+builds show the rest on the phone (`DebugWatch`: StrictMode, LeakCanary, slow frames), and any failure is kept to share
+(`Crashes`).
+
+- **Threads.** The main thread draws and reacts. The engine's thread computes, stores, loads and reads files: every input, every
+  screen piece worked out, export and import. A step that fails there is kept and answered, never fatal. The one allowed main-thread
+  read is the saved data as the app starts (`DebugWatch.starting`).
+- **Lifetimes.** Everything held has an owner and ends with it: nothing global holds a screen (what was pressed is held weakly);
+  composing has no side effects (what must be kept between frames is written once a frame is applied).
+- **Cost.** Cost follows what is happening, not what exists: nothing is tracked per item per frame; a place is asked for when
+  something opens or closes; the days beside the one in view are prepared ahead, never worked out mid-swipe.

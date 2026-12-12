@@ -34,6 +34,7 @@ import sched.app.kit.MicState
 import sched.app.kit.Role
 import sched.app.kit.Sheet
 import sched.app.kit.Space
+import sched.app.kit.SharedSpace
 import sched.app.kit.Swap
 import sched.app.kit.ToDoButton
 import sched.app.kit.TopBar
@@ -57,7 +58,7 @@ import sched.engine.Dock as DockState
 @Composable
 fun Shell(screen: Screen) = Closes(screen) {
     // A screen of its own (settings, first run) and the day replace each other the one way (BLUEPRINT: containers).
-    CompositionLocalProvider(LocalReturn provides screen.returning) { Through(screen.zones.layer, depth = ::depthOf) { layer -> Body(screen, layer) } }
+    CompositionLocalProvider(LocalReturn provides screen.returning) { SharedSpace { Through(screen.zones.layer, depth = ::depthOf) { layer -> Body(screen, layer) } } }
 }
 
 /** How deep a screen of its own lies: settings in front of the day; first run before it, so leaving it goes on into the app. */
@@ -119,7 +120,7 @@ private fun Body(screen: Screen, layer: Layer?) {
  * form grows from it as in the app.
  */
 @Composable
-fun Capture(screen: Screen, onDone: () -> Unit) = Closes(screen) {
+fun Capture(screen: Screen, onDone: () -> Unit) = Closes(screen) { SharedSpace {
     val l = screen.listening
     // Done once nothing is open, heard, on its way or still on show; never in the moment between hearing and the reply.
     val busy = l.active || l.busy || screen.waiting > 0 || !screen.nav.atRest || screen.notice != null
@@ -137,7 +138,7 @@ fun Capture(screen: Screen, onDone: () -> Unit) = Closes(screen) {
             else DockArea(screen, standalone = true)
         }
     }
-}
+} }
 
 /** The dock, in whatever it has grown into; [standalone] on the capture screen. Listening is the dock itself, so it does not swap. */
 @Composable
@@ -227,10 +228,10 @@ private fun ReadingSheet(screen: Screen, r: Focus.Reading) =
     Sheet(r.title, onClose = screen::close, listRows = 3.5f) {
         if (r.entries.isEmpty()) Empty(Words.NOTHING_PLANNED)
         // A list about one day says the day once, in its title; its rows say only the time.
-        else Group(null, r.entries, id = { rowOrigin(it) }) { o, shape ->
+        else Group(null, r.entries, id = { rowOrigin(it) }, shown = { rowOrigin(it) != screen.becoming }) { o, shape ->
             ValueRow(
                 o.item.title, screen.timeOf(o, withDay = r.day == null || o.start?.date != r.day), shape, { screen.openItem(o) },
-                onFinish = finishing(screen, o), finishLabel = Words.FINISH, origin = rowOrigin(o),
+                onFinish = finishing(screen, o), finishLabel = Words.FINISH, becomes = rowOrigin(o),
             )
         }
     }

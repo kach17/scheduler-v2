@@ -95,6 +95,12 @@ object Words {
     const val HEADS_UP = "Heads-up"
     /** Nothing is left today, planned or not: one line for every case, on the status line and the widget. */
     const val FREE = "You're free!"
+    /** After the app closed unexpectedly: what happened is on the phone, and sharing it helps fix it. */
+    const val CRASHED = "The app closed unexpectedly last time. Share what happened, so it can be fixed?"
+    const val SHARE = "Share"
+    /** A step failed inside the app; it was kept to be fixed, and the app carries on. */
+    const val WENT_WRONG = "Something went wrong. Try again"
+    const val NOT_NOW = "Not now"
     const val TODO = "To do"
     const val EARLIER = "Earlier"
     const val ANYTIME = "Anytime"

@@ -21,7 +21,7 @@ Each part: what it shows, its states (each a screenshot), and what it never does
 - **The end of the day:** every day ends at 00:00 with a row for the next day and its first thing ("Tomorrow · First: Swim at 07:00"); a tap turns to it, as a swipe does. Days stay one to a page, split at midnight. In the small hours (after midnight, before the middle of the sleep hours) the person is most likely still in the day before: "tomorrow" said then is the coming morning, the reply names the day ("Added, Dentist, Today 09:00"), and this row names the next day by its weekday.
 - **Now-line** behind the blocks, its dot in front.
 - **Block:** title and time, no countdown. The title wraps to two lines and steps down a size before anything is cut; the mark goes first, then the time. Next is tinted, in large type; running fills as it goes (the status line says when it ends); done leaves the day; past unfinished moves to Earlier. Overlaps sit side by side. A change moves it: to its new time, a new one grows in, a gone one folds away.
-- Tap a block: its form. Hold: finish. Tap empty time: a new block grows there and the form opens.
+- Tap a block: it turns into its form, and closing turns the form back into the block, at its new time if it changed. Hold: finish. Tap empty time: a new block grows there and the form opens.
 - Steps back while a container is open; while editing, the edited block stays in front.
 - **Empty day:** the status line says it; the body stays clear.
 - **States:** before · during · free · empty · another day · night.

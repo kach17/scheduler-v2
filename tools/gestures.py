@@ -3,7 +3,7 @@ import os, re, sys
 
 table = open("app/src/main/kotlin/sched/app/kit/Gestures.kt").read()
 rows = set(re.findall(r"^\s{4}([A-Z_]+)\(", table, re.M))
-HANDLER = re.compile(r"pointerInput\(|\.draggable\(|\.clickable\(|HorizontalPager\(|PredictiveBackHandler\(|combinedClickable|\.verticalScroll\(|\.horizontalScroll\(")
+HANDLER = re.compile(r"pointerInput\(|override fun onPointerEvent\(|\.draggable\(|\.clickable\(|HorizontalPager\(|PredictiveBackHandler\(|combinedClickable|\.verticalScroll\(|\.horizontalScroll\(")
 bad, named = [], set()
 for root, _, files in os.walk("app/src/main/kotlin"):
     for f in files:

@@ -1,9 +1,15 @@
 name: Build Debug APK
 
-# Manual only: Actions tab -> Build Debug APK -> Run workflow. It runs the scans and the parser and engine checks, builds the
-# APK, then renders the screenshots and uploads them as the "screenshots" artifact.
+# Manual only: Actions tab -> Build Debug APK -> Run workflow. It runs the scans, the parser and engine checks and the screen
+# rules (journeys, accessibility, rebuild budgets), builds the APK and publishes it. Tick "with screenshots" to also render
+# every state and motion and compare them with the last run that had them (for work on the screens).
 on:
   workflow_dispatch:
+    inputs:
+      screenshots:
+        description: "With screenshots and motion strips"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -35,21 +41,27 @@ jobs:
           chmod +x gradlew
           ./gradlew :parser:checks :engine:checks :app:assembleDebug
 
-      # What Compose compares by identity (so cannot skip when equal): each kit or screen parameter it calls unstable, with a
-      # count. Expected: only the screen model and the kit's own lambdas. Informational; it never fails the build.
-      - name: Parameters Compose compares by identity
-        continue-on-error: true
-        run: |
-          grep -ho "unstable [a-zA-Z]*: [A-Za-z.<>?, ]*" app/build/compose/*-composables.txt | sort | uniq -c | sort -rn || echo "none"
+      # The screen rules (BLUEPRINT: proof, accessibility, performance): the journeys walk the real screen on the real engine;
+      # every tappable thing is labelled and large enough; a change rebuilds only what it changed. They hold the build back like
+      # the engine checks do.
+      - name: Screen rules
+        run: ./gradlew :app:testDebugUnitTest --tests "sched.app.Journeys" --tests "sched.app.Accessibility" --tests "sched.app.Rebuilds"
 
-      # The screen half of the journeys (BLUEPRINT: proof): the real screen on the real engine, walked step by step. It holds
-      # the build back like the engine checks do.
-      - name: Screen journeys
-        run: ./gradlew :app:testDebugUnitTest --tests "sched.app.Journeys"
+      # When a rule fails, its report says exactly what and where.
+      - name: Upload the failing report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: |
+            app/build/reports/tests/testDebugUnitTest
+            app/build/screenshots/rebuilds.txt
+          if-no-files-found: ignore
 
       # BLUEPRINT: proof. This run's screenshots against the last run's, fetched before this run uploads its own: what changed is listed in the run's summary, with a
       # before | after | difference sheet for each. Informational.
       - name: Last run's screenshots
+        if: inputs.screenshots
         continue-on-error: true
         uses: dawidd6/action-download-artifact@v6
         with:
@@ -63,11 +75,12 @@ jobs:
       # Every state in SCREENS.md in light, dark and the largest font, on the build's warm Gradle. A failure here does not hold
       # back the APK.
       - name: Screenshots
+        if: inputs.screenshots
         continue-on-error: true
         run: ./gradlew :app:testDebugUnitTest
 
       - name: Upload screenshots
-        if: always()
+        if: always() && inputs.screenshots
         uses: actions/upload-artifact@v4
         with:
           name: screenshots
@@ -77,6 +90,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Compare screenshots
+        if: inputs.screenshots
         continue-on-error: true
         run: |
           pip install --quiet pillow
@@ -84,7 +98,7 @@ jobs:
           cat screenshot-changes/report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload screenshot changes
-        if: always()
+        if: always() && inputs.screenshots
         uses: actions/upload-artifact@v4
         with:
           name: screenshot-changes

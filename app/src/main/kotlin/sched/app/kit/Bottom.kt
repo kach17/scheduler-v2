@@ -280,12 +280,12 @@ fun TimedButton(label: String, left: () -> Float, onClick: () -> Unit) = ActionB
 @Composable
 fun Sheet(
     title: String?, onClose: (() -> Unit)?, modifier: Modifier = Modifier, listRows: Float? = null, spoken: String? = title,
-    titleRole: Role = Role.Heading, actions: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+    titleRole: Role = Role.Heading, actions: (@Composable () -> Unit)? = null, becomes: Any? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
     // A list stops at three and a half rows: the half row shows there is more.
     val cap = listRows?.let { Modifier.heightIn(max = (Measure.Touch + Space.S + Space.Xxs) * it) } ?: Modifier
     Grown(
-        Edge.BOTTOM, spoken ?: "", onClose, modifier, cap,
+        Edge.BOTTOM, spoken ?: "", onClose, modifier.becomes(becomes), cap,
         header = { if (title != null) Txt(title, titleRole, Modifier.padding(bottom = Space.S), heading = true) },
         footer = actions, content = content,
     )

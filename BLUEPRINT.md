@@ -67,11 +67,13 @@ rule by its name (`BLUEPRINT: messages`).
 
 | Rule | Says | Carried by | Checks | Status |
 |---|---|---|---|---|
-| **accessibility** | every tappable thing has a label and a 48 dp target; opening tells a screen reader what opened; results are announced once | `Modifier.container`, the kit's card, `Tap` | `Accessibility` screen test (CI) | partial: moving focus into what opens and back to what opened it is not built; it needs a phone with TalkBack to get right |
+| **accessibility** | every tappable thing has a label and a 48 dp target; opening tells a screen reader what opened; results are announced once | `Modifier.container`, the kit's card, `Tap` | `Accessibility` screen test (CI, holds the build back) | partial: moving focus into what opens and back to what opened it is not built; it needs a phone with TalkBack to get right |
 | **surviving** | after Android closes the app: where you were, a form being filled in and typed text come back; answer lists and questions do not (they may be stale) | `Nav.saved`, `FormDraft.saved`, `Screen.saved` | check: surviving | holds |
 | **away and back** | a new day, or 30 minutes away, comes back at today and now; a form and settings are kept; short switches (a message, the phone's settings) keep your place | `Nav.resume` | check: moving around | holds |
 | **privacy** | nothing leaves the phone but a copy the person saves | manifest, `data_extraction_rules.xml`, `Backup` | scan: nothing leaves the phone through Android's backup · check: backup | holds |
-| **performance** | reads come from caches; the screen's data is worked out off the main thread, each piece replaced only when it differs, so a change redraws only what it changed; the days beside the one in view are prepared ahead; what moves every frame repaints, never rebuilds; the phone measures time to the first full screen | `Derived`, `Reads`, `reportFullyDrawn` | check: derived · scan: motion is read when drawing · the `Rebuilds` screen test (CI) | partial: smoothness not measured in CI |
+| **threads** | the main thread draws and reacts; the engine's thread computes, stores, loads and reads files; a step that fails there is kept and answered, never fatal (ARCHITECTURE.md, Contracts) | `Writer`, `Reads`, `DebugWatch` | scan: the disk is storage's · StrictMode in debug builds | holds |
+| **lifetimes** | everything held has an owner and ends with it; nothing global holds a screen; composing has no side effects (ARCHITECTURE.md, Contracts) | `Origin`, `rememberLatest`, `Changing`, `Crashes` | scan: screens compose without side effects · LeakCanary in debug builds | holds |
+| **performance** | reads come from caches; the screen's data is worked out off the main thread, each piece replaced only when it differs, so a change redraws only what it changed; the days beside the one in view are prepared ahead; what moves every frame repaints, never rebuilds; cost follows what is happening, not what exists: nothing is tracked per item per frame, a place is asked for at the press and while something opens or closes; the phone measures time to the first full screen | `Derived`, `Reads`, `Origin`, `reportFullyDrawn` | check: derived · scan: motion is read when drawing · scan: places are asked for, not tracked · the `Rebuilds` screen test (CI, holds the build back) | partial: smoothness not measured in CI |
 
 ### Keeping it true
 
@@ -79,7 +81,7 @@ rule by its name (`BLUEPRINT: messages`).
 |---|---|---|---|---|
 | **layers** | engine → screen models → kit → screens, each using only the one below; only the kit touches Material, colour, shape, motion, gestures | modules, kit | scan: module boundaries · scan: screens use only the kit · scan: only the kit imports Material | holds |
 | **look** | tokens, sizes, shapes, shadows and type only from the kit, read only where Compose can | `Ink`, `Space`, `Measure`, `Corners`, `Lift`, `Role`, `Look` | scan: shapes come from Corners · scan: shadows come from Lift · scan: sizes come from dimens · scan: theme tokens read only where Compose can | holds |
-| **proof** | the journeys are walked on the real screen and hold the build back; every state is drawn, and every specified motion drawn frame by frame through its change, and compared with the last run | `Journeys`, `Screenshots`, `Motions`, `shots_diff.py` | the CI steps "Screen journeys" and "Compare screenshots" | holds |
+| **proof** | the journeys, accessibility and the rebuild budgets are checked on the real screen and hold the build back; on request ("with screenshots"), every state is drawn, and every specified motion drawn frame by frame through its change, and compared with the last run that drew them | `Journeys`, `Accessibility`, `Rebuilds`, `Screenshots`, `Motions`, `shots_diff.py` | the CI steps "Screen rules" and "Compare screenshots" | holds |
 | **citations** | code cites rules by name and docs by section, and every one exists | — | scan: every rule and section cited exists · scan: every check the blueprint names exists | holds |
 
 ### Detail
@@ -91,8 +93,8 @@ To do the to-do list, Talk listening, the widget's lead today; nothing over firs
 offers the old one back.
 
 **motion.** The theme's springs, and a motion for each relation. What you press becomes what it opens (the container
-transform: a block into its form, a button into its sheet or panel) and closes back into it wherever it is by then, a saved
-block at its new time; with nothing on the screen to return into, it folds to its edge. Neighbours slide (days, months); a
+transform): a block or a row turns into its form and back, wherever it is by then, a saved block at its new time; a button's
+sheet or panel grows from it and folds back into it; with nothing on the screen to return into, it folds to its edge. Neighbours slide (days, months); a
 screen of its own comes forward in depth and goes back the same way (settings); the same surface glides (back to now).
 Change on the day shows as movement, however it was made (said, the form, Undo): a block whose time changed slides there and
 its neighbours make room, a new one grows in where it lands, one that went folds away where it was; Undo plays it back. Every
@@ -149,7 +151,8 @@ Components are made only of these; screens only of components.
 | Meaning | Motion | Function |
 |---|---|---|
 | comes and goes | fades and unfolds; leaves quicker | `Appear` |
-| what you press becomes what opens | container transform, back into it wherever it is | `Appear(grow)`, `Swap(grow)`, `Origin`, `marksOrigin` |
+| a button opens something | it grows from what was pressed, and folds back into it | `Appear(grow)`, `Swap(grow)`, `Origin`, `marksOrigin` |
+| an item becomes its detail | the block or row turns into its form, and back wherever it is by then (the framework's shared element) | `becomes`, `SharedSpace` |
 | one thing replaced in place | fade and resize | `Swap` |
 | next or previous in an order | slides the way it went | `Slide` |
 | into a place of its own and out | depth: forward in, back out | `Through` |

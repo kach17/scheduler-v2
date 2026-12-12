@@ -1,5 +1,6 @@
 package sched.app.ui
 
+import sched.app.kit.Origin
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,7 +53,7 @@ import java.time.YearMonth
 class Screen(
     private val engine: Engine, private val platform: Platform, private val capture: Boolean = false,
     /** Where the screen's data is worked out after a change: the engine's own thread in the app; at once in tests. */
-    background: (() -> Unit) -> Unit = { it() },
+    private val background: (() -> Unit) -> Unit = { it() },
     /** How a result reaches the main thread: posted in the app; at once in tests. */
     private val onMain: (() -> Unit) -> Unit = { it() },
     /** How input reaches the engine: on its own thread in the app, the reply back on the main thread; at once in tests. */
@@ -334,8 +335,20 @@ class Screen(
 
     // ---------------------------------------------------------------- the form
 
-    fun openNew(date: LocalDate, time: LocalTime?) = openForm(FormDraft.new(date, time))
-    fun openItem(o: Occurrence) = openForm(FormDraft.of(o, day))
+    fun openNew(date: LocalDate, time: LocalTime?) { turned = null; openForm(FormDraft.new(date, time)) }
+    fun openItem(o: Occurrence) {
+        // Pressed as a block or a row, that item turns into its form; opened any other way, the form just comes.
+        turned = Origin.becoming.takeIf { it == blockOrigin(o) || it == rowOrigin(o) }
+        Origin.becoming = null
+        openForm(FormDraft.of(o, day))
+    }
+
+    /**
+     * The item turned into the open form, hidden where it was until the form closes back into it (Motion: [becomes]): only while
+     * the form is open, however it closes.
+     */
+    val becoming: Any? get() = turned.takeIf { mode == Mode.Editing }
+    private var turned by mutableStateOf<Any?>(null)
 
     /** Opened from what is showing (the day, the to-do list, an answer): closing it goes back there. */
     private fun openForm(d: FormDraft) { listening.cancel(); forms.open(d); nav = nav.open(Mode.Editing) }
@@ -376,10 +389,16 @@ class Screen(
 
     // ---------------------------------------------------------------- your data
 
-    fun exportTo(uri: Uri) = if (platform.write(uri, engine.export())) local(Words.EXPORTED) else failed(Failure.STORAGE_FAILED)
+    fun exportTo(uri: Uri) = background {
+        val ok = platform.write(uri, engine.export())
+        onMain { if (ok) local(Words.EXPORTED) else failed(Failure.STORAGE_FAILED) }
+    }
 
     /** Replaces everything with the chosen file, as one change the notice can undo. */
-    fun importFrom(uri: Uri) = platform.read(uri)?.let { run(Import(it)) } ?: failed(Failure.STORAGE_FAILED)
+    fun importFrom(uri: Uri) = background {
+        val text = platform.read(uri)
+        onMain { if (text != null) run(Import(text)) else failed(Failure.STORAGE_FAILED) }
+    }
 
     // ---------------------------------------------------------------- the reply, into its zones
 

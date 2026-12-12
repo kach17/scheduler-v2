@@ -57,7 +57,7 @@ fun TimelineSurface(
     fromHour: Int, hourLabel: (Int) -> String, now: Int?, opensAt: Int, sleep: List<IntRange>,
     focus: Int?, home: Int, onAway: (Boolean) -> Unit,
     emptyAction: String, onEmpty: (Int) -> Unit,
-    items: List<Placed>, ending: @Composable () -> Unit, block: @Composable (Placed) -> Unit,
+    items: List<Placed>, ending: @Composable () -> Unit, shown: (Placed) -> Boolean = { true }, block: @Composable (Placed) -> Unit,
 ) {
     // Every day runs to midnight.
     val toHour = 24
@@ -88,10 +88,9 @@ fun TimelineSurface(
             Modifier.fillMaxWidth().height(top + hour * (toHour - fromHour) + Space.Xl)
                 // Gesture: TAP_EMPTY
                 .pointerInput(fromHour) {
-                    // A new item's form grows from the slot it will take.
-                    detectTapGestures { p -> Origin.key = Origin.NEW; onEmpty(((base + (p.y - topPx).coerceAtLeast(0f) / hourPx * 60).toInt() / 15 * 15).coerceIn(0, 24 * 60 - 15)) }
+                    detectTapGestures { p -> Origin.source = null; Origin.becoming = null; onEmpty(((base + (p.y - topPx).coerceAtLeast(0f) / hourPx * 60).toInt() / 15 * 15).coerceIn(0, 24 * 60 - 15)) }
                 }
-                .semantics { customActions = listOf(CustomAccessibilityAction(emptyAction) { Origin.key = Origin.NEW; onEmpty(now?.let { (it + 14) / 15 * 15 } ?: base); true }) },
+                .semantics { customActions = listOf(CustomAccessibilityAction(emptyAction) { Origin.source = null; Origin.becoming = null; onEmpty(now?.let { (it + 14) / 15 * 15 } ?: base); true }) },
         ) {
             // The hour column fits its widest label at the phone's text size: never cut off, never wider than needed.
             val style = Role.Small.style
@@ -111,7 +110,7 @@ fun TimelineSurface(
             if (now != null) Box(Modifier.offset(x = gutter, y = y(now) - Measure.NowLine / 2).width(area - Space.Xs).height(Measure.NowLine).background(Ink.accent))
             // Change shows as movement (Motion: [Changing]): a block whose time changed slides there and its neighbours make room,
             // a new one grows in where it lands, one that went (finished, deleted, undone) folds away where it was.
-            Changing(items, { it.id }, around = { p, block ->
+            Changing(items, { it.id }, shown = shown, around = { p, block ->
                 val w = area / p.lanes
                 val box = with(density) { listOf((gutter + w * p.lane).toPx(), y(p.start).toPx(), (w - Space.Xs).toPx(), max(hour * p.minutes / 60f, Measure.BlockMin).toPx()) }
                 Box(Modifier.movesTo(box[0], box[1], box[2], box[3])) { block() }
@@ -148,7 +147,7 @@ enum class Emphasis { None, Next, Running }
 @Composable
 fun Block(
     look: Look, emphasis: Emphasis, glyph: Glyph?, title: String, time: String, progress: Float?, onClick: () -> Unit,
-    onFinish: (() -> Unit)? = null, finishLabel: String? = null, origin: Any? = null,
+    onFinish: (() -> Unit)? = null, finishLabel: String? = null, becomes: Any? = null,
 ) {
     countRebuild("block:$title")
     val next = emphasis == Emphasis.Next
@@ -162,7 +161,7 @@ fun Block(
     val gapPx = with(density) { Space.Xxs.roundToPx() }
     Tap(
         onClick, Modifier.fillMaxSize(), look, base = if (next) Ink.accentSoft else Ink.group, baseContent = if (next) Ink.onAccentSoft else Ink.main,
-        label = "$title, $time", onHold = onFinish, holdLabel = finishLabel, origin = origin,
+        label = "$title, $time", onHold = onFinish, holdLabel = finishLabel, becomes = becomes,
     ) {
         Box {
             if (progress != null) Box(Modifier.fillMaxWidth().fillMaxHeight(progress.coerceIn(0f, 1f)).background(Ink.tonal))

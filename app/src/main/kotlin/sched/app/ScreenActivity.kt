@@ -49,9 +49,13 @@ abstract class ScreenActivity(private val capture: Boolean) : ComponentActivity(
         enableEdgeToEdge()
         val app = App.of(this)
         // The screen's data is worked out on the engine's thread and handed back to the main thread (BLUEPRINT: performance).
-        screen = Screen(app.engine, AndroidPlatform(this), capture, background = { app.writer.later(it) }, onMain = { runOnUiThread(it) }) { input, then ->
-            app.writer.send(input, then)
+        // Its few saved flags are read once, as it opens: the main thread's one allowed read (DebugWatch.starting).
+        screen = DebugWatch.starting {
+            Screen(app.engine, AndroidPlatform(this), capture, background = { app.writer.later(it) }, onMain = { runOnUiThread(it) }) { input, then ->
+                app.writer.send(input, then)
+            }
         }
+        DebugWatch.frames(this)
         setContent {
             val dark = screen.dark(isSystemInDarkTheme())
             // The bar icons follow the app's theme, not the phone's: a dark app on a light phone keeps light icons.

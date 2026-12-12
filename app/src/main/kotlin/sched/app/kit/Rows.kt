@@ -33,12 +33,15 @@ import sched.engine.Look
  * new row comes in, one that went (settled, finished) folds away where it was, and the others make room.
  */
 @Composable
-fun <T> Group(label: String?, items: List<T>, modifier: Modifier = Modifier, id: ((T) -> Any)? = null, row: @Composable (T, Shape) -> Unit) =
+fun <T> Group(
+    label: String?, items: List<T>, modifier: Modifier = Modifier, id: ((T) -> Any)? = null, shown: (T) -> Boolean = { true },
+    row: @Composable (T, Shape) -> Unit,
+) =
     // A row that goes (a setup row once granted) folds away instead of vanishing.
     Column(modifier.fillMaxWidth().resizes(), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
         if (label != null) Txt(label, Role.Label, Modifier.padding(start = Space.L, top = Space.L, bottom = Space.Xs), heading = true)
         if (id == null) items.forEachIndexed { i, item -> Box(Modifier.fillMaxWidth().staggerIn(i)) { row(item, Corners.row(i, items.size)) } }
-        else Changing(items, id) { item, i, n -> Box(Modifier.fillMaxWidth().staggerIn(i)) { row(item, Corners.row(i, n)) } }
+        else Changing(items, id, shown) { item, i, n -> Box(Modifier.fillMaxWidth().staggerIn(i)) { row(item, Corners.row(i, n)) } }
     }
 
 /**
@@ -49,8 +52,8 @@ fun <T> Group(label: String?, items: List<T>, modifier: Modifier = Modifier, id:
 @Composable
 fun ValueRow(
     label: String, value: String?, shape: Shape, onClick: () -> Unit, detail: String? = null, look: Look = Look.REST, chevron: Chevron? = null,
-    busy: Boolean = false, onFinish: (() -> Unit)? = null, finishLabel: String? = null, origin: Any? = null,
-) = Tap(onClick, Modifier.fillMaxWidth(), look, shape = shape, onHold = onFinish, holdLabel = finishLabel, origin = origin) {
+    busy: Boolean = false, onFinish: (() -> Unit)? = null, finishLabel: String? = null, becomes: Any? = null,
+) = Tap(onClick, Modifier.fillMaxWidth(), look, shape = shape, onHold = onFinish, holdLabel = finishLabel, becomes = becomes) {
     RowLayout(
         label, detail, if (look == Look.NEEDS_YOU) Ink.onWarm else Ink.quiet,
         value = if (value != null) ({ Txt(value, Role.Quiet, ink = look.valueInk()) }) else null,
@@ -90,10 +93,10 @@ private const val IN_PLACE_LETTERS = 10
 fun StepRow(
     label: String, detail: String?, step: String?, shape: Shape, onClick: () -> Unit, onStep: () -> Unit,
     glyph: Glyph? = null, busy: Boolean = false, done: Boolean = false, stepTone: Tone = Tone.Tonal,
-    onFinish: (() -> Unit)? = null, finishLabel: String? = null, origin: Any? = null,
+    onFinish: (() -> Unit)? = null, finishLabel: String? = null, becomes: Any? = null,
 ) = Tap(
     onClick, Modifier.fillMaxWidth(), shape = shape, base = if (done) Ink.accentSoft else Ink.group, baseContent = if (done) Ink.onAccentSoft else Ink.main,
-    onHold = onFinish, holdLabel = finishLabel, origin = origin,
+    onHold = onFinish, holdLabel = finishLabel, becomes = becomes,
 ) {
     RowLayout(
         label, detail, Color.Unspecified, glyph, endPadding = Space.S,

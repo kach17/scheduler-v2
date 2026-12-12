@@ -23,7 +23,8 @@ import kotlin.math.abs
  * redraws no day at all. The main thread only draws.
  *
  * A piece is worked out on the spot the first time a screen asks for it, and kept from then on; days far from the one in view
- * are let go ([around]). The days beside the one in view are prepared ahead, so a day swiped to is already there.
+ * are let go ([around]). Two days on either side of the one in view are prepared ahead on the engine's thread, so a day swiped
+ * to is already there and nothing is worked out on the main thread mid-swipe.
  */
 internal class Reads(
     private val engine: Engine, private val background: (() -> Unit) -> Unit, private val onMain: (() -> Unit) -> Unit,
@@ -59,7 +60,9 @@ internal class Reads(
     fun around(day: LocalDate) {
         val now = today.value
         days.keys.filter { far(it, day) && far(it, now) }.forEach(days::remove)
-        val wanted = listOf(day.minusDays(1), day, day.plusDays(1)).filter { it !in days }
+        // Two each side: the pager draws the next day the moment a swipe passes halfway, so the one after it must be ready too,
+        // or it would be worked out on the main thread in the middle of the swipe.
+        val wanted = (-AHEAD..AHEAD).map { day.plusDays(it.toLong()) }.filter { it !in days }
         if (wanted.isEmpty()) return
         background {
             val made = wanted.associateWith(engine::dayModel)
@@ -102,5 +105,7 @@ internal class Reads(
     private companion object {
         /** Days kept on either side of the one in view and of today. */
         const val KEPT = 3
+        /** Days prepared on either side of the one in view. */
+        const val AHEAD = 2
     }
 }

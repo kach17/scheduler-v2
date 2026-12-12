@@ -76,6 +76,28 @@ if grep -rnE "animate(Color|Float|Dp|Int|Offset)AsState\(|\bAnimatable\(|\banima
 fi
 echo "ok    motion comes from its two places"
 
+# Cost follows what is happening, not what exists (BLUEPRINT: performance): places are asked for when needed, never tracked as
+# things are laid out, except by what is opening itself (the container transform, in kit/Motion.kt).
+if grep -rnE "onGloballyPositioned|onPlaced\(" app/src/main/kotlin | grep -v "^app/src/main/kotlin/sched/app/kit/Motion\.kt:"; then
+    echo "FAIL  a place tracked as it is laid out; ask for it when needed"; exit 1
+fi
+echo "ok    places are asked for, not tracked"
+
+# Threads (ARCHITECTURE.md, Contracts): the disk and the database are touched only by storage, the platform's file calls (run on
+# the engine's thread), the crash file and memory upkeep; never by a screen or the kit.
+if grep -rlnE "SQLiteDatabase|SQLiteOpenHelper|openOutputStream|openInputStream|FileOutputStream|FileInputStream|\.readText\(|\.writeText\(|getSharedPreferences" app/src/main/kotlin \
+    | grep -vE "^app/src/main/kotlin/sched/app/(Db|AndroidPlatform|Crashes|Memory|Phone)\.kt$"; then
+    echo "FAIL  the disk touched outside storage; it belongs on the engine's thread"; exit 1
+fi
+echo "ok    the disk is storage's"
+
+# Lifetimes (ARCHITECTURE.md, Contracts): composing has no side effects. Screens keep no mutable holders of their own; what must
+# be kept between frames is the kit's, which writes it only once a frame is applied (SideEffect, effects, callbacks).
+if grep -rnE "remember \{ *(HashMap|ArrayList|LinkedHashMap|mutableMapOf|mutableListOf|arrayOfNulls|booleanArrayOf|arrayOf)" app/src/main/kotlin/sched/app/ui; then
+    echo "FAIL  a screen keeps a mutable holder; use the kit's (rememberLatest, Changing)"; exit 1
+fi
+echo "ok    screens compose without side effects"
+
 # Busy is shown one way, after 300 ms, by BusyOr (BLUEPRINT: empty and busy).
 if grep -rln "LoadingIndicator" app/src/main/kotlin | grep -v "kit/States.kt$"; then
     echo "FAIL  busy shown its own way; use BusyOr"; exit 1
