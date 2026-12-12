@@ -71,7 +71,8 @@ fun Tap(
     ) else Surface(
         modifier = outer
             .then(hold.gesture)
-            .semantics {
+            // One thing to a screen reader, with its words, as a pressable Surface is.
+            .semantics(mergeDescendants = true) {
                 onClick(label = null) { tap(); true }
                 if (holdLabel != null) customActions = listOf(CustomAccessibilityAction(holdLabel) { finish?.invoke(); true })
             },

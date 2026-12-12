@@ -472,7 +472,9 @@ fun <T> Changing(
     leaving.keys.filter { it !in display }.forEach { display += it }
     SideEffect { kept.previous = current; kept.leaving = leaving; kept.order = display; kept.folded = emptySet(); kept.first = false }
     display.forEachIndexed { n, k ->
-        val item = current[k] ?: leaving.getValue(k)
+        // By presence, not by value: an item may itself be null (the form's leading row).
+        @Suppress("UNCHECKED_CAST")
+        val item = (if (k in current) current[k] else leaving[k]) as T
         key(k) {
             val enters = remember { !kept.first }
             around(item) {
