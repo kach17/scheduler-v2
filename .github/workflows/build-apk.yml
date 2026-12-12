@@ -44,8 +44,27 @@ jobs:
       # The screen rules (BLUEPRINT: proof, accessibility, performance): the journeys walk the real screen on the real engine;
       # every tappable thing is labelled and large enough; a change rebuilds only what it changed. They hold the build back like
       # the engine checks do.
+      # Robolectric, which runs the screens on the JVM, downloads Android itself from Maven the first time it is used. Kept here
+      # between runs, so the screen tests do not need the network each time.
+      - name: Robolectric's Android, kept between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.14.1-sdk35
+
+      # A failed download (Maven's network, not the app) is tried again, up to three times; a failing test is not.
       - name: Screen rules
-        run: ./gradlew :app:testDebugUnitTest --tests "sched.app.Journeys" --tests "sched.app.Accessibility" --tests "sched.app.Rebuilds"
+        run: |
+          for i in 1 2 3; do
+            if ./gradlew :app:testDebugUnitTest --tests "sched.app.Journeys" --tests "sched.app.Accessibility" --tests "sched.app.Rebuilds" > rules.log 2>&1; then
+              cat rules.log; exit 0
+            fi
+            cat rules.log
+            grep -q "MavenArtifactFetcher" rules.log || exit 1
+            echo "Robolectric's download failed, not a test: trying again ($i of 3)"
+            sleep 15
+          done
+          exit 1
 
       # When a rule fails, its report says exactly what and where.
       - name: Upload the failing report
